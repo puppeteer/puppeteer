@@ -8,7 +8,12 @@ import type {Protocol} from 'devtools-protocol';
 
 import {firstValueFrom, from, raceWith} from '../../third_party/rxjs/rxjs.js';
 import type {BluetoothEmulation} from '../api/BluetoothEmulation.js';
-import {BrowserEvent, type Browser, type WindowId} from '../api/Browser.js';
+import {
+  BrowserEvent,
+  type Browser,
+  type InputVisualizationOptions,
+  type WindowId,
+} from '../api/Browser.js';
 import {
   BrowserContextEvent,
   type BrowserContext,
@@ -592,6 +597,20 @@ export class CdpPage extends Page {
 
   _isUrlAllowed(url: string): boolean {
     return this.#targetManager.isUrlAllowed(url);
+  }
+
+  /**
+   * The initial input visualization configuration inherited from the browser.
+   * See {@link Browser.visualizeInput}.
+   */
+  _inputVisualization(): Required<InputVisualizationOptions> {
+    return (this.browser() as CdpBrowser)._inputVisualization();
+  }
+
+  override async visualizeInput(
+    options: InputVisualizationOptions | null,
+  ): Promise<void> {
+    await this.#frameManager.setInputVisualization(options);
   }
 
   override isServiceWorkerBypassed(): boolean {
