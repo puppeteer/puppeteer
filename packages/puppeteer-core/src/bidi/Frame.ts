@@ -187,6 +187,9 @@ export class BidiFrame extends Frame {
       );
     });
 
+    this.browsingContext.on('filedialogopened', info => {
+      this.page()._onFileDialogOpened(this, info);
+    });
     this.browsingContext.on('userprompt', userPrompt => {
       this.page().trustedEmitter.emit(
         PageEvent.Dialog,
