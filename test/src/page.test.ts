@@ -207,6 +207,15 @@ describe('Page', function () {
 
       await Promise.all([waitEvent(page, 'load'), page.goto('about:blank')]);
     });
+    it('should not fire for iframes', async () => {
+      const {page, server} = await getTestState();
+
+      await page.goto(server.EMPTY_PAGE);
+      const onLoad = sinon.spy();
+      page.on('load', onLoad);
+      await attachFrame(page, 'frame1', server.EMPTY_PAGE);
+      expect(onLoad.callCount).toBe(0);
+    });
   });
 
   describe('removing and adding event handlers', () => {
@@ -547,6 +556,15 @@ describe('Page', function () {
 
       const navigate = page.goto('about:blank');
       await Promise.all([waitEvent(page, 'domcontentloaded'), navigate]);
+    });
+    it('should not fire for iframes', async () => {
+      const {page, server} = await getTestState();
+
+      await page.goto(server.EMPTY_PAGE);
+      const onDOMContentLoaded = sinon.spy();
+      page.on('domcontentloaded', onDOMContentLoaded);
+      await attachFrame(page, 'frame1', server.EMPTY_PAGE);
+      expect(onDOMContentLoaded.callCount).toBe(0);
     });
   });
 
