@@ -152,7 +152,12 @@ export const isNumber = (obj: unknown): obj is number => {
  * @internal
  */
 export const isPlainObject = (obj: unknown): obj is Record<any, unknown> => {
-  return typeof obj === 'object' && obj?.constructor === Object;
+  if (typeof obj !== 'object' || obj === null) {
+    return false;
+  }
+  // Objects with a null prototype, such as the ones returned by
+  // `Object.groupBy()`, have no `constructor` but are still plain objects.
+  return obj.constructor === Object || Object.getPrototypeOf(obj) === null;
 };
 
 /**

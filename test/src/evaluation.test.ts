@@ -83,6 +83,17 @@ describe('Evaluation specs', function () {
       );
       expect(result).toBe(true);
     });
+    it('should transfer objects with a null prototype', async () => {
+      const {page} = await getTestState();
+
+      const result = await page.evaluate(
+        a => {
+          return a;
+        },
+        Object.assign(Object.create(null), {foo: 'bar', nested: {baz: 1}}),
+      );
+      expect(result).toEqual({foo: 'bar', nested: {baz: 1}});
+    });
     it('should transfer RegEx', async () => {
       const {page} = await getTestState();
 
