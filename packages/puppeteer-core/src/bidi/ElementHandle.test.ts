@@ -78,6 +78,12 @@ function createTestRealms(frameId = 'frame-1', cdpSupported = true) {
     _id: frameId,
     timeoutSettings: new TimeoutSettings(),
     clearDocumentHandle: sinon.stub(),
+    mainRealm(): BidiFrameRealm {
+      return realm1;
+    },
+    isolatedRealm(): BidiFrameRealm {
+      return realm2;
+    },
     page: sinon.stub().returns({
       browser: sinon.stub().returns({cdpSupported}),
     }),
@@ -292,6 +298,76 @@ describe('BidiElementHandle and BidiFrameRealm', () => {
         'Attempted to use disposed BidiElementHandle.',
       );
       sinon.assert.notCalled(clientSend);
+    });
+  });
+
+  describe('sharedId adoption and transfer', () => {
+    it('adopts handles with both handle and sharedId without a BiDi round trip or disowning source handle', async () => {
+      const nodeWithHandle: Bidi.Script.NodeRemoteValue = {
+        type: 'node',
+        sharedId: 'shared-1',
+        handle: 'main-handle-1',
+        value: {nodeType: 1, childNodeCount: 0},
+      };
+
+      const mainHandle = BidiElementHandle.from(nodeWithHandle, realm1);
+      const adopted = await realm2.adoptHandle(mainHandle);
+
+      sinon.assert.notCalled(windowRealm1.callFunction);
+      sinon.assert.notCalled(windowRealm2.callFunction);
+      expect(adopted.realm).toBe(realm2);
+      expect(adopted.id).toBeUndefined();
+      expect(adopted.remoteValue()).toEqual({
+        type: 'node',
+        sharedId: 'shared-1',
+        value: {nodeType: 1, childNodeCount: 0},
+      });
+
+      await adopted.dispose();
+      sinon.assert.notCalled(windowRealm1.disown);
+      sinon.assert.notCalled(windowRealm2.disown);
+      expect(mainHandle.disposed).toBe(false);
+
+      await mainHandle.dispose();
+      sinon.assert.calledOnceWithExactly(windowRealm1.disown, [
+        'main-handle-1',
+      ]);
+    });
+
+    it('transfers isolated handles to main realm via sharedId with zero round trips while preserving isolatedHandle ownership', async () => {
+      const isolatedNode: Bidi.Script.NodeRemoteValue = {
+        type: 'node',
+        sharedId: 'shared-1',
+        handle: 'isolated-handle-1',
+        value: {nodeType: 1, childNodeCount: 0},
+      };
+
+      const isolatedHandle = BidiElementHandle.from(isolatedNode, realm2);
+      const mainHandle = await realm1.transferHandle(isolatedHandle);
+
+      sinon.assert.notCalled(windowRealm1.callFunction);
+      sinon.assert.notCalled(windowRealm2.callFunction);
+      sinon.assert.notCalled(windowRealm1.disown);
+      sinon.assert.notCalled(windowRealm2.disown);
+      expect(mainHandle.realm).toBe(realm1);
+      expect(mainHandle.id).toBeUndefined();
+      expect(mainHandle.isolatedHandle).toBe(isolatedHandle);
+
+      // backendNodeId() reuses isolatedHandle.id without materializing a temporary handle
+      const backendId = await mainHandle.backendNodeId();
+      expect(backendId).toBe(42);
+      sinon.assert.notCalled(windowRealm1.callFunction);
+      sinon.assert.notCalled(windowRealm2.callFunction);
+      sinon.assert.calledOnceWithExactly(clientSend, 'DOM.describeNode', {
+        objectId: 'isolated-handle-1',
+      });
+
+      await mainHandle.dispose();
+      expect(mainHandle.disposed).toBe(true);
+      expect(isolatedHandle.disposed).toBe(true);
+      sinon.assert.calledOnceWithExactly(windowRealm2.disown, [
+        'isolated-handle-1',
+      ]);
     });
   });
 });
