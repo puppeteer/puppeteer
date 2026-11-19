@@ -92,7 +92,7 @@ describe('Discarded tabs', function () {
     discardedUrls.push(url);
     await Promise.all([
       waitEvent<Target>(state.browser, 'targetchanged', target => {
-        return target === tabTarget && target.isDiscarded();
+        return target === tabTarget && target.isUnloaded();
       }),
       extensionWorker.evaluate(url => {
         return globalThis.discardTab(url);
@@ -100,24 +100,24 @@ describe('Discarded tabs', function () {
     ]);
   }
 
-  it('should report a discarded tab', async () => {
+  it('should report a discarded tab as unloaded', async () => {
     const {browser, server} = state;
     const url = `${server.EMPTY_PAGE}?discard`;
     const {page, tabTarget} = await openBackgroundTab(url);
-    expect(tabTarget.isDiscarded()).toBe(false);
-    expect(page.target().isDiscarded()).toBe(false);
+    expect(tabTarget.isUnloaded()).toBe(false);
+    expect(page.target().isUnloaded()).toBe(false);
 
     const pageClosed = waitEvent(page, 'close');
     await discard(tabTarget, url);
     await pageClosed;
 
-    expect(tabTarget.isDiscarded()).toBe(true);
-    expect(tabTarget.subtype()).toBe('discarded');
+    expect(tabTarget.isUnloaded()).toBe(true);
+    expect(tabTarget.subtype()).toBe('unloaded');
     expect(tabTarget.url()).toBe(url);
     expect(browser.targets()).toContain(tabTarget);
     await expect(tabTarget.page()).resolves.toBeNull();
     await expect(tabTarget.asPage()).rejects.toThrow(
-      'Cannot create a page for a discarded tab.',
+      'The tab target has no page.',
     );
     const pages = await browser.pages();
     expect(pages).not.toContain(page);
@@ -140,7 +140,7 @@ describe('Discarded tabs', function () {
       protocol: browser.protocol,
     });
     const remoteTab = remoteBrowser.targets().find(target => {
-      return target.isDiscarded();
+      return target.isUnloaded();
     });
     expect(remoteTab?.type()).toBe('tab');
     expect(remoteTab?.url()).toBe(url);
@@ -158,14 +158,14 @@ describe('Discarded tabs', function () {
         return target.parent() === tabTarget && !target.subtype();
       }),
       waitEvent<Target>(browser, 'targetchanged', target => {
-        return target === tabTarget && !target.isDiscarded();
+        return target === tabTarget && !target.isUnloaded();
       }),
       extensionWorker.evaluate(url => {
         return globalThis.reloadTab(url);
       }, url),
     ]);
 
-    expect(tabTarget.isDiscarded()).toBe(false);
+    expect(tabTarget.isUnloaded()).toBe(false);
     const newPage = (await tabTarget.page())!;
     openPages.push(newPage);
     expect(newPage).not.toBeNull();

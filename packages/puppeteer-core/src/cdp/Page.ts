@@ -306,6 +306,7 @@ export class CdpPage extends Page {
 
     this.#setupPrimaryTargetListeners();
     this.#attachExistingTargets();
+    this.#closeIfTabUnloadedWithoutPage();
   }
 
   #markClosed(): void {
@@ -327,15 +328,25 @@ export class CdpPage extends Page {
   }
 
   /**
-   * Closes the page when the browser discards its tab. The tab target stays,
-   * but the page target detaches. A detached page target alone does not close
-   * the page, because the primary target of a page can change, for example
-   * when a prerendered page activates. When the tab loads again, it gets a new
-   * page target and a new page.
+   * Closes the page when its tab is unloaded and its primary page target is
+   * gone, as happens on an in-place discard. A detached primary target alone
+   * does not close the page, because the primary target can change (for
+   * example, on prerender activation). An unloaded tab alone does not close
+   * the page either, because a crashed tab is unloaded but keeps its page
+   * target so that callers can reload it.
    */
-  #onTargetChanged = ({target}: {target: CdpTarget}): void => {
-    if (target === this.#tabTarget && target.isDiscarded()) {
+  #closeIfTabUnloadedWithoutPage(): void {
+    if (
+      this.#tabTarget.isUnloaded() &&
+      !this.#tabTarget._childTargets().has(this.#primaryTarget)
+    ) {
       this.#markClosed();
+    }
+  }
+
+  #onTargetChanged = ({target}: {target: CdpTarget}): void => {
+    if (target === this.#tabTarget) {
+      this.#closeIfTabUnloadedWithoutPage();
     }
   };
 
@@ -427,6 +438,10 @@ export class CdpPage extends Page {
 
   #onDetachedFromTarget = (target: CdpTarget) => {
     this.#frameManager.onDetachedFromTarget(target);
+    if (target === this.#primaryTarget) {
+      this.#closeIfTabUnloadedWithoutPage();
+      return;
+    }
     const sessionId = target._session()?.id();
     const worker = this.#workers.get(sessionId!);
     if (!worker) {

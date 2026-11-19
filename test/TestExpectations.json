@@ -575,7 +575,7 @@
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["cdp", "chrome"],
     "expectations": ["SKIP"],
-    "comment": "TODO: enable when Chrome reports the discarded subtype for tab targets (crrev.com/c/8757231, crrev.com/c/8774568)"
+    "comment": "TODO: enable when Chrome reports the unloaded subtype for tab targets and stops loading them on attach (crrev.com/c/8757231, crrev.com/c/8774568)"
   },
   {
     "testIdPattern": "[drag-and-drop.test] Drag n' Drop should release the mouse button when the drop fails",

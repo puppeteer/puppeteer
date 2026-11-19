@@ -148,19 +148,21 @@ Creates a Chrome Devtools Protocol session attached to the target.
 </td></tr>
 <tr><td>
 
-<span id="isdiscarded">[isDiscarded()](./puppeteer.target.isdiscarded.md)</span>
+<span id="isunloaded">[isUnloaded()](./puppeteer.target.isunloaded.md)</span>
 
 </td><td>
 
 </td><td>
 
-Returns `true` if the target is a `"tab"` target and the browser discarded the tab to save memory.
+Returns `true` if the target is a `"tab"` target and the tab has no loaded document, for example after a discard, after session restore without a load, or after a renderer crash.
 
 **Remarks:**
 
-A discarded tab has no page target. [Target.page()](./puppeteer.target.page.md) returns `null` for it, [Target.asPage()](./puppeteer.target.aspage.md) throws, and [Browser.pages()](./puppeteer.browser.pages.md) does not include it. When the tab loads again, for example when the user selects it, the tab gets a new page target and Puppeteer emits `targetchanged` for the tab target.
+An unloaded tab without a page target (for example, a discarded tab or a tab that session restore did not load yet) returns `null` from [Target.page()](./puppeteer.target.page.md), throws from [Target.asPage()](./puppeteer.target.aspage.md), and is not included in [Browser.pages()](./puppeteer.browser.pages.md). A crashed tab keeps its page target, so [Target.page()](./puppeteer.target.page.md) still returns its [Page](./puppeteer.page.md).
 
-A [Page](./puppeteer.page.md) that is open when its tab is discarded closes.
+A [Page](./puppeteer.page.md) that is open when its tab is discarded closes. When the tab loads again, it gets a new page target and a new [Page](./puppeteer.page.md).
+
+Puppeteer emits `targetchanged` for the tab target when its unloaded state changes.
 
 Only supported for Chrome and the CDP protocol. With WebDriver BiDi, returns `false`.
 

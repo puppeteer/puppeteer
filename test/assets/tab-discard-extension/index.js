@@ -36,6 +36,9 @@ globalThis.closeTabs = async url => {
   const tabs = (await chrome.tabs.query({})).filter(tab => {
     return tab.url === url || tab.pendingUrl === url;
   });
+  if (tabs.length === 0) {
+    return;
+  }
   await chrome.tabs.remove(
     tabs.map(tab => {
       return tab.id;

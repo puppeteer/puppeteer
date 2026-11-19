@@ -619,30 +619,30 @@ describe('CdpTarget', function () {
     expect(page.viewport()).toEqual(viewport);
   });
 
-  describe('discarded tabs', function () {
-    it('should not report targets as discarded by default', async () => {
+  describe('unloaded tabs', function () {
+    it('should not report targets as unloaded by default', async () => {
       const h = createHarness();
       await h.attach();
       h.attachTab('main');
       await h.flush();
 
-      expect(findTarget(h, 'tab-main').isDiscarded()).toBe(false);
-      expect(findTarget(h, 'page-main').isDiscarded()).toBe(false);
+      expect(findTarget(h, 'tab-main').isUnloaded()).toBe(false);
+      expect(findTarget(h, 'page-main').isUnloaded()).toBe(false);
     });
 
-    it('should only report tab targets as discarded', async () => {
+    it('should only report tab targets as unloaded', async () => {
       const h = createHarness();
       await h.attach();
       const tab = h.attachTab('main');
       await h.flush();
 
-      tab.page.update({subtype: 'discarded'});
+      tab.page.update({subtype: 'unloaded'});
       await h.flush();
 
-      expect(findTarget(h, 'page-main').isDiscarded()).toBe(false);
+      expect(findTarget(h, 'page-main').isUnloaded()).toBe(false);
     });
 
-    it('should report a tab as discarded when Chrome discards it', async () => {
+    it('should report a tab as unloaded and close its page when Chrome discards it', async () => {
       const h = createHarness();
       await h.attach();
       const tab = h.attachTab('main');
@@ -651,7 +651,7 @@ describe('CdpTarget', function () {
       const events = recordTargetEvents(h);
 
       tab.page.detach();
-      tab.update({subtype: 'discarded'});
+      tab.update({subtype: 'unloaded'});
       await h.flush();
 
       // The order of the events is not defined.
@@ -660,17 +660,17 @@ describe('CdpTarget', function () {
         'targetdestroyed:page-main',
       ]);
       const tabTarget = findTarget(h, 'tab-main');
-      expect(tabTarget.isDiscarded()).toBe(true);
-      expect(tabTarget.subtype()).toBe('discarded');
+      expect(tabTarget.isUnloaded()).toBe(true);
+      expect(tabTarget.subtype()).toBe('unloaded');
       expect(page.isClosed()).toBe(true);
       await expect(tabTarget.page()).resolves.toBeNull();
       await expect(tabTarget.asPage()).rejects.toThrow(
-        'Cannot create a page for a discarded tab.',
+        'The tab target has no page.',
       );
       await expect(h.browser.pages()).resolves.toEqual([]);
     });
 
-    it('should close the page when the tab is discarded before its page target detaches', async () => {
+    it('should close the page when the tab becomes unloaded before its page target detaches', async () => {
       const h = createHarness();
       await h.attach();
       const tab = h.attachTab('main');
@@ -681,33 +681,44 @@ describe('CdpTarget', function () {
         closeEvents++;
       });
 
-      tab.update({subtype: 'discarded'});
+      // While the page target is still attached (for example, on a renderer
+      // crash), the page stays open.
+      tab.update({subtype: 'unloaded'});
+      await h.flush();
+
+      expect(findTarget(h, 'tab-main').isUnloaded()).toBe(true);
+      expect(page.isClosed()).toBe(false);
+      await expect(findTarget(h, 'tab-main').page()).resolves.toBe(page);
+      await expect(h.browser.pages()).resolves.toEqual([page]);
+
+      // Once the page target detaches (in-place discard), the page closes.
+      tab.page.detach();
       await h.flush();
 
       expect(page.isClosed()).toBe(true);
+      expect(closeEvents).toBe(1);
       await expect(findTarget(h, 'tab-main').page()).resolves.toBeNull();
       await expect(h.browser.pages()).resolves.toEqual([]);
 
-      tab.page.detach();
       tab.close();
       await h.flush();
       expect(closeEvents).toBe(1);
     });
 
     it(
-      'should connect to a browser with a discarded tab',
+      'should connect to a browser with an unloaded tab',
       {timeout: 5000},
       async () => {
         const h = createHarness();
-        // A discarded tab has no page target, so it attaches no child.
+        // An unloaded tab without a page attaches no child.
         h.transport.onBrowserAutoAttach = () => {
-          h.attachTabWithoutPage('main', {subtype: 'discarded'});
+          h.attachTabWithoutPage('main', {subtype: 'unloaded'});
         };
 
         await h.attach();
 
         expect(targetIds(h.browser.targets())).toEqual(['tab-main']);
-        expect(findTarget(h, 'tab-main').isDiscarded()).toBe(true);
+        expect(findTarget(h, 'tab-main').isUnloaded()).toBe(true);
         await expect(h.browser.pages()).resolves.toEqual([]);
       },
     );
@@ -738,26 +749,26 @@ describe('CdpTarget', function () {
       },
     );
 
-    it('should report a tab that is discarded when Puppeteer attaches', async () => {
+    it('should report a tab that is unloaded when Puppeteer attaches', async () => {
       const h = createHarness();
       await h.attach();
       const events = recordTargetEvents(h);
 
-      h.attachTabWithoutPage('main', {subtype: 'discarded'});
+      h.attachTabWithoutPage('main', {subtype: 'unloaded'});
       await h.flush();
 
       expect(events).toEqual(['targetcreated:tab-main']);
       const tabTarget = findTarget(h, 'tab-main');
-      expect(tabTarget.isDiscarded()).toBe(true);
+      expect(tabTarget.isUnloaded()).toBe(true);
       expect(tabTarget.url()).toBe('https://example.com/');
       await expect(tabTarget.page()).resolves.toBeNull();
       await expect(h.browser.pages()).resolves.toEqual([]);
     });
 
-    it('should give a new page to a discarded tab that loads again', async () => {
+    it('should give a new page to an unloaded tab that loads again', async () => {
       const h = createHarness();
       await h.attach();
-      const tab = h.attachTabWithoutPage('main', {subtype: 'discarded'});
+      const tab = h.attachTabWithoutPage('main', {subtype: 'unloaded'});
       await h.flush();
       const events = recordTargetEvents(h);
 
@@ -771,7 +782,7 @@ describe('CdpTarget', function () {
         'targetcreated:page-main',
       ]);
       const tabTarget = findTarget(h, 'tab-main');
-      expect(tabTarget.isDiscarded()).toBe(false);
+      expect(tabTarget.isUnloaded()).toBe(false);
       const page = (await tabTarget.page())!;
       expect(page).not.toBeNull();
       expect(page.target()).toBe(findTarget(h, 'page-main'));
