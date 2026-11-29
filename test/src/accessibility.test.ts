@@ -366,6 +366,50 @@ describe('Accessibility', function () {
       });
     });
 
+    it('cross-origin iframe with role=presentation (interesting only)', async () => {
+      const {page, server} = await getTestState();
+      await attachFrame(
+        page,
+        'frame1',
+        server.CROSS_PROCESS_PREFIX + '/empty.html',
+      );
+      await page.$eval('#frame1', frame => {
+        frame.setAttribute('role', 'presentation');
+        frame.setAttribute('title', 'Secure payment input frame');
+      });
+      const frame1 = page.frames()[1];
+      await frame1!.evaluate(() => {
+        const input = document.createElement('input');
+        input.setAttribute('aria-label', 'Card number');
+        document.body.appendChild(input);
+      });
+      const snapshot = await page.accessibility.snapshot({
+        interestingOnly: true,
+        includeIframes: true,
+      });
+      expect(snapshot).toMatchObject({
+        role: 'RootWebArea',
+        name: '',
+        children: [
+          {
+            role: 'IframePresentational',
+            children: [
+              {
+                role: 'RootWebArea',
+                name: '',
+                children: [
+                  {
+                    role: 'textbox',
+                    name: 'Card number',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    });
+
     it('same-origin iframe (all nodes)', async () => {
       const {page, server} = await getTestState();
       await attachFrame(page, 'frame1', server.EMPTY_PAGE);
