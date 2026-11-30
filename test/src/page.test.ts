@@ -2039,6 +2039,23 @@ describe('Page', function () {
       ).toBe(42);
     });
 
+    it('should work after JavaScript is re-enabled', async () => {
+      const {page, server} = await getTestState();
+
+      await page.setJavaScriptEnabled(false);
+      await page.goto(server.EMPTY_PAGE);
+      await page.setJavaScriptEnabled(true);
+      using scriptHandle = await page.addScriptTag({
+        content: 'window.__injected = 42;',
+      });
+      expect(scriptHandle.asElement()).not.toBeNull();
+      expect(
+        await page.evaluate(() => {
+          return (globalThis as any).__injected;
+        }),
+      ).toBe(42);
+    });
+
     it('should work with a url and type=module', async () => {
       const {page, server} = await getTestState();
 

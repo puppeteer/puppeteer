@@ -979,20 +979,24 @@ export abstract class Frame extends EventEmitter<FrameEvents> {
               document.head.appendChild(script);
             } else {
               const abortController = new AbortController();
-              script.addEventListener(
-                'securitypolicyviolation',
-                event => {
-                  if (event.disposition === 'enforce') {
-                    abortController.abort();
-                    reject(
-                      new Error(
-                        `Could not add script tag: the Content Security Policy blocked it (${event.effectiveDirective})`,
-                      ),
-                    );
-                  }
-                },
-                {signal: abortController.signal},
-              );
+              const onViolation = (event: SecurityPolicyViolationEvent) => {
+                if (event.disposition !== 'enforce') {
+                  return;
+                }
+                script.removeEventListener(
+                  'securitypolicyviolation',
+                  onViolation,
+                );
+                abortController.abort();
+                reject(
+                  new Error(
+                    `Could not add script tag: the Content Security Policy blocked it (${event.effectiveDirective})`,
+                  ),
+                );
+              };
+              script.addEventListener('securitypolicyviolation', onViolation, {
+                signal: abortController.signal,
+              });
               document.head.appendChild(script);
               // A posted message runs after the CSP violation task in Chrome
               // and Firefox; timers may not run when JavaScript is disabled.
