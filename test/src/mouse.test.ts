@@ -6,11 +6,13 @@
 import os from 'node:os';
 
 import expect from 'expect';
+import {UnsupportedOperation} from 'puppeteer';
 import {MouseButton} from 'puppeteer-core/internal/api/Input.js';
 import type {Page} from 'puppeteer-core/internal/api/Page.js';
 import type {KeyInput} from 'puppeteer-core/internal/common/USKeyboardLayout.js';
 
 import {getTestState, setupTestBrowserHooks} from './mocha-utils.js';
+import {html} from './utils.js';
 
 interface ClickData {
   type: string;
@@ -121,6 +123,116 @@ describe('Mouse', function () {
       }),
     ).toBe(text);
   });
+
+  describe('Mouse.compoundAction', function () {
+    it('should extend a word selection after a double-click and hold', async function () {
+      const {page, browser} = await getTestState();
+      if (browser.protocol === 'cdp') {
+        this.skip();
+      }
+
+      await page.setContent(html`<p>alpha bravo charlie</p>`);
+      const [start, end] = await page.evaluate(() => {
+        const text = document.querySelector('p')!.firstChild!;
+        const range = document.createRange();
+        const positionAt = (offset: number) => {
+          range.setStart(text, offset);
+          range.setEnd(text, offset + 1);
+          const {x, y, width, height} = range.getBoundingClientRect();
+          return {x: x + width / 2, y: y + height / 2};
+        };
+        return [positionAt(2), positionAt(8)] as const;
+      });
+
+      await page.mouse.compoundAction(mouse => {
+        mouse.move(start.x, start.y);
+        mouse.down();
+        mouse.up();
+        mouse.down();
+      });
+      expect(
+        await page.evaluate(() => {
+          return document.getSelection()!.toString();
+        }),
+      ).toBe('alpha');
+
+      await page.mouse.move(end.x, end.y);
+      await page.mouse.up();
+      expect(
+        await page.evaluate(() => {
+          return document.getSelection()!.toString();
+        }),
+      ).toBe('alpha bravo');
+    });
+
+    it('should track the last movement in an async callback', async function () {
+      const {page, browser} = await getTestState();
+      if (browser.protocol === 'cdp') {
+        this.skip();
+      }
+
+      await page.mouse.compoundAction(async mouse => {
+        mouse.move(50, 60);
+        const {x, y} = await page.evaluate(() => {
+          return {x: 100.6, y: 120.4};
+        });
+        mouse.move(x, y);
+      });
+
+      const position = page.evaluate(() => {
+        return new Promise(resolve => {
+          window.addEventListener(
+            'wheel',
+            event => {
+              resolve([event.clientX, event.clientY]);
+            },
+            {once: true},
+          );
+        });
+      });
+      await page.mouse.wheel({deltaY: 100});
+      expect(await position).toEqual([101, 120]);
+    });
+
+    it('should discard recorded actions when the callback rejects', async function () {
+      const {page, browser} = await getTestState();
+      if (browser.protocol === 'cdp') {
+        this.skip();
+      }
+
+      using moves = await page.evaluateHandle(() => {
+        const moves: number[][] = [];
+        document.addEventListener('mousemove', event => {
+          moves.push([event.clientX, event.clientY]);
+        });
+        return moves;
+      });
+      const error = new Error('Recording failed');
+      await expect(
+        page.mouse.compoundAction(async mouse => {
+          mouse.move(50, 60);
+          await Promise.reject(error);
+        }),
+      ).rejects.toBe(error);
+
+      await page.mouse.move(100, 120);
+      expect(await moves.jsonValue()).toEqual([[100, 120]]);
+    });
+
+    it('should reject on CDP', async function () {
+      const {page, browser} = await getTestState();
+      if (browser.protocol !== 'cdp') {
+        this.skip();
+      }
+
+      await expect(
+        page.mouse.compoundAction(mouse => {
+          mouse.move(50, 60);
+        }),
+      ).rejects.toThrow(UnsupportedOperation);
+    });
+  });
+
   it('should trigger hover state', async () => {
     const {page, server} = await getTestState();
 
