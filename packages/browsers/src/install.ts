@@ -401,7 +401,10 @@ function isConcurrentPublishError(error: unknown): boolean {
     code === 'EEXIST' ||
     code === 'ENOTEMPTY' ||
     code === 'EPERM' ||
-    code === 'EACCES'
+    code === 'EACCES' ||
+    // On Windows, renaming onto a destination that another process has
+    // just published (and may still hold open) can fail with EBUSY.
+    code === 'EBUSY'
   );
 }
 
