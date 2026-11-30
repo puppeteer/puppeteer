@@ -290,17 +290,15 @@ export class CdpPage extends Page {
       this.#onDetachedFromTarget,
     );
 
+    this.#targetManager.on(
+      TargetManagerEvent.TargetChanged,
+      this.#onTargetChanged,
+    );
+
     void this.#tabTarget._isClosedDeferred
       .valueOrThrow()
       .then(() => {
-        this.#targetManager.off(
-          TargetManagerEvent.TargetGone,
-          this.#onDetachedFromTarget,
-        );
-        this.#tabTarget._removeTabPage(this);
-
-        this.emit(PageEvent.Close, undefined);
-        this.#closed = true;
+        this.#markClosed();
       })
       .catch(error => {
         this.logger?.(DEBUG_PREFIXES.error)?.(error);
@@ -308,7 +306,49 @@ export class CdpPage extends Page {
 
     this.#setupPrimaryTargetListeners();
     this.#attachExistingTargets();
+    this.#closeIfTabUnloadedWithoutPage();
   }
+
+  #markClosed(): void {
+    if (this.#closed) {
+      return;
+    }
+    this.#targetManager.off(
+      TargetManagerEvent.TargetGone,
+      this.#onDetachedFromTarget,
+    );
+    this.#targetManager.off(
+      TargetManagerEvent.TargetChanged,
+      this.#onTargetChanged,
+    );
+    this.#tabTarget._removeTabPage(this);
+
+    this.#closed = true;
+    this.emit(PageEvent.Close, undefined);
+  }
+
+  /**
+   * Closes the page when its tab is unloaded and its primary page target is
+   * gone, as happens on an in-place discard. A detached primary target alone
+   * does not close the page, because the primary target can change (for
+   * example, on prerender activation). An unloaded tab alone does not close
+   * the page either, because a crashed tab is unloaded but keeps its page
+   * target so that callers can reload it.
+   */
+  #closeIfTabUnloadedWithoutPage(): void {
+    if (
+      this.#tabTarget.isUnloaded() &&
+      !this.#tabTarget._childTargets().has(this.#primaryTarget)
+    ) {
+      this.#markClosed();
+    }
+  }
+
+  #onTargetChanged = ({target}: {target: CdpTarget}): void => {
+    if (target === this.#tabTarget) {
+      this.#closeIfTabUnloadedWithoutPage();
+    }
+  };
 
   #attachExistingTargets(): void {
     const queue = [];
@@ -398,6 +438,10 @@ export class CdpPage extends Page {
 
   #onDetachedFromTarget = (target: CdpTarget) => {
     this.#frameManager.onDetachedFromTarget(target);
+    if (target === this.#primaryTarget) {
+      this.#closeIfTabUnloadedWithoutPage();
+      return;
+    }
     const sessionId = target._session()?.id();
     const worker = this.#workers.get(sessionId!);
     if (!worker) {

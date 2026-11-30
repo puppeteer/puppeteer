@@ -138,6 +138,10 @@ export class CdpTarget extends Target {
     return this.#targetInfo.subtype;
   }
 
+  override isUnloaded(): boolean {
+    return this.type() === TargetType.TAB && this._subtype() === 'unloaded';
+  }
+
   override parent(): CdpTarget | undefined {
     return this.#parentTarget;
   }

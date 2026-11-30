@@ -167,6 +167,32 @@ export abstract class Target {
   }
 
   /**
+   * Returns `true` if the target is a `"tab"` target and the tab has no
+   * loaded document, for example after a discard, after session restore
+   * without a load, or after a renderer crash.
+   *
+   * @remarks
+   *
+   * An unloaded tab without a page target (for example, a discarded tab or a
+   * tab that session restore did not load yet) returns `null` from
+   * {@link Target.page}, throws from {@link Target.asPage}, and is not
+   * included in {@link Browser.pages}. A crashed tab keeps its page target,
+   * so {@link Target.page} still returns its {@link Page}.
+   *
+   * A {@link Page} that is open when its tab is discarded closes. When the
+   * tab loads again, it gets a new page target and a new {@link Page}.
+   *
+   * Puppeteer emits `targetchanged` for the tab target when its unloaded
+   * state changes.
+   *
+   * Only supported for Chrome and the CDP protocol. With WebDriver BiDi,
+   * returns `false`.
+   */
+  isUnloaded(): boolean {
+    return false;
+  }
+
+  /**
    * Returns the target that Puppeteer attached this target through. For
    * example, the parent of a `"page"` target is the `"tab"` target of its tab.
    * Returns `undefined` for top-level targets, such as `"tab"` targets.
