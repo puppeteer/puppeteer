@@ -265,7 +265,11 @@ export class Accessibility {
     }
     const defaultRoot = AXNode.createTree(this.#realm, nodes);
     const populateIframes = async (node: AXNode): Promise<void> => {
-      if (node.payload.role?.value === 'Iframe') {
+      // `role="presentation"` on an iframe removes the iframe's own semantics,
+      // not the embedded document, so Chromium reports it as
+      // `IframePresentational` and its content is still exposed.
+      const role = node.payload.role?.value;
+      if (role === 'Iframe' || role === 'IframePresentational') {
         if (!node.payload.backendDOMNodeId) {
           return;
         }
