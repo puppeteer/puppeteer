@@ -168,6 +168,20 @@ describe('HTTPRequest', () => {
       );
     });
 
+    it('should skip HTTP/2 pseudo-headers', async () => {
+      const testRequest = new TestRequest();
+      testRequest.headersToReturn = {
+        ':authority': 'example.com',
+        ':method': 'GET',
+        ':path': '/',
+        ':scheme': 'https',
+        accept: 'text/html',
+      };
+
+      const fetchRequest = await testRequest.asFetchRequest();
+      expect([...fetchRequest.headers.keys()]).toEqual(['accept']);
+    });
+
     it('should omit the body for GET requests', async () => {
       const testRequest = new TestRequest();
       testRequest.hasPostDataToReturn = true;
