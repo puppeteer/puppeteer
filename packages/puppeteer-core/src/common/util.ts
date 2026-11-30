@@ -389,18 +389,20 @@ export function parsePDFOptions(
       convertPrintParameterToInches(options.margin?.right, lengthUnit) || 0,
   };
 
-  // Quirk https://bugs.chromium.org/p/chromium/issues/detail?id=840455#c44
-  if (options.outline) {
-    options.tagged = true;
-  }
-
-  return {
+  const parsed: ParsedPDFOptions = {
     ...defaults,
     ...options,
     width,
     height,
     margin,
   };
+
+  // Quirk https://bugs.chromium.org/p/chromium/issues/detail?id=840455#c44
+  if (options.outline) {
+    parsed.tagged = true;
+  }
+
+  return parsed;
 }
 
 /**
