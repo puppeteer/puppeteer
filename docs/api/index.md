@@ -1280,6 +1280,15 @@ A media feature to emulate.
 </td></tr>
 <tr><td>
 
+<span id="mouseaction">[MouseAction](./puppeteer.mouseaction.md)</span>
+
+</td><td>
+
+Records pointer actions for [Mouse.compoundAction()](./puppeteer.mouse.compoundaction.md).
+
+</td></tr>
+<tr><td>
+
 <span id="mouseclickoptions">[MouseClickOptions](./puppeteer.mouseclickoptions.md)</span>
 
 </td><td>
