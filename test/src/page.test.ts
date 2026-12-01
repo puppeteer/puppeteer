@@ -2611,6 +2611,16 @@ describe('Page', function () {
       expect(error).toBeInstanceOf(TimeoutError);
     });
 
+    it('should not modify the options', async () => {
+      const {page, server} = await getTestState();
+
+      await page.goto(server.PREFIX + '/pdf.html');
+      const options = Object.freeze({outline: true});
+      const pdf = await page.pdf(options);
+      expect(pdf.byteLength).toBeGreaterThan(0);
+      expect(options).toEqual({outline: true});
+    });
+
     it('should not wait for fonts if waitForFonts is false', async () => {
       const {page, server} = await getTestState();
 

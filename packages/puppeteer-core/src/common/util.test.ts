@@ -157,6 +157,13 @@ describe('util', () => {
       expect(parsedCm.height).toBe(29.7);
     });
 
+    it('does not modify the options', () => {
+      const options = Object.freeze({tagged: false, outline: true});
+      const parsed = parsePDFOptions(options);
+      expect(parsed.tagged).toBe(true);
+      expect(options).toEqual({tagged: false, outline: true});
+    });
+
     it('throws on invalid unit values and unknown paper formats', () => {
       expect(() => {
         return parsePDFOptions({width: '10invalid'});
