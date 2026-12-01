@@ -21,6 +21,7 @@ import {DisposableStack, disposeSymbol} from '../util/disposable.js';
 import {isErrorLike} from '../util/ErrorLike.js';
 
 import type {Binding} from './Binding.js';
+import type {CdpBrowser} from './Browser.js';
 import {CdpIssue} from './CdpIssue.js';
 import {CdpPreloadScript} from './CdpPreloadScript.js';
 import type {CdpCDPSession} from './CdpSession.js';
@@ -781,6 +782,14 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
     return slashIndex === -1 ? pathPart : pathPart.substring(0, slashIndex);
   }
 
+  /**
+   * Populates the browser's extension cache so that `Realm.extension()` can
+   * resolve synchronously for extensions not installed via Puppeteer.
+   */
+  #ensureExtensionCached(extId: string): void {
+    (this.#page.browser() as CdpBrowser)._prefetchExtension(extId);
+  }
+
   #onExecutionContextCreated(
     contextPayload: Protocol.Runtime.ExecutionContextDescription,
     session: CDPSession,
@@ -825,6 +834,7 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
           frame.registerWorldListeners(world);
           world.origin = origin;
           world.setWorldId(extId);
+          this.#ensureExtensionCached(extId);
         }
       }
     }

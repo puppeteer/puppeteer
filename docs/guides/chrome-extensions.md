@@ -27,21 +27,25 @@ const browser = await puppeteer.launch({
   enableExtensions: true,
 });
 
-const extensionId = await browser.installExtension(pathToExtension);
+const extension = await browser.installExtension(pathToExtension);
+
+console.log(extension.id);
+console.log(extension.name);
+console.log(extension.version);
 ```
 
 ### Listing and uninstalling
 
-You can list all installed extensions and their properties using the `browser.extensions()` method. To uninstall an extension, use the `browser.uninstallExtension()` method.
+You can list all installed extensions and their properties using the `browser.extensions()` method. To uninstall an extension, pass the extension or its ID to the `browser.uninstallExtension()` method.
 
 ```ts
 const extensions = await browser.extensions();
-const extension = extensions.get(extensionId);
+for (const [id, installed] of extensions) {
+  console.log(id, installed.name, installed.version);
+}
 
-console.log(extension?.name);
-console.log(extension?.version);
-
-await browser.uninstallExtension(extensionId);
+// Pass the Extension returned by installExtension() or its ID.
+await browser.uninstallExtension(extension);
 ```
 
 ## Background contexts
@@ -122,8 +126,7 @@ await browser.close();
 You can trigger the default extension action for a page using the `page.triggerExtensionAction()` method. This will trigger the extension's action as if the user clicked the extension's button in the toolbar.
 
 ```ts
-const extensions = await browser.extensions();
-const extension = extensions.get(extensionId);
+const extension = await browser.installExtension(pathToExtension);
 
 // You can trigger the action for a specific extension on a page.
 await page.triggerExtensionAction(extension);
@@ -135,7 +138,7 @@ await extension.triggerAction(page);
 const popupTarget = await browser.waitForTarget(
   target =>
     target.type() === 'page' &&
-    target.url().includes(extensionId) &&
+    target.url().includes(extension.id) &&
     target.url().endsWith('popup.html'),
 );
 ```
@@ -147,15 +150,13 @@ Content scripts are injected as normal. Use `browser.newPage()` and `page.goto()
 To evaluate code in the context of a content script, you can use the `page.extensionRealms()` method to find the realm associated with the extension and then use its `evaluate()` method.
 
 ```ts
-// Get the extension ID
-const extensionId = await browser.installExtension(pathToExtension);
+const extension = await browser.installExtension(pathToExtension);
 
 // Find the extension realm.
 const realms = page.extensionRealms();
 let extensionRealm;
 for (const realm of realms) {
-  const extension = await realm.extension();
-  if (extension?.id === extensionId) {
+  if (realm.extension() === extension) {
     extensionRealm = realm;
     break;
   }

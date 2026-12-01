@@ -178,6 +178,19 @@ describe('CdpBrowser', function () {
           });
           return {id: extId} as unknown as {targetId: string};
         }
+        if (method === 'Extensions.getExtensions') {
+          return {
+            extensions: [
+              {
+                id: extId,
+                name: 'Test Extension',
+                version: '1.0',
+                path: '/path/to/ext',
+                enabled: true,
+              },
+            ],
+          } as unknown as {targetId: string};
+        }
         return {targetId: ''};
       });
 
@@ -208,14 +221,148 @@ describe('CdpBrowser', function () {
         destroyedTargets.push(target as CdpTarget);
       });
 
-      const returnedId = await browser.installExtension('/path/to/ext');
-      expect(returnedId).toBe(extId);
+      const extension = await browser.installExtension('/path/to/ext');
+      expect(extension.id).toBe(extId);
+      expect(extension.name).toBe('Test Extension');
+      expect(extension.version).toBe('1.0');
+      expect(browser._extension(extId)).toBe(extension);
       expect(destroyedTargets).toEqual([oldTarget]);
       expect(
         browser.targets().map(target => {
           return target._targetId;
         }),
       ).toEqual(['new-sw']);
+    });
+  });
+
+  describe('extensions', function () {
+    function createBrowser(handler: (method: string) => Promise<unknown>): {
+      browser: CdpBrowser;
+      getExtensionsCalls: () => number;
+    } {
+      const connection = new MockConnection();
+      let getExtensionsCalls = 0;
+      sinon.stub(connection, 'send').callsFake(async (method: string) => {
+        if (method === 'Extensions.getExtensions') {
+          getExtensionsCalls++;
+        }
+        return (await handler(method)) as {targetId: string};
+      });
+      const browser = new CdpBrowser(
+        connection as unknown as Connection,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => {
+          return undefined;
+        },
+      );
+      return {
+        browser,
+        getExtensionsCalls: () => {
+          return getExtensionsCalls;
+        },
+      };
+    }
+
+    function extensionInfo(id: string) {
+      return {id, name: 'Ext', version: '1.0', path: '/ext', enabled: true};
+    }
+
+    async function flush(): Promise<void> {
+      await new Promise(resolve => {
+        setTimeout(resolve, 0);
+      });
+    }
+
+    it('should share one Extensions.getExtensions request between concurrent calls', async () => {
+      const {browser, getExtensionsCalls} = createBrowser(async () => {
+        return {extensions: [extensionInfo('a')]};
+      });
+
+      browser._prefetchExtension('a');
+      const [first, second] = await Promise.all([
+        browser.extensions(),
+        browser.extensions(),
+      ]);
+
+      expect(getExtensionsCalls()).toBe(1);
+      expect(first.get('a')).toBe(second.get('a'));
+      expect(browser._extension('a')).toBe(first.get('a'));
+    });
+
+    it('should return a copy of the internal cache', async () => {
+      const {browser} = createBrowser(async () => {
+        return {extensions: [extensionInfo('a')]};
+      });
+
+      const extensions = await browser.extensions();
+      extensions.clear();
+
+      expect(browser._extension('a')).toBeDefined();
+    });
+
+    it('should not re-insert an extension uninstalled while a fetch was in flight', async () => {
+      const staleResponse = Deferred.create<unknown>();
+      let fetches = 0;
+      const {browser, getExtensionsCalls} = createBrowser(async method => {
+        if (method === 'Extensions.getExtensions') {
+          fetches++;
+          if (fetches === 1) {
+            return await staleResponse.valueOrThrow();
+          }
+          return {extensions: []};
+        }
+        return {};
+      });
+
+      const pending = browser.extensions();
+      await browser.uninstallExtension('a');
+      staleResponse.resolve({extensions: [extensionInfo('a')]});
+
+      expect((await pending).has('a')).toBe(false);
+      expect(browser._extension('a')).toBeUndefined();
+      expect(getExtensionsCalls()).toBe(2);
+    });
+
+    it('should prefetch an unknown extension at most once', async () => {
+      const {browser, getExtensionsCalls} = createBrowser(async () => {
+        throw new Error('Extensions domain unavailable');
+      });
+
+      browser._prefetchExtension('a');
+      await flush();
+      browser._prefetchExtension('a');
+      await flush();
+
+      expect(getExtensionsCalls()).toBe(1);
+      expect(browser._extension('a')).toBeUndefined();
+    });
+
+    it('should allow prefetching again after uninstall', async () => {
+      const {browser, getExtensionsCalls} = createBrowser(async method => {
+        if (method === 'Extensions.getExtensions') {
+          return {extensions: []};
+        }
+        return {};
+      });
+
+      browser._prefetchExtension('a');
+      await flush();
+      await browser.uninstallExtension('a');
+      browser._prefetchExtension('a');
+      await flush();
+
+      expect(getExtensionsCalls()).toBe(2);
     });
   });
 });

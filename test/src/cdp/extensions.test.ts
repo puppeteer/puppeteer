@@ -43,7 +43,7 @@ describe('extensions', function () {
 
   it('service_worker target type should be available', async function () {
     const {browser} = state;
-    const extensionId = await browser.installExtension(extensionPath);
+    const {id: extensionId} = await browser.installExtension(extensionPath);
     const serviceWorkerTarget = await browser.waitForTarget(target => {
       return target.type() === 'service_worker';
     });
@@ -55,7 +55,7 @@ describe('extensions', function () {
 
   it('should drop the previous service_worker target when re-installing an extension', async function () {
     const {browser} = state;
-    const extensionId = await browser.installExtension(extensionPath);
+    const {id: extensionId} = await browser.installExtension(extensionPath);
     const firstWorkerTarget = await browser.waitForTarget(target => {
       return (
         target.url().includes(extensionId) && target.type() === 'service_worker'
@@ -69,7 +69,7 @@ describe('extensions', function () {
       });
     });
 
-    const reinstalledId = await browser.installExtension(extensionPath);
+    const {id: reinstalledId} = await browser.installExtension(extensionPath);
     expect(reinstalledId).toBe(extensionId);
 
     const destroyedTarget = await destroyedPromise;
@@ -97,7 +97,7 @@ describe('extensions', function () {
 
   it('can evaluate in the service worker', async function () {
     const {browser} = state;
-    const extensionId = await browser.installExtension(extensionPath);
+    const {id: extensionId} = await browser.installExtension(extensionPath);
     const serviceWorkerTarget = await browser.waitForTarget(target => {
       return target.type() === 'service_worker';
     });
@@ -115,7 +115,8 @@ describe('extensions', function () {
   it('should list extensions and their properties', async () => {
     const {browser} = state;
 
-    const extensionId = await browser.installExtension(extensionPath);
+    const extension = await browser.installExtension(extensionPath);
+    const extensionId = extension.id;
 
     const target = await browser.waitForTarget(target => {
       return (
@@ -124,16 +125,13 @@ describe('extensions', function () {
     });
     expect(target).toBeTruthy();
 
+    expect(extension.name).toBe('Simple extension');
+    expect(extension.version).toBe('0.1');
+    expect(extension.path).toBe(extensionPath);
+    expect(extension.enabled).toBe(true);
+
     const extensions = await browser.extensions();
-
-    const extension = extensions.get(extensionId);
-
-    expect(extension).toBeDefined();
-    expect(extension?.name).toBe('Simple extension');
-    expect(extension?.version).toBe('0.1');
-    expect(extension?.path).toBe(extensionPath);
-    expect(extension?.enabled).toBe(true);
-    expect(extension?.id).toBe(extensionId);
+    expect(extensions.get(extensionId)).toBe(extension);
     await browser.uninstallExtension(extensionId);
     const targets = browser.targets();
     assertNoServiceWorkerReported(targets, extensionId);
@@ -142,11 +140,11 @@ describe('extensions', function () {
   it('should list extension workers', async () => {
     const {browser} = state;
 
-    const extensionId = await browser.installExtension(extensionPath);
-    const extension = (await browser.extensions()).get(extensionId);
+    const extension = await browser.installExtension(extensionPath);
+    const extensionId = extension.id;
 
     const page = await browser.newPage();
-    await extension?.triggerAction(page);
+    await extension.triggerAction(page);
 
     await browser.waitForTarget(target => {
       return (
@@ -154,7 +152,7 @@ describe('extensions', function () {
       );
     });
 
-    const workers = await extension!.workers();
+    const workers = await extension.workers();
     expect(workers.length).toBeGreaterThan(0);
     await browser.uninstallExtension(extensionId);
     const targets = browser.targets();
@@ -164,11 +162,10 @@ describe('extensions', function () {
   it('should trigger extension action', async () => {
     const {browser} = state;
     const page = await browser.newPage();
-    const extensionId = await browser.installExtension(extensionPath);
-    const extensions = await browser.extensions();
-    const extension = extensions.get(extensionId);
+    const extension = await browser.installExtension(extensionPath);
+    const extensionId = extension.id;
 
-    await page.triggerExtensionAction(extension!);
+    await page.triggerExtensionAction(extension);
     // If it doesn't throw, we consider it successful for this level of testing.
     const target = await browser.waitForTarget(target => {
       return (
@@ -184,14 +181,13 @@ describe('extensions', function () {
 
   it('should list extension pages', async () => {
     const {browser, server} = state;
-    const extensionId = await browser.installExtension(extensionWithPagePath);
-    const extensions = await browser.extensions();
-    const extension = extensions.get(extensionId);
+    const extension = await browser.installExtension(extensionWithPagePath);
+    const extensionId = extension.id;
 
     const page = await browser.newPage();
     await page.goto(server.EMPTY_PAGE);
 
-    await extension?.triggerAction(page);
+    await extension.triggerAction(page);
     const target = await browser.waitForTarget(target => {
       return (
         target.url().includes(extensionId) && target.type() === 'service_worker'
@@ -205,7 +201,7 @@ describe('extensions', function () {
       );
     });
 
-    const pages = await extension!.pages();
+    const pages = await extension.pages();
     expect(pages.length).toBeGreaterThanOrEqual(1);
     expect(
       pages.some(p => {
@@ -219,14 +215,13 @@ describe('extensions', function () {
 
   it('should capture console logs from extension pages', async () => {
     const {browser, server} = state;
-    const extensionId = await browser.installExtension(extensionWithPagePath);
-    const extensions = await browser.extensions();
-    const extension = extensions.get(extensionId);
+    const extension = await browser.installExtension(extensionWithPagePath);
+    const extensionId = extension.id;
 
     const page = await browser.newPage();
     await page.goto(server.EMPTY_PAGE);
 
-    await page.triggerExtensionAction(extension!);
+    await page.triggerExtensionAction(extension);
 
     const target = await browser.waitForTarget(target => {
       return (
@@ -263,13 +258,12 @@ describe('extensions', function () {
 
   it('should capture console logs from extension workers', async () => {
     const {browser, server} = state;
-    const extensionId = await browser.installExtension(extensionWithPagePath);
-    const extensions = await browser.extensions();
-    const extension = extensions.get(extensionId);
+    const extension = await browser.installExtension(extensionWithPagePath);
+    const extensionId = extension.id;
 
     const page = await browser.newPage();
     await page.goto(server.EMPTY_PAGE);
-    await extension?.triggerAction(page);
+    await extension.triggerAction(page);
 
     const workerTarget = await browser.waitForTarget(target => {
       return (
@@ -302,7 +296,8 @@ describe('extensions', function () {
 
   it('should remove extension from list after uninstall', async () => {
     const {browser} = state;
-    const id = await browser.installExtension(extensionPath);
+    const extension = await browser.installExtension(extensionPath);
+    const id = extension.id;
 
     const target = await browser.waitForTarget(target => {
       return target.url().includes(id) && target.type() === 'service_worker';
@@ -312,7 +307,7 @@ describe('extensions', function () {
     let extensions = await browser.extensions();
     expect(extensions.has(id)).toBe(true);
 
-    await browser.uninstallExtension(id);
+    await browser.uninstallExtension(extension);
     const targets = browser.targets();
     assertNoServiceWorkerReported(targets, id);
 
@@ -322,7 +317,7 @@ describe('extensions', function () {
 
   it('should be available in Incognito profiles if enabledInIncognito is true', async () => {
     const {browser, server} = state;
-    const extensionId = await browser.installExtension(extensionPath, {
+    const {id: extensionId} = await browser.installExtension(extensionPath, {
       enabledInIncognito: true,
     });
 
@@ -341,7 +336,7 @@ describe('extensions', function () {
 
     let contentScriptRealm;
     for (const realm of realms) {
-      const extension = await realm.extension();
+      const extension = realm.extension();
       if (extension && extension.id === extensionId) {
         contentScriptRealm = realm;
         break;
@@ -372,7 +367,7 @@ describe('extensions', function () {
 
     async function installAndGetWorker() {
       const {browser} = state;
-      const id = await browser.installExtension(extensionPath);
+      const {id} = await browser.installExtension(extensionPath);
       extensionId = id;
       const target = await browser.waitForTarget(target => {
         return target.url().includes(id) && target.type() === 'service_worker';

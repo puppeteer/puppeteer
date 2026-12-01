@@ -981,17 +981,24 @@ export abstract class Browser extends EventEmitter<BrowserEvents> {
   }
 
   /**
-   * Installs an extension and returns the ID.
+   * Installs an extension and returns the corresponding {@link Extension}.
+   *
+   * @remarks
+   * In WebDriver BiDi only {@link Extension.id} and {@link Extension.path}
+   * are populated.
    */
   abstract installExtension(
     path: string,
     options?: ExtensionInstallOptions,
-  ): Promise<string>;
+  ): Promise<Extension>;
 
   /**
    * Uninstalls an extension.
+   *
+   * @param extensionOrId - The {@link Extension} or the ID of the extension to
+   * uninstall.
    */
-  abstract uninstallExtension(id: string): Promise<void>;
+  abstract uninstallExtension(extensionOrId: Extension | string): Promise<void>;
 
   /**
    * Installs a Progressive Web App (PWA) and returns its manifest id.

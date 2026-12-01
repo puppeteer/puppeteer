@@ -306,7 +306,7 @@ export abstract class BidiRealm extends Realm {
     return await transferredHandle;
   }
 
-  extension(): Promise<Extension | null> {
+  extension(): Extension | null {
     throw new UnsupportedOperation();
   }
 

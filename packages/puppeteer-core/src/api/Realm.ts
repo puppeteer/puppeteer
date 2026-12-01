@@ -45,11 +45,17 @@ export abstract class Realm {
    * This is typically populated when the realm was created by an extension
    * content script injected into a page.
    *
-   * @returns A promise that resolves to the {@link Extension}
-   * or `null` if not created by an extension.
+   * @remarks
+   * Extensions installed via {@link Browser.installExtension} or listed via
+   * {@link Browser.extensions} are always known. For extensions installed
+   * outside Puppeteer, call {@link Browser.extensions} first to make sure
+   * they are known.
+   *
+   * @returns The {@link Extension} or `null` if not created by an extension
+   * or if the extension is not yet known to Puppeteer.
    * @experimental
    */
-  abstract extension(): Promise<Extension | null>;
+  abstract extension(): Extension | null;
 
   /** @internal */
   abstract adoptHandle<T extends JSHandle<Node>>(handle: T): Promise<T>;

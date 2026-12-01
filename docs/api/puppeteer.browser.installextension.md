@@ -4,7 +4,7 @@ sidebar_label: Browser.installExtension
 
 # Browser.installExtension() method
 
-Installs an extension and returns the ID.
+Installs an extension and returns the corresponding [Extension](./puppeteer.extension.md).
 
 ### Signature
 
@@ -13,7 +13,7 @@ class Browser {
   abstract installExtension(
     path: string,
     options?: ExtensionInstallOptions,
-  ): Promise<string>;
+  ): Promise<Extension>;
 }
 ```
 
@@ -60,4 +60,8 @@ _(Optional)_
 
 **Returns:**
 
-Promise&lt;string&gt;
+Promise&lt;[Extension](./puppeteer.extension.md)&gt;
+
+## Remarks
+
+In WebDriver BiDi only [Extension.id](./puppeteer.extension.md#id) and [Extension.path](./puppeteer.extension.md#path) are populated.
