@@ -178,6 +178,19 @@ describe('CdpBrowser', function () {
           });
           return {id: extId} as unknown as {targetId: string};
         }
+        if (method === 'Extensions.getExtensions') {
+          return {
+            extensions: [
+              {
+                id: extId,
+                name: 'Test Extension',
+                version: '1.0',
+                path: '/path/to/ext',
+                enabled: true,
+              },
+            ],
+          } as unknown as {targetId: string};
+        }
         return {targetId: ''};
       });
 
@@ -208,8 +221,11 @@ describe('CdpBrowser', function () {
         destroyedTargets.push(target as CdpTarget);
       });
 
-      const returnedId = await browser.installExtension('/path/to/ext');
-      expect(returnedId).toBe(extId);
+      const extension = await browser.installExtension('/path/to/ext');
+      expect(extension.id).toBe(extId);
+      expect(extension.name).toBe('Test Extension');
+      expect(extension.version).toBe('1.0');
+      expect(browser._extension(extId)).toBe(extension);
       expect(destroyedTargets).toEqual([oldTarget]);
       expect(
         browser.targets().map(target => {

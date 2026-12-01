@@ -39,11 +39,12 @@ describe('webExtension', function () {
 
     const {browser, close} = await launch(options);
     try {
-      const id = await browser.installExtension(extensionPath);
-      expect(id).toMatch(expectedId);
+      const extension = await browser.installExtension(extensionPath);
+      expect(extension.id).toMatch(expectedId);
+      expect(extension.path).toBe(extensionPath);
 
       // Check we can uninstall the extension.
-      await browser.uninstallExtension(id);
+      await browser.uninstallExtension(extension);
     } finally {
       await close();
     }

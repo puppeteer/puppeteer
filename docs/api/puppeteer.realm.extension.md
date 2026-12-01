@@ -10,12 +10,16 @@ Returns the [Extension](./puppeteer.extension.md) that created this realm, if ap
 
 ```typescript
 class Realm {
-  abstract extension(): Promise<Extension | null>;
+  abstract extension(): Extension | null;
 }
 ```
 
 **Returns:**
 
-Promise&lt;[Extension](./puppeteer.extension.md) \| null&gt;
+[Extension](./puppeteer.extension.md) \| null
 
-A promise that resolves to the [Extension](./puppeteer.extension.md) or `null` if not created by an extension.
+The [Extension](./puppeteer.extension.md) or `null` if not created by an extension or if the extension is not yet known to Puppeteer.
+
+## Remarks
+
+Extensions installed via [Browser.installExtension()](./puppeteer.browser.installextension.md) or listed via [Browser.extensions()](./puppeteer.browser.extensions.md) are always known. For extensions installed outside Puppeteer, call [Browser.extensions()](./puppeteer.browser.extensions.md) first to make sure they are known.

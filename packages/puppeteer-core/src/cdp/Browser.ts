@@ -527,7 +527,7 @@ export class CdpBrowser extends BrowserBase {
   override async installExtension(
     path: string,
     options?: ExtensionInstallOptions,
-  ): Promise<string> {
+  ): Promise<Extension> {
     const existingTargetIds = new Set(
       this._targetManager().getDiscoveredTargetInfos().keys(),
     );
@@ -536,14 +536,33 @@ export class CdpBrowser extends BrowserBase {
       enableInIncognito: options?.enabledInIncognito ?? false,
     });
     await this.#destroyExtensionServiceWorkerTargets(id, existingTargetIds);
+    // Drop any stale instance (e.g. on re-install) so that `extensions()`
+    // creates a fresh one with up-to-date metadata.
     this.#extensions.delete(id);
-    return id;
+    const extension = (await this.extensions()).get(id);
+    if (!extension) {
+      throw new Error(`Extension ${id} not found after installation`);
+    }
+    return extension;
   }
 
-  override async uninstallExtension(id: string): Promise<void> {
+  override async uninstallExtension(
+    extensionOrId: Extension | string,
+  ): Promise<void> {
+    const id =
+      typeof extensionOrId === 'string' ? extensionOrId : extensionOrId.id;
     await this.#connection.send('Extensions.uninstall', {id});
     await this.#destroyExtensionServiceWorkerTargets(id);
     this.#extensions.delete(id);
+  }
+
+  /**
+   * Returns the cached {@link Extension} for the given ID, if known.
+   *
+   * @internal
+   */
+  _extension(id: string): Extension | undefined {
+    return this.#extensions.get(id);
   }
 
   async #destroyExtensionServiceWorkerTargets(

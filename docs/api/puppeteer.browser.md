@@ -314,7 +314,11 @@ Gets the specified window [bounds](./puppeteer.windowbounds.md).
 
 </td><td>
 
-Installs an extension and returns the ID.
+Installs an extension and returns the corresponding [Extension](./puppeteer.extension.md).
+
+**Remarks:**
+
+In WebDriver BiDi only [Extension.id](./puppeteer.extension.md#id) and [Extension.path](./puppeteer.extension.md#path) are populated.
 
 </td></tr>
 <tr><td>
@@ -506,7 +510,7 @@ With CDP, this includes `"tab"` targets and targets with a [subtype](./puppeteer
 </td></tr>
 <tr><td>
 
-<span id="uninstallextension">[uninstallExtension(id)](./puppeteer.browser.uninstallextension.md)</span>
+<span id="uninstallextension">[uninstallExtension(extensionOrId)](./puppeteer.browser.uninstallextension.md)</span>
 
 </td><td>
 

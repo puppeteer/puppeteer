@@ -39,6 +39,7 @@ import type {BidiConnection, CdpEvent} from './Connection.js';
 import type {Browser as BrowserCore} from './core/Browser.js';
 import {Session} from './core/Session.js';
 import {UserContext} from './core/UserContext.js';
+import {BidiExtension} from './Extension.js';
 import {BidiBrowserTarget} from './Target.js';
 
 /**
@@ -346,11 +347,16 @@ export class BidiBrowser extends Browser {
     return this.defaultBrowserContext().newPage(options);
   }
 
-  override installExtension(path: string): Promise<string> {
-    return this.#browserCore.installExtension(path);
+  override async installExtension(path: string): Promise<Extension> {
+    const id = await this.#browserCore.installExtension(path);
+    return new BidiExtension(id, path);
   }
 
-  override async uninstallExtension(id: string): Promise<void> {
+  override async uninstallExtension(
+    extensionOrId: Extension | string,
+  ): Promise<void> {
+    const id =
+      typeof extensionOrId === 'string' ? extensionOrId : extensionOrId.id;
     await this.#browserCore.uninstallExtension(id);
   }
 

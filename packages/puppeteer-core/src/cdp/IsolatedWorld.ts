@@ -23,11 +23,12 @@ import {
 } from '../common/util.js';
 import {disposeSymbol} from '../util/disposable.js';
 
+import type {CdpBrowser} from './Browser.js';
 import {CdpElementHandle} from './ElementHandle.js';
 import type {ExecutionContext} from './ExecutionContext.js';
 import type {CdpFrame} from './Frame.js';
 import type {PUPPETEER_WORLD} from './IsolatedWorlds.js';
-import {MAIN_WORLD} from './IsolatedWorlds.js';
+import type {MAIN_WORLD} from './IsolatedWorlds.js';
 import {CdpJSHandle} from './JSHandle.js';
 import {CdpWebWorker} from './WebWorker.js';
 
@@ -286,23 +287,18 @@ export class IsolatedWorld extends Realm {
     this.#worldId = worldId;
   }
 
-  async extension(): Promise<Extension | null> {
+  extension(): Extension | null {
     if (this.#frameOrWorker instanceof CdpWebWorker) {
       throw new Error('Unable to get extension from Realm');
     }
 
-    if (this.#worldId === MAIN_WORLD) {
+    if (typeof this.#worldId !== 'string') {
       return null;
     }
 
-    if (typeof this.#worldId === 'string') {
-      const extensions = await this.#frameOrWorker._frameManager
-        .page()
-        .browser()
-        .extensions();
-      return extensions.get(this.#worldId) ?? null;
-    }
-
-    return null;
+    const browser = this.#frameOrWorker._frameManager
+      .page()
+      .browser() as CdpBrowser;
+    return browser._extension(this.#worldId) ?? null;
   }
 }

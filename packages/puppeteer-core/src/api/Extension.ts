@@ -42,8 +42,8 @@ export abstract class Extension {
     path: string,
     enabled: boolean,
   ) {
-    if (!id || !version) {
-      throw new Error('Extension ID and version are required');
+    if (!id) {
+      throw new Error('Extension ID is required');
     }
 
     this.#id = id;

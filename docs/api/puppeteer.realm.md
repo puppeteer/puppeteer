@@ -116,6 +116,10 @@ If the function passed to `realm.evaluateHandle` returns a Promise, the method w
 
 **_(Experimental)_** Returns the [Extension](./puppeteer.extension.md) that created this realm, if applicable. This is typically populated when the realm was created by an extension content script injected into a page.
 
+**Remarks:**
+
+Extensions installed via [Browser.installExtension()](./puppeteer.browser.installextension.md) or listed via [Browser.extensions()](./puppeteer.browser.extensions.md) are always known. For extensions installed outside Puppeteer, call [Browser.extensions()](./puppeteer.browser.extensions.md) first to make sure they are known.
+
 </td></tr>
 <tr><td>
 

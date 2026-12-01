@@ -43,7 +43,7 @@ describe('Discarded tabs', function () {
 
   before(async () => {
     const {browser} = state;
-    const extensionId = await browser.installExtension(extensionPath);
+    const {id: extensionId} = await browser.installExtension(extensionPath);
     const workerTarget = await browser.waitForTarget(target => {
       return (
         target.type() === 'service_worker' && target.url().includes(extensionId)

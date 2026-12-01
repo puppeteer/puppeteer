@@ -28,7 +28,7 @@ describe('extension realms', function () {
     const {browser, server} = state;
 
     const page = await browser.newPage();
-    const extId = await browser.installExtension(EXTENSION_PATH);
+    const {id: extId} = await browser.installExtension(EXTENSION_PATH);
     await browser.waitForTarget(target => {
       return target.url().includes(extId);
     });
@@ -40,7 +40,7 @@ describe('extension realms', function () {
 
     let realm;
     for (realm of realms) {
-      const extension = await realm.extension();
+      const extension = realm.extension();
 
       assert(extension, 'there should always be an extension');
       if (extension.id === extId) {
@@ -55,7 +55,8 @@ describe('extension realms', function () {
     const {browser, server} = state;
 
     const page = await browser.newPage();
-    const extId = await browser.installExtension(EXTENSION_PATH);
+    const installed = await browser.installExtension(EXTENSION_PATH);
+    const extId = installed.id;
     await browser.waitForTarget(target => {
       return target.url().includes(extId);
     });
@@ -65,7 +66,7 @@ describe('extension realms', function () {
 
     let realm;
     for (realm of realms) {
-      const extension = await realm.extension();
+      const extension = realm.extension();
 
       assert(extension, 'there should always be an extension');
       if (extension.id === extId) {
@@ -74,16 +75,16 @@ describe('extension realms', function () {
     }
     assert(realm, 'realm should be defined');
 
-    const extension = await realm.extension();
+    const extension = realm.extension();
     assert(extension, 'realm should be defined');
-    expect(extension.id).toEqual(extId);
+    expect(extension).toBe(installed);
   });
 
   it('should evaluate in content script realms', async () => {
     const {browser, server} = state;
 
     const page = await browser.newPage();
-    const extId = await browser.installExtension(EXTENSION_PATH);
+    const {id: extId} = await browser.installExtension(EXTENSION_PATH);
     await browser.waitForTarget(target => {
       return target.url().includes(extId);
     });
@@ -93,7 +94,7 @@ describe('extension realms', function () {
 
     let contentScriptRealm;
     for (contentScriptRealm of realms) {
-      const extension = await contentScriptRealm.extension();
+      const extension = contentScriptRealm.extension();
 
       assert(extension, 'there should always be an extension');
       if (extension.id === extId) {
