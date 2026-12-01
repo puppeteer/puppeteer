@@ -566,6 +566,9 @@ export class CdpBrowser extends BrowserBase {
     // cannot re-insert the extension.
     this.#extensionsGeneration++;
     this.#extensions.delete(id);
+    // Allow prefetching again if the extension is re-installed outside
+    // Puppeteer.
+    this.#prefetchedExtensionIds.delete(id);
     await this.#destroyExtensionServiceWorkerTargets(id);
   }
 

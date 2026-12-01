@@ -347,5 +347,22 @@ describe('CdpBrowser', function () {
       expect(getExtensionsCalls()).toBe(1);
       expect(browser._extension('a')).toBeUndefined();
     });
+
+    it('should allow prefetching again after uninstall', async () => {
+      const {browser, getExtensionsCalls} = createBrowser(async method => {
+        if (method === 'Extensions.getExtensions') {
+          return {extensions: []};
+        }
+        return {};
+      });
+
+      browser._prefetchExtension('a');
+      await flush();
+      await browser.uninstallExtension('a');
+      browser._prefetchExtension('a');
+      await flush();
+
+      expect(getExtensionsCalls()).toBe(2);
+    });
   });
 });
