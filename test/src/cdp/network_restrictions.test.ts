@@ -1163,6 +1163,119 @@ describe('Network Restrictions', function () {
     }
   });
 
+  it('should enforce blocklist on requests from a pre-existing disallowed service worker when connecting to a running browser', async () => {
+    const {browser, context, page, server} = await getTestState();
+    const swUrl = server.PREFIX + '/serviceworkers/fetch/sw.js';
+    const blockedUrl = server.PREFIX + '/serviceworkers/fetch/style.css';
+
+    await page.goto(server.PREFIX + '/serviceworkers/fetch/sw.html');
+    const target = await context.waitForTarget(
+      target => {
+        return target.type() === 'service_worker';
+      },
+      {timeout: 3000},
+    );
+    const worker = (await target.worker())!;
+    await page.goto(server.CROSS_PROCESS_PREFIX + '/empty.html');
+
+    let connectedBrowser:
+      Awaited<ReturnType<typeof puppeteer.connect>> | undefined;
+    try {
+      connectedBrowser = await puppeteer.connect({
+        browserWSEndpoint: browser.wsEndpoint(),
+        blocklist: [
+          '*://*:*/serviceworkers/fetch/sw.js',
+          '*://*:*/serviceworkers/fetch/style.css',
+        ],
+      });
+
+      const swTarget = connectedBrowser.targets().find(t => {
+        return t.url() === swUrl;
+      });
+      expect(swTarget).toBeUndefined();
+
+      const fetchDuringBlocklist = await worker.evaluate(async url => {
+        try {
+          await fetch(url);
+          return null;
+        } catch (e) {
+          return (e as Error).message;
+        }
+      }, blockedUrl);
+      expect(fetchDuringBlocklist).toContain('Failed to fetch');
+
+      await connectedBrowser.restrictNetwork(null);
+      const fetchAfterClear = await worker.evaluate(async url => {
+        try {
+          await fetch(url);
+          return null;
+        } catch (e) {
+          return (e as Error).message;
+        }
+      }, blockedUrl);
+      expect(fetchAfterClear).toBeNull();
+    } finally {
+      if (connectedBrowser) {
+        await connectedBrowser.disconnect();
+      }
+    }
+  });
+
+  it('should enforce allowlist on requests from a pre-existing service worker outside the allowlist when connecting to a running browser', async () => {
+    const {browser, context, page, server} = await getTestState();
+    const swUrl = server.PREFIX + '/serviceworkers/fetch/sw.js';
+    const blockedUrl = server.PREFIX + '/serviceworkers/fetch/style.css';
+
+    await page.goto(server.PREFIX + '/serviceworkers/fetch/sw.html');
+    const target = await context.waitForTarget(
+      target => {
+        return target.type() === 'service_worker';
+      },
+      {timeout: 3000},
+    );
+    const worker = (await target.worker())!;
+    await page.goto(server.CROSS_PROCESS_PREFIX + '/empty.html');
+
+    let connectedBrowser:
+      Awaited<ReturnType<typeof puppeteer.connect>> | undefined;
+    try {
+      connectedBrowser = await puppeteer.connect({
+        browserWSEndpoint: browser.wsEndpoint(),
+        allowlist: ['*://127.0.0.1:*/*'],
+      });
+
+      const swTarget = connectedBrowser.targets().find(t => {
+        return t.url() === swUrl;
+      });
+      expect(swTarget).toBeUndefined();
+
+      const fetchDuringAllowlist = await worker.evaluate(async url => {
+        try {
+          await fetch(url);
+          return null;
+        } catch (e) {
+          return (e as Error).message;
+        }
+      }, blockedUrl);
+      expect(fetchDuringAllowlist).toContain('Failed to fetch');
+
+      await connectedBrowser.restrictNetwork(null);
+      const fetchAfterClear = await worker.evaluate(async url => {
+        try {
+          await fetch(url);
+          return null;
+        } catch (e) {
+          return (e as Error).message;
+        }
+      }, blockedUrl);
+      expect(fetchAfterClear).toBeNull();
+    } finally {
+      if (connectedBrowser) {
+        await connectedBrowser.disconnect();
+      }
+    }
+  });
+
   it('should throw an error when both blocklist and allowlist are specified', async () => {
     let error: Error | undefined;
     await launch(

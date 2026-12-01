@@ -228,6 +228,8 @@ function createHarness(
   options: {
     defaultViewport?: Viewport;
     isPageTarget?: IsPageTargetCallback;
+    blocklist?: string[];
+    allowlist?: string[];
   } = {},
 ) {
   const transport = new MockTransport();
@@ -255,8 +257,8 @@ function createHarness(
     undefined,
     undefined,
     undefined,
-    undefined,
-    undefined,
+    options.blocklist,
+    options.allowlist,
     noopLogger,
   );
 
@@ -787,6 +789,153 @@ describe('CdpTarget', function () {
       expect(page).not.toBeNull();
       expect(page.target()).toBe(findTarget(h, 'page-main'));
       await expect(h.browser.pages()).resolves.toEqual([page]);
+    });
+  });
+
+  describe('initial connect with network restrictions', function () {
+    it('should keep disallowed pre-existing service worker sessions attached with network restrictions on connect', async () => {
+      const h = createHarness({
+        blocklist: ['*://example.com/sw.js', '*://example.com/secret'],
+      });
+      h.transport.onBrowserAutoAttach = () => {
+        const swInfo = makeTargetInfo('sw-1', 'service_worker', {
+          url: 'https://example.com/sw.js',
+        });
+        h.transport.emitEvent('Target.targetCreated', {targetInfo: swInfo});
+        h.transport.emitEvent('Target.attachedToTarget', {
+          sessionId: 'session-sw-1',
+          targetInfo: swInfo,
+          waitingForDebugger: true,
+        });
+        h.attachTabWithoutPage('blocked', {
+          url: 'https://example.com/secret',
+        });
+      };
+
+      await h.attach();
+
+      const swMessages = h.transport.sentMessages.filter(msg => {
+        return msg.sessionId === 'session-sw-1';
+      });
+      expect(
+        swMessages.some(msg => {
+          return msg.method === 'Network.enable';
+        }),
+      ).toBe(true);
+      expect(
+        swMessages.some(msg => {
+          return (
+            msg.method === 'Network.emulateNetworkConditionsByRule' &&
+            (msg.params as {offline?: boolean}).offline === true
+          );
+        }),
+      ).toBe(true);
+      expect(
+        swMessages.some(msg => {
+          return msg.method === 'Runtime.runIfWaitingForDebugger';
+        }),
+      ).toBe(true);
+
+      const detachedSessionIds = h.transport.sentMessages
+        .filter(msg => {
+          return msg.method === 'Target.detachFromTarget';
+        })
+        .map(msg => {
+          return (msg.params as {sessionId: string}).sessionId;
+        });
+      expect(detachedSessionIds).not.toContain('session-sw-1');
+      expect(detachedSessionIds).toContain('session-tab-blocked');
+
+      expect(targetIds(h.browser.targets())).not.toContain('sw-1');
+      expect(targetIds(h.browser.targets())).not.toContain('tab-blocked');
+
+      await h.browser.restrictNetwork(null);
+      const cleared = h.transport.sentMessages.some(msg => {
+        if (
+          msg.sessionId !== 'session-sw-1' ||
+          msg.method !== 'Network.emulateNetworkConditionsByRule'
+        ) {
+          return false;
+        }
+        const params = msg.params as {
+          offline?: boolean;
+          matchedNetworkConditions?: unknown[];
+        };
+        return (
+          params.offline === false &&
+          Array.isArray(params.matchedNetworkConditions) &&
+          params.matchedNetworkConditions.length === 0
+        );
+      });
+      expect(cleared).toBe(true);
+    });
+
+    it('should keep pre-existing service worker sessions outside the allowlist attached with network restrictions on connect', async () => {
+      const h = createHarness({
+        allowlist: ['*://example.com/app.html'],
+      });
+      h.transport.onBrowserAutoAttach = () => {
+        const swInfo = makeTargetInfo('sw-1', 'service_worker', {
+          url: 'https://example.com/sw.js',
+        });
+        h.transport.emitEvent('Target.targetCreated', {targetInfo: swInfo});
+        h.transport.emitEvent('Target.attachedToTarget', {
+          sessionId: 'session-sw-1',
+          targetInfo: swInfo,
+          waitingForDebugger: true,
+        });
+      };
+
+      await h.attach();
+
+      const swMessages = h.transport.sentMessages.filter(msg => {
+        return msg.sessionId === 'session-sw-1';
+      });
+      expect(
+        swMessages.some(msg => {
+          return msg.method === 'Network.enable';
+        }),
+      ).toBe(true);
+      expect(
+        swMessages.some(msg => {
+          if (msg.method !== 'Network.emulateNetworkConditionsByRule') {
+            return false;
+          }
+          const params = msg.params as {
+            offline?: boolean;
+            matchedNetworkConditions?: Array<{
+              urlPattern: string;
+              offline: boolean;
+            }>;
+          };
+          return (
+            params.offline === undefined &&
+            Boolean(
+              params.matchedNetworkConditions?.some(rule => {
+                return (
+                  rule.urlPattern === '*://example.com/app.html' &&
+                  rule.offline === false
+                );
+              }),
+            ) &&
+            Boolean(
+              params.matchedNetworkConditions?.some(rule => {
+                return rule.urlPattern === '' && rule.offline === true;
+              }),
+            )
+          );
+        }),
+      ).toBe(true);
+
+      const detachedSessionIds = h.transport.sentMessages
+        .filter(msg => {
+          return msg.method === 'Target.detachFromTarget';
+        })
+        .map(msg => {
+          return (msg.params as {sessionId: string}).sessionId;
+        });
+      expect(detachedSessionIds).not.toContain('session-sw-1');
+      expect(targetIds(h.browser.targets())).not.toContain('sw-1');
     });
   });
 });
