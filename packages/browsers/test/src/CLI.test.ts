@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import * as http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import type * as readline from 'node:readline';
 
 import {CLI} from '../../lib/CLI.js';
 
@@ -281,6 +282,41 @@ describe('CLI', function () {
       ),
       `Expected validation error, got: "${outputNegative}"`,
     );
+  });
+
+  it('keeps the newest version with clear --keep', async () => {
+    const chromeDir = path.join(tmpDir, 'chrome');
+    for (const buildId of ['126.0.6478.182', testChromeBuildId]) {
+      fs.mkdirSync(path.join(chromeDir, `linux-${buildId}`), {recursive: true});
+    }
+
+    const logs: string[] = [];
+    const originalLog = console.log;
+    console.log = (message: string) => {
+      logs.push(message);
+    };
+    try {
+      const rl = {
+        question(_query: string, callback: (answer: string) => void) {
+          callback('yes');
+        },
+        close() {},
+      } as unknown as readline.Interface;
+      await new CLI(tmpDir, rl).run([
+        'npx',
+        '@puppeteer/browsers',
+        'clear',
+        `--path=${tmpDir}`,
+        '--keep=1',
+      ]);
+    } finally {
+      console.log = originalLog;
+    }
+
+    assert.deepStrictEqual(logs, ['Removed chrome@126.0.6478.182 (linux)']);
+    assert.deepStrictEqual(fs.readdirSync(chromeDir), [
+      `linux-${testChromeBuildId}`,
+    ]);
   });
 
   it('rejects invalid --keep option values', async () => {

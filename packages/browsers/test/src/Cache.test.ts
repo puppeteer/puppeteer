@@ -71,14 +71,19 @@ describe('Cache', () => {
   });
 
   describe('clearOld', () => {
+    const {CHROME, CHROMEHEADLESSSHELL, CHROMIUM, FIREFOX} = Browser;
+    const {LINUX, WIN64} = BrowserPlatform;
+
     function install(
       browser: Browser,
       platform: BrowserPlatform,
-      buildId: string,
+      ...buildIds: string[]
     ): void {
-      fs.mkdirSync(path.join(tmpDir, browser, `${platform}-${buildId}`), {
-        recursive: true,
-      });
+      for (const buildId of buildIds) {
+        fs.mkdirSync(path.join(tmpDir, browser, `${platform}-${buildId}`), {
+          recursive: true,
+        });
+      }
     }
 
     function installed(): string[] {
@@ -91,23 +96,10 @@ describe('Cache', () => {
     }
 
     it('keeps the newest versions of each browser and platform', () => {
-      install(Browser.CHROME, BrowserPlatform.LINUX, '123.0.0.1');
-      install(Browser.CHROME, BrowserPlatform.LINUX, '124.0.0.2');
-      install(Browser.CHROME, BrowserPlatform.LINUX, '123.5.0.3');
-      install(Browser.CHROME, BrowserPlatform.WIN64, '120.0.0.1');
-      install(Browser.CHROME, BrowserPlatform.WIN64, '121.0.0.2');
-      install(Browser.CHROMEHEADLESSSHELL, BrowserPlatform.LINUX, '119.0.0.1');
-
-      const removed = cache.clearOld(1);
-
-      assert.deepStrictEqual(
-        removed
-          .map(browser => {
-            return browser.buildId;
-          })
-          .sort(),
-        ['120.0.0.1', '123.0.0.1', '123.5.0.3'],
-      );
+      install(CHROME, LINUX, '123.0.0.1', '124.0.0.2', '123.5.0.3');
+      install(CHROME, WIN64, '120.0.0.1', '121.0.0.2');
+      install(CHROMEHEADLESSSHELL, LINUX, '119.0.0.1');
+      cache.clearOld(1);
       assert.deepStrictEqual(installed(), [
         'chrome-headless-shell/linux-119.0.0.1',
         'chrome/linux-124.0.0.2',
@@ -115,44 +107,23 @@ describe('Cache', () => {
       ]);
     });
 
-    it('removes nothing when fewer versions than the limit are installed', () => {
-      install(Browser.CHROME, BrowserPlatform.LINUX, '123.0.0.1');
-
-      assert.deepStrictEqual(cache.clearOld(2), []);
-      assert.deepStrictEqual(installed(), ['chrome/linux-123.0.0.1']);
-    });
-
-    it('rejects a keep that is not a non-negative integer', () => {
-      install(Browser.CHROME, BrowserPlatform.LINUX, '123.0.0.1');
-
+    it('rejects an invalid keep and removes nothing below the limit', () => {
+      install(CHROME, LINUX, '123.0.0.1');
       for (const keep of [-1, 1.5, Number.NaN]) {
         assert.throws(() => {
           return cache.clearOld(keep);
         }, /keep must be a non-negative integer/);
       }
+      assert.deepStrictEqual(cache.clearOld(2), {removed: [], failed: []});
       assert.deepStrictEqual(installed(), ['chrome/linux-123.0.0.1']);
     });
 
     it('leaves versions the comparator cannot order untouched', () => {
       // Chromium compares revisions numerically, so a non-numeric one is not
       // orderable; Chrome's comparator rejects anything that is not a version.
-      install(Browser.CHROMIUM, BrowserPlatform.LINUX, '1000');
-      install(Browser.CHROMIUM, BrowserPlatform.LINUX, '999');
-      install(Browser.CHROMIUM, BrowserPlatform.LINUX, 'abc');
-      install(Browser.CHROME, BrowserPlatform.LINUX, '124.0.0.2');
-      install(Browser.CHROME, BrowserPlatform.LINUX, '123.0.0.1');
-      install(Browser.CHROME, BrowserPlatform.LINUX, 'junk');
-
-      const removed = cache.clearOld(1);
-
-      assert.deepStrictEqual(
-        removed
-          .map(browser => {
-            return browser.buildId;
-          })
-          .sort(),
-        ['123.0.0.1', '999'],
-      );
+      install(CHROMIUM, LINUX, '1000', '999', 'abc');
+      install(CHROME, LINUX, '124.0.0.2', '123.0.0.1', 'junk');
+      cache.clearOld(1);
       assert.deepStrictEqual(installed(), [
         'chrome/linux-124.0.0.2',
         'chrome/linux-junk',
@@ -161,17 +132,59 @@ describe('Cache', () => {
       ]);
     });
 
-    it('removes the metadata of the browsers it uninstalls', () => {
-      install(Browser.CHROME, BrowserPlatform.LINUX, '123.0.0.1');
-      install(Browser.CHROME, BrowserPlatform.LINUX, '124.0.0.2');
-      cache.writeMetadata(Browser.CHROME, {
-        aliases: {old: '123.0.0.1', latest: '124.0.0.2'},
-      });
+    it('keeps the newest versions of each Firefox channel', () => {
+      install(FIREFOX, LINUX, 'stable_132.0', 'stable_133.0');
+      install(FIREFOX, LINUX, 'nightly_134.0a1', 'nightly_135.0a1');
+      install(FIREFOX, LINUX, 'beta_134.0b9', 'beta_134.0b10');
 
       cache.clearOld(1);
 
-      assert.deepStrictEqual(cache.readMetadata(Browser.CHROME), {
-        aliases: {latest: '124.0.0.2'},
+      assert.deepStrictEqual(installed(), [
+        'firefox/linux-beta_134.0b10',
+        'firefox/linux-nightly_135.0a1',
+        'firefox/linux-stable_133.0',
+      ]);
+    });
+
+    it('carries on past a failed removal and keeps its metadata', () => {
+      install(CHROME, LINUX, '123.0.0.1', '124.0.0.2', '125.0.0.3');
+      cache.writeMetadata(CHROME, {
+        aliases: {old: '123.0.0.1', older: '124.0.0.2'},
+      });
+      const busyDir = path.join(tmpDir, CHROME, `${LINUX}-123.0.0.1`);
+      const rmSync = fs.rmSync;
+      fs.rmSync = (target, options) => {
+        if (path.resolve(String(target)) === path.resolve(busyDir)) {
+          throw new Error('EBUSY: resource busy or locked');
+        }
+        return rmSync(target, options);
+      };
+      let result: ReturnType<Cache['clearOld']>;
+      try {
+        result = cache.clearOld(1);
+      } finally {
+        fs.rmSync = rmSync;
+      }
+
+      assert.deepStrictEqual(
+        result.removed.map(browser => {
+          return browser.buildId;
+        }),
+        ['124.0.0.2'],
+      );
+      assert.deepStrictEqual(
+        result.failed.map(failure => {
+          return failure.installed.buildId;
+        }),
+        ['123.0.0.1'],
+      );
+      assert.deepStrictEqual(installed(), [
+        'chrome/linux-123.0.0.1',
+        'chrome/linux-125.0.0.3',
+      ]);
+      // The removed build's alias is gone; the one that failed keeps its own.
+      assert.deepStrictEqual(cache.readMetadata(CHROME), {
+        aliases: {old: '123.0.0.1'},
       });
     });
   });

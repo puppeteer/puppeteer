@@ -14,6 +14,7 @@ import {
   executablePathByBrowser,
   getVersionComparator,
 } from './browser-data/browser-data.js';
+import {parseBuildId as parseFirefoxBuildId} from './browser-data/firefox.js';
 import {DEBUG_PREFIXES, type Logger} from './debug.js';
 import {detectBrowserPlatform} from './detectPlatform.js';
 
@@ -230,52 +231,55 @@ export class Cache {
   }
 
   /**
-   * Removes the installed browsers that are not among the `keep` newest
-   * versions. Browsers are grouped by browser and platform, so each
-   * (browser, platform) pair keeps its own `keep` newest versions.
-   *
-   * @param keep - How many of the newest versions to keep per browser and
-   * platform.
-   * @returns The installations that were removed.
+   * Removes all but the `keep` newest installations of each browser and
+   * platform, and of each channel for Firefox. Chrome buildIds do not record
+   * a channel. A failed removal does not stop the others.
    *
    * @internal
    */
-  clearOld(keep: number): InstalledBrowser[] {
+  clearOld(keep: number): {
+    removed: InstalledBrowser[];
+    failed: Array<{installed: InstalledBrowser; error: unknown}>;
+  } {
     if (!Number.isInteger(keep) || keep < 0) {
       throw new Error(`keep must be a non-negative integer, got ${keep}`);
     }
     const groups = new Map<string, InstalledBrowser[]>();
     for (const installed of this.getInstalledBrowsers()) {
-      const key = `${installed.browser}-${installed.platform}`;
-      const group = groups.get(key);
-      if (group) {
-        group.push(installed);
-      } else {
-        groups.set(key, [installed]);
-      }
-    }
-    const toRemove: InstalledBrowser[] = [];
-    for (const group of groups.values()) {
-      // Only consider versions the comparator can actually order, so that a
-      // directory it cannot parse is left alone rather than being treated as
-      // the oldest and removed. Ordering happens before anything is removed.
-      const ordered = group.filter(installed => {
+      // Never remove a buildId the comparator cannot order.
+      try {
         const compare = getVersionComparator(installed.browser);
-        try {
-          return compare(installed.buildId, installed.buildId) === 0;
-        } catch {
-          return false;
+        if (compare(installed.buildId, installed.buildId) !== 0) {
+          continue;
         }
-      });
-      ordered.sort((a, b) => {
+      } catch {
+        continue;
+      }
+      const channel =
+        installed.browser === Browser.FIREFOX
+          ? parseFirefoxBuildId(installed.buildId)[0]
+          : '';
+      const key = `${installed.browser}-${installed.platform}-${channel}`;
+      groups.set(key, [...(groups.get(key) ?? []), installed]);
+    }
+    const removed: InstalledBrowser[] = [];
+    const failed: Array<{installed: InstalledBrowser; error: unknown}> = [];
+    for (const group of groups.values()) {
+      group.sort((a, b) => {
         return getVersionComparator(a.browser)(a.buildId, b.buildId);
       });
-      toRemove.push(...ordered.slice(0, Math.max(0, ordered.length - keep)));
+      const toRemove = group.slice(0, Math.max(0, group.length - keep));
+      for (const installed of toRemove) {
+        try {
+          const {browser, platform, buildId} = installed;
+          this.uninstall(browser, platform, buildId);
+          removed.push(installed);
+        } catch (error) {
+          failed.push({installed, error});
+        }
+      }
     }
-    for (const installed of toRemove) {
-      this.uninstall(installed.browser, installed.platform, installed.buildId);
-    }
-    return toRemove;
+    return {removed, failed};
   }
 
   uninstall(
@@ -298,17 +302,18 @@ export class Cache {
       delete metadata.executablePaths[key];
       changed = true;
     }
-    // Only touch the file if something was actually removed so that we do not
-    // create a .metadata for a browser that never had one.
-    if (changed) {
-      this.writeMetadata(browser, metadata);
-    }
+    // Remove the directory first so that a failed removal keeps its aliases.
     fs.rmSync(installationDir, {
       force: true,
       recursive: true,
       maxRetries: 10,
       retryDelay: 500,
     });
+    // Only touch the file if something was actually removed so that we do not
+    // create a .metadata for a browser that never had one.
+    if (changed) {
+      this.writeMetadata(browser, metadata);
+    }
   }
 
   getInstalledBrowsers(): InstalledBrowser[] {

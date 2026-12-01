@@ -464,13 +464,13 @@ export class CLI {
       .command(
         'clear',
         this.#allowCachePathOverride
-          ? 'Removes all installed browsers from the specified cache directory'
-          : `Removes all installed browsers from ${this.#cachePath}`,
+          ? 'Removes all installed browsers, or all but the newest N with --keep, from the specified cache directory'
+          : `Removes all installed browsers, or all but the newest N with --keep, from ${this.#cachePath}`,
         yargs => {
           return this.#definePathParameter(yargs, true)
             .option('keep', {
               type: 'number',
-              desc: 'Number of the newest versions to keep for each browser and platform. 0 (the default) removes all installed browsers.',
+              desc: 'Number of the newest versions to keep for each browser and platform (and, for Firefox, each channel). Chrome builds do not record their channel, so a Chrome canary and stable build count as one browser. 0 (the default) removes all installed browsers.',
               default: 0,
             })
             .check(argv => {
@@ -486,7 +486,7 @@ export class CLI {
             })
             .example(
               '$0 clear --keep 1',
-              'Remove all but the newest version of each installed browser',
+              'Remove all but the newest version of each browser, platform and Firefox channel',
             );
         },
         async args => {
@@ -509,12 +509,18 @@ export class CLI {
                 console.log(`${cacheDir} cleared.`);
                 return;
               }
-              const removed = cache.clearOld(keep);
-              if (removed.length === 0) {
+              const {removed, failed} = cache.clearOld(keep);
+              if (removed.length === 0 && failed.length === 0) {
                 console.log('Nothing to remove.');
-              } else {
+              }
+              for (const browser of removed) {
                 console.log(
-                  `Removed ${removed.length} old installation(s) from ${cacheDir}.`,
+                  `Removed ${browser.browser}@${browser.buildId} (${browser.platform})`,
+                );
+              }
+              for (const {installed, error} of failed) {
+                console.error(
+                  `Failed to remove ${installed.browser}@${installed.buildId} (${installed.platform}): ${error instanceof Error ? error.message : String(error)}`,
                 );
               }
             },
