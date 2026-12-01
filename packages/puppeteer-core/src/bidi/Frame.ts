@@ -169,12 +169,17 @@ export class BidiFrame extends Frame {
         this,
       );
     });
+    // Like CDP, the page-level load events are only emitted for the main frame.
     this.browsingContext.on('load', () => {
-      this.page().trustedEmitter.emit(PageEvent.Load, undefined);
+      if (!this.parentFrame()) {
+        this.page().trustedEmitter.emit(PageEvent.Load, undefined);
+      }
     });
     this.browsingContext.on('DOMContentLoaded', () => {
       this._hasStartedLoading = true;
-      this.page().trustedEmitter.emit(PageEvent.DOMContentLoaded, undefined);
+      if (!this.parentFrame()) {
+        this.page().trustedEmitter.emit(PageEvent.DOMContentLoaded, undefined);
+      }
       this.page().trustedEmitter.emit(PageEvent.FrameNavigated, this);
       this.page().trustedEmitter.emit(
         PageEvent.FrameNavigatedNewDocument,
