@@ -40,10 +40,11 @@ You can list all installed extensions and their properties using the `browser.ex
 
 ```ts
 const extensions = await browser.extensions();
-for (const [id, extension] of extensions) {
-  console.log(id, extension.name, extension.version);
+for (const [id, installed] of extensions) {
+  console.log(id, installed.name, installed.version);
 }
 
+// Pass the Extension returned by installExtension() or its ID.
 await browser.uninstallExtension(extension);
 ```
 

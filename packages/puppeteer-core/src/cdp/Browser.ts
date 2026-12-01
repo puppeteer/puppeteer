@@ -128,6 +128,14 @@ export class CdpBrowser extends BrowserBase {
   #targetManager: TargetManager;
   #handleDevToolsAsPage = false;
   #extensions = new Map<string, Extension>();
+  // Bumped on install/uninstall to discard stale `Extensions.getExtensions`
+  // responses.
+  #extensionsGeneration = 0;
+  #pendingExtensionsFetch?: {
+    generation: number;
+    promise: Promise<Map<string, Extension>>;
+  };
+  #prefetchedExtensionIds = new Set<string>();
   #version?: Deferred<Protocol.Browser.GetVersionResponse>;
   #hasNetworkRestrictions = false;
   #subscriptions = new DisposableStack();
@@ -535,11 +543,13 @@ export class CdpBrowser extends BrowserBase {
       path,
       enableInIncognito: options?.enabledInIncognito ?? false,
     });
-    await this.#destroyExtensionServiceWorkerTargets(id, existingTargetIds);
-    // Drop any stale instance (e.g. on re-install) so that `extensions()`
+    // Invalidate fetches that started before the install completed and drop
+    // any stale instance (e.g. on re-install) so that the refresh below
     // creates a fresh one with up-to-date metadata.
+    this.#extensionsGeneration++;
     this.#extensions.delete(id);
-    const extension = (await this.extensions()).get(id);
+    await this.#destroyExtensionServiceWorkerTargets(id, existingTargetIds);
+    const extension = (await this.#refreshExtensions()).get(id);
     if (!extension) {
       throw new Error(`Extension ${id} not found after installation`);
     }
@@ -552,8 +562,11 @@ export class CdpBrowser extends BrowserBase {
     const id =
       typeof extensionOrId === 'string' ? extensionOrId : extensionOrId.id;
     await this.#connection.send('Extensions.uninstall', {id});
-    await this.#destroyExtensionServiceWorkerTargets(id);
+    // Invalidate fetches that started before the uninstall completed so they
+    // cannot re-insert the extension.
+    this.#extensionsGeneration++;
     this.#extensions.delete(id);
+    await this.#destroyExtensionServiceWorkerTargets(id);
   }
 
   /**
@@ -563,6 +576,24 @@ export class CdpBrowser extends BrowserBase {
    */
   _extension(id: string): Extension | undefined {
     return this.#extensions.get(id);
+  }
+
+  /**
+   * Refreshes the extension cache in the background if the given extension
+   * is not cached yet. Each ID is attempted at most once, so extensions that
+   * `Extensions.getExtensions` does not list (or environments where it fails)
+   * do not trigger a request for every new frame.
+   *
+   * @internal
+   */
+  _prefetchExtension(id: string): void {
+    if (this.#extensions.has(id) || this.#prefetchedExtensionIds.has(id)) {
+      return;
+    }
+    this.#prefetchedExtensionIds.add(id);
+    this.#refreshExtensions().catch(error => {
+      this.logger?.(DEBUG_PREFIXES.error)?.(error);
+    });
   }
 
   async #destroyExtensionServiceWorkerTargets(
@@ -800,7 +831,39 @@ export class CdpBrowser extends BrowserBase {
   }
 
   override async extensions(): Promise<Map<string, Extension>> {
+    // Return a copy so callers cannot mutate the internal cache.
+    return new Map(await this.#refreshExtensions());
+  }
+
+  /**
+   * Fetches the installed extensions and updates the cache. Concurrent calls
+   * share one in-flight request unless an install/uninstall happened since
+   * it started.
+   */
+  #refreshExtensions(): Promise<Map<string, Extension>> {
+    const pending = this.#pendingExtensionsFetch;
+    if (pending && pending.generation === this.#extensionsGeneration) {
+      return pending.promise;
+    }
+    const generation = this.#extensionsGeneration;
+    const promise = this.#fetchExtensions(generation).finally(() => {
+      if (this.#pendingExtensionsFetch?.promise === promise) {
+        this.#pendingExtensionsFetch = undefined;
+      }
+    });
+    this.#pendingExtensionsFetch = {generation, promise};
+    return promise;
+  }
+
+  async #fetchExtensions(generation: number): Promise<Map<string, Extension>> {
     const response = await this.#connection.send('Extensions.getExtensions');
+
+    if (generation !== this.#extensionsGeneration) {
+      // An install/uninstall completed while this request was in flight, so
+      // the response may be stale. Fetch again instead of overwriting the
+      // cache with it.
+      return await this.#refreshExtensions();
+    }
 
     const extensionsMap = new Map<string, Extension>();
 

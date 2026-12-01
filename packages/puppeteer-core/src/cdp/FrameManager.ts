@@ -787,13 +787,7 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
    * resolve synchronously for extensions not installed via Puppeteer.
    */
   #ensureExtensionCached(extId: string): void {
-    const browser = this.#page.browser() as CdpBrowser;
-    if (browser._extension(extId)) {
-      return;
-    }
-    browser.extensions().catch(error => {
-      this.#logger?.(DEBUG_PREFIXES.error)?.(error);
-    });
+    (this.#page.browser() as CdpBrowser)._prefetchExtension(extId);
   }
 
   #onExecutionContextCreated(
