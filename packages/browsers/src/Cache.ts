@@ -294,28 +294,28 @@ export class Cache {
   }
 
   computeExecutablePath(options: ComputeExecutablePathOptions): string {
-    options.platform ??= detectBrowserPlatform();
-    if (!options.platform) {
+    const platform = options.platform ?? detectBrowserPlatform();
+    if (!platform) {
       throw new Error(
         `Cannot download a binary for the provided platform: ${os.platform()} (${os.arch()})`,
       );
     }
+    let buildId = options.buildId;
     try {
-      options.buildId =
-        this.resolveAlias(options.browser, options.buildId) ?? options.buildId;
+      buildId = this.resolveAlias(options.browser, buildId) ?? buildId;
     } catch {
       this.#logger?.('could not read .metadata file for the browser');
     }
     const installationDir = this.installationDir(
       options.browser,
-      options.platform,
-      options.buildId,
+      platform,
+      buildId,
     );
 
     const storedExecutablePath = this.readExecutablePath(
       options.browser,
-      options.platform,
-      options.buildId,
+      platform,
+      buildId,
     );
     if (storedExecutablePath) {
       // The metadata contains a resolved relative path from the installation dir
@@ -324,10 +324,7 @@ export class Cache {
 
     return path.join(
       installationDir,
-      executablePathByBrowser[options.browser](
-        options.platform,
-        options.buildId,
-      ),
+      executablePathByBrowser[options.browser](platform, buildId),
     );
   }
 }

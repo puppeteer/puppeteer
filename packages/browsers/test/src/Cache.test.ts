@@ -70,6 +70,16 @@ describe('Cache', () => {
     );
   });
 
+  it('computeExecutablePath does not modify the options', () => {
+    cache.computeExecutablePath(
+      Object.freeze({
+        browser: Browser.CHROME,
+        buildId: '123',
+        cacheDir: tmpDir,
+      }),
+    );
+  });
+
   it('prevents path traversal in installationDir and uninstall', () => {
     const siblingDir = fs.mkdtempSync(
       path.join(os.tmpdir(), 'puppeteer-browsers-sibling'),

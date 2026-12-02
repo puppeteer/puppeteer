@@ -52,6 +52,30 @@ describe('Chrome install', () => {
     );
   });
 
+  it('install does not modify the options', async function () {
+    this.timeout(60000);
+    await install(
+      Object.freeze({
+        cacheDir: tmpDir,
+        browser: Browser.CHROME,
+        platform: BrowserPlatform.LINUX,
+        buildId: testChromeBuildId,
+        baseUrl: getServerUrl(),
+      }),
+    );
+  });
+
+  it('canDownload does not modify the options', async () => {
+    await canDownload(
+      Object.freeze({
+        cacheDir: tmpDir,
+        browser: Browser.CHROME,
+        buildId: testChromeBuildId,
+        baseUrl: getServerUrl(),
+      }),
+    );
+  });
+
   it('should report if a buildId is not downloadable', async () => {
     assert.strictEqual(
       await canDownload({

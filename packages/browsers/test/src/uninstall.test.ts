@@ -61,6 +61,16 @@ describe('common', () => {
     assert.strictEqual(fs.existsSync(expectedOutputPath), false);
   });
 
+  it('does not modify the options', async () => {
+    await uninstall(
+      Object.freeze({
+        cacheDir: tmpDir,
+        browser: Browser.CHROME,
+        buildId: testChromeBuildId,
+      }),
+    );
+  });
+
   it('should throw on path traversal in buildId and not delete outside directories', async function () {
     const siblingDir = fs.mkdtempSync(
       path.join(os.tmpdir(), 'puppeteer-browsers-sibling'),
