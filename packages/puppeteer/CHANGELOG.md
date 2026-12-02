@@ -1,5 +1,20 @@
 # Changelog
 
+## [26.0.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-v25.19.0...puppeteer-v26.0.0) (2026-12-02)
+
+
+### ♻️ Chores
+
+* **puppeteer:** Synchronize puppeteer versions
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @puppeteer/browsers bumped from 3.3.0 to 3.3.1
+    * puppeteer-core bumped from 25.19.0 to 26.0.0
+
 ## [25.19.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-v25.18.1...puppeteer-v25.19.0) (2026-11-25)
 
 
