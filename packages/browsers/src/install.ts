@@ -329,18 +329,21 @@ export async function install(
   ) {
     throw new TypeError('Invalid retry value: must be a non-negative integer');
   }
-  options.platform ??= detectBrowserPlatform();
-  options.unpack ??= true;
-  options.logger ??= debug;
-  if (!options.platform) {
+  const platform = options.platform ?? detectBrowserPlatform();
+  if (!platform) {
     throw new Error(
       `Cannot download a binary for the provided platform: ${os.platform()} (${os.arch()})`,
     );
   }
 
   // Always use plugin architecture (uses default provider if none specified)
-  options.providers ??= [];
-  return await installWithProviders(options);
+  return await installWithProviders({
+    ...options,
+    platform,
+    unpack: options.unpack ?? true,
+    logger: options.logger ?? debug,
+    providers: options.providers ?? [],
+  });
 }
 
 async function installDeps(
@@ -706,8 +709,8 @@ export interface UninstallOptions {
  * @public
  */
 export async function uninstall(options: UninstallOptions): Promise<void> {
-  options.platform ??= detectBrowserPlatform();
-  if (!options.platform) {
+  const platform = options.platform ?? detectBrowserPlatform();
+  if (!platform) {
     throw new Error(
       `Cannot detect the browser platform for: ${os.platform()} (${os.arch()})`,
     );
@@ -715,7 +718,7 @@ export async function uninstall(options: UninstallOptions): Promise<void> {
 
   new Cache(options.cacheDir).uninstall(
     options.browser,
-    options.platform,
+    platform,
     options.buildId,
   );
 }
@@ -745,8 +748,8 @@ export async function getInstalledBrowsers(
  * @public
  */
 export async function canDownload(options: InstallOptions): Promise<boolean> {
-  options.platform ??= detectBrowserPlatform();
-  if (!options.platform) {
+  const platform = options.platform ?? detectBrowserPlatform();
+  if (!platform) {
     throw new Error(
       `Cannot download a binary for the provided platform: ${os.platform()} (${os.arch()})`,
     );
@@ -760,7 +763,7 @@ export async function canDownload(options: InstallOptions): Promise<boolean> {
 
   const downloadOptions = {
     browser: options.browser,
-    platform: options.platform,
+    platform,
     buildId: options.buildId,
   };
 

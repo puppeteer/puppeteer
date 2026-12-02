@@ -58,16 +58,13 @@ export function computeExecutablePath(
   options: ComputeExecutablePathOptions,
 ): string {
   if (options.cacheDir === null) {
-    options.platform ??= detectBrowserPlatform();
-    if (options.platform === undefined) {
+    const platform = options.platform ?? detectBrowserPlatform();
+    if (platform === undefined) {
       throw new Error(
         `No platform specified. Couldn't auto-detect browser platform.`,
       );
     }
-    return executablePathByBrowser[options.browser](
-      options.platform,
-      options.buildId,
-    );
+    return executablePathByBrowser[options.browser](platform, options.buildId);
   }
 
   return new Cache(options.cacheDir).computeExecutablePath(options);
@@ -105,15 +102,15 @@ export function computeSystemExecutablePath(
   options: SystemOptions,
   validatePath = true,
 ): string {
-  options.platform ??= detectBrowserPlatform();
-  if (!options.platform) {
+  const platform = options.platform ?? detectBrowserPlatform();
+  if (!platform) {
     throw new Error(
       `Cannot download a binary for the provided platform: ${os.platform()} (${os.arch()})`,
     );
   }
   const paths = resolveSystemExecutablePaths(
     options.browser,
-    options.platform,
+    platform,
     options.channel,
   );
 

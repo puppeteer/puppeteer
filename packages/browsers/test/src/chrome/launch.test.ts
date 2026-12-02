@@ -12,6 +12,8 @@ import path from 'node:path';
 import {
   CDP_WEBSOCKET_ENDPOINT_REGEX,
   computeExecutablePath,
+  computeSystemExecutablePath,
+  ChromeReleaseChannel,
   launch,
   install,
   Browser,
@@ -30,6 +32,33 @@ describe('Chrome', () => {
         cacheDir: '.cache',
       }),
       path.join('.cache', 'chrome', 'linux-123', 'chrome-linux64', 'chrome'),
+    );
+  });
+
+  it('computeExecutablePath does not modify the options', () => {
+    computeExecutablePath(
+      Object.freeze({
+        browser: Browser.CHROME,
+        buildId: '123',
+        cacheDir: null,
+      }),
+    );
+    computeExecutablePath(
+      Object.freeze({
+        browser: Browser.CHROME,
+        buildId: '123',
+        cacheDir: '.cache',
+      }),
+    );
+  });
+
+  it('computeSystemExecutablePath does not modify the options', () => {
+    computeSystemExecutablePath(
+      Object.freeze({
+        browser: Browser.CHROME,
+        channel: ChromeReleaseChannel.STABLE,
+      }),
+      false,
     );
   });
 
