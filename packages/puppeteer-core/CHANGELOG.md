@@ -1,5 +1,43 @@
 # Changelog
 
+## [26.0.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-core-v25.19.0...puppeteer-core-v26.0.0) (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* enhance extension api ([#15911](https://github.com/puppeteer/puppeteer/issues/15911))
+* **cdp:** apply Shift to single-character keys in Keyboard ([#15856](https://github.com/puppeteer/puppeteer/issues/15856))
+* **elementhandle:** scroll and check covered elements before clicking ([#15695](https://github.com/puppeteer/puppeteer/issues/15695))
+* expose tab and prerender targets ([#15753](https://github.com/puppeteer/puppeteer/issues/15753))
+
+### 🎉 Features
+
+* add Target.isUnloaded() for unloaded tabs ([#15783](https://github.com/puppeteer/puppeteer/issues/15783)) ([c6b37f5](https://github.com/puppeteer/puppeteer/commit/c6b37f5a7358ee1a472804cece2c4c901e96a63d))
+* enhance extension api ([#15911](https://github.com/puppeteer/puppeteer/issues/15911)) ([960a6e4](https://github.com/puppeteer/puppeteer/commit/960a6e4a0347261bf4564c4dd1010dbd99d9e444))
+* expose tab and prerender targets ([#15753](https://github.com/puppeteer/puppeteer/issues/15753)) ([124bda1](https://github.com/puppeteer/puppeteer/commit/124bda12e3b533b2a01cd1abdbd611d2becdb05c))
+
+
+### 🛠️ Fixes
+
+* **accessibility:** include role=presentation iframes in snapshots ([#15901](https://github.com/puppeteer/puppeteer/issues/15901)) ([4db8438](https://github.com/puppeteer/puppeteer/commit/4db843859cc4f83a86631df356df5c8ddaeacf97))
+* **bidi:** accept objects with a null prototype as evaluate() arguments ([#15902](https://github.com/puppeteer/puppeteer/issues/15902)) ([a8c8624](https://github.com/puppeteer/puppeteer/commit/a8c862464f3f49539cc9bc77bc42843e7f76e04b))
+* **bidi:** emit page load events only for the main frame ([#15910](https://github.com/puppeteer/puppeteer/issues/15910)) ([e34dff7](https://github.com/puppeteer/puppeteer/commit/e34dff7ae8d37753c83d5e72eb1b6631cc4634c7))
+* **cdp:** apply Shift to single-character keys in Keyboard ([#15856](https://github.com/puppeteer/puppeteer/issues/15856)) ([388c1b0](https://github.com/puppeteer/puppeteer/commit/388c1b0c9de8252ea6aaba61acb0f6c85cbb15b4))
+* **cdp:** don't crash when captureHeapSnapshot() can't open the file ([#15851](https://github.com/puppeteer/puppeteer/issues/15851)) ([166a8ca](https://github.com/puppeteer/puppeteer/commit/166a8cac580376e6e53da7238f5bf8b019c00a27))
+* do not modify the options passed to page.pdf() ([#15909](https://github.com/puppeteer/puppeteer/issues/15909)) ([130fd0e](https://github.com/puppeteer/puppeteer/commit/130fd0e91ca11d9f60589029bc343ed27e4001da))
+* **elementhandle:** scroll and check covered elements before clicking ([#15695](https://github.com/puppeteer/puppeteer/issues/15695)) ([fb50820](https://github.com/puppeteer/puppeteer/commit/fb50820b316987692b88e7d79382a0fbb112b2fc))
+* **network:** skip HTTP/2 pseudo-headers in asFetchRequest() ([#15906](https://github.com/puppeteer/puppeteer/issues/15906)) ([3842f33](https://github.com/puppeteer/puppeteer/commit/3842f33abfb80a833e64711685240ed72f2446f3))
+* **pdf:** restore the default background when PDF generation fails ([#15894](https://github.com/puppeteer/puppeteer/issues/15894)) ([98faaac](https://github.com/puppeteer/puppeteer/commit/98faaaceef4f9992d3694eaf6b341e36e330343b))
+* roll to Chrome 158.0.8127.91 ([#15915](https://github.com/puppeteer/puppeteer/issues/15915)) ([221575b](https://github.com/puppeteer/puppeteer/commit/221575b54d51979490af058f0913c84f975c5763))
+* **webdriver:** reject an exposed function call if its result cannot be serialized ([#15885](https://github.com/puppeteer/puppeteer/issues/15885)) ([d1ab44e](https://github.com/puppeteer/puppeteer/commit/d1ab44e96472b4d1b92b7f2209ad6e9c432d7a4b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @puppeteer/browsers bumped from 3.3.0 to 3.3.1
+
 ## [25.19.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-core-v25.18.1...puppeteer-core-v25.19.0) (2026-11-25)
 
 
