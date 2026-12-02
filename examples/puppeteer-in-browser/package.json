@@ -12,6 +12,6 @@
   "devDependencies": {
     "@rollup/plugin-node-resolve": "^15.2.3",
     "rollup": "^4.59.0",
-    "terser": "^5.30.4"
+    "terser": "^5.51.3"
   }
 }
