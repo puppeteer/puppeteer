@@ -134,10 +134,11 @@ export class Navigation extends EventEmitter<{
       });
     }
 
-    // A navigation that becomes a download ends here: it never commits or
-    // loads, and Firefox does not report it as failed or aborted. Only end
-    // a navigation whose ID is known, since Chrome reports the download after
-    // the navigation fails, when the next navigation may have started.
+    // Per spec, a navigation that becomes a download ends with
+    // downloadWillBegin alone (browsingContext.navigate waits for "download
+    // started"), which is what Firefox sends. Chrome sends navigationFailed
+    // first, so only end a navigation whose ID matches: by then the next
+    // navigation may have started.
     sessionEmitter.on('browsingContext.downloadWillBegin', info => {
       if (
         info.context !== this.#browsingContext.id ||
