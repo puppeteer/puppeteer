@@ -10,5 +10,5 @@
 export const PUPPETEER_REVISIONS = Object.freeze({
   chrome: '158.0.8127.91',
   'chrome-headless-shell': '158.0.8127.91',
-  firefox: 'stable_161.0',
+  firefox: 'stable_161.0.1',
 });
