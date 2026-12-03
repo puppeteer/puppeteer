@@ -52,9 +52,9 @@
     "node": ">=22.12.0"
   },
   "dependencies": {
-    "@angular-devkit/architect": "0.1801.4",
-    "@angular-devkit/core": "18.1.4",
-    "@angular-devkit/schematics": "18.1.4",
+    "@angular-devkit/architect": "0.2203.0",
+    "@angular-devkit/core": "22.3.0",
+    "@angular-devkit/schematics": "22.3.0",
     "rxjs": "7.8.2"
   },
   "devDependencies": {

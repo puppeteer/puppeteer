@@ -34,6 +34,6 @@
   "license": "Apache-2.0",
   "devDependencies": {
     "@prettier/sync": "0.6.1",
-    "@typescript-eslint/utils": "8.26.1"
+    "@typescript-eslint/utils": "8.74.0"
   }
 }
