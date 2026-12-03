@@ -2665,18 +2665,19 @@ describe('NetworkManager', () => {
           }),
         ).toEqual([
           'https://example.com/start',
-          'http://sub.example.com/page',
           'https://sub.example.com/page',
         ]);
         expect(
           responses.map(r => {
             return r.status();
           }),
-        ).toEqual([301, 307, 200]);
-        expect(requests[2]!.redirectChain()).toEqual([
-          requests[0],
-          requests[1],
-        ]);
+        ).toEqual([301, 200]);
+        expect(
+          requests[1]!.redirectChain().map(r => {
+            return r.url();
+          }),
+        ).toEqual(['https://example.com/start', 'http://sub.example.com/page']);
+        expect(requests[1]!.redirectChain()[0]).toBe(requests[0]);
         expect(
           sentCommands
             .filter(c => {
@@ -2873,17 +2874,173 @@ describe('NetworkManager', () => {
         requests.map(r => {
           return r.url();
         }),
-      ).toEqual([
-        'https://example.com/start',
-        'http://sub.example.com/page',
-        'https://sub.example.com/page',
-      ]);
+      ).toEqual(['https://example.com/start', 'https://sub.example.com/page']);
       expect(
         responses.map(r => {
           return r.status();
         }),
-      ).toEqual([301, 307, 200]);
-      expect(requests[2]!.redirectChain()).toEqual([requests[0], requests[1]]);
+      ).toEqual([301, 200]);
+      expect(
+        requests[1]!.redirectChain().map(r => {
+          return r.url();
+        }),
+      ).toEqual(['https://example.com/start', 'http://sub.example.com/page']);
+      expect(requests[1]!.redirectChain()[0]).toBe(requests[0]);
+    });
+
+    it('should not surface internal redirects to request interception handlers (github.com/puppeteer/puppeteer/issues/15934)', async () => {
+      const body = '<h1>HELLO FROM INTERCEPT</h1>';
+      const mockCDPSession = new MockCDPSession();
+      const manager = createNetworkManager();
+      await manager.addClient(mockCDPSession);
+      await manager.setRequestInterception(true);
+
+      const requests: HTTPRequest[] = [];
+      const responded: Array<Promise<void>> = [];
+      manager.on(NetworkManagerEvent.Request, (request: HTTPRequest) => {
+        requests.push(request);
+        if (requests.length === 1) {
+          responded.push(request.respond({body}));
+        } else {
+          responded.push(request.continue());
+        }
+      });
+
+      const requestId = 'LOADERID';
+      const frameId = 'FRAMEID';
+      const baseRequest = {
+        method: 'GET',
+        headers: {},
+        mixedContentType: 'none' as const,
+        initialPriority: 'VeryHigh' as const,
+        referrerPolicy: 'strict-origin-when-cross-origin' as const,
+        isSameSite: true,
+      };
+
+      // Chrome upgrades http://example.com/ to https://example.com/ before
+      // pausing it for interception.
+      mockCDPSession.emit('Network.requestWillBeSent', {
+        requestId,
+        loaderId: requestId,
+        documentURL: 'http://example.com/',
+        request: {...baseRequest, url: 'http://example.com/'},
+        timestamp: 1,
+        wallTime: 1,
+        initiator: {type: 'other'},
+        redirectHasExtraInfo: false,
+        type: 'Document',
+        frameId,
+        hasUserGesture: false,
+      });
+      mockCDPSession.emit('Network.requestWillBeSent', {
+        requestId,
+        loaderId: requestId,
+        documentURL: 'https://example.com/',
+        request: {...baseRequest, url: 'https://example.com/'},
+        timestamp: 2,
+        wallTime: 2,
+        initiator: {type: 'other'},
+        redirectHasExtraInfo: false,
+        redirectResponse: {
+          url: 'http://example.com/',
+          status: 307,
+          statusText: 'Temporary Redirect',
+          headers: {
+            Location: 'https://example.com/',
+            'Non-Authoritative-Reason': 'HttpsUpgrades',
+          },
+          mimeType: '',
+          charset: '',
+          connectionReused: false,
+          connectionId: 1,
+          encodedDataLength: 0,
+          securityState: 'insecure',
+          protocol: 'http/1.1',
+          fromDiskCache: false,
+          fromServiceWorker: false,
+          fromPrefetchCache: false,
+        },
+        type: 'Document',
+        frameId,
+        hasUserGesture: false,
+      });
+      mockCDPSession.emit('Fetch.requestPaused', {
+        requestId: 'interception-job-1.0',
+        request: {
+          url: 'https://example.com/',
+          method: 'GET',
+          headers: {},
+          initialPriority: 'VeryHigh',
+          referrerPolicy: 'strict-origin-when-cross-origin',
+        },
+        frameId,
+        resourceType: 'Document',
+        networkId: requestId,
+      });
+      mockCDPSession.emit('Network.responseReceived', {
+        requestId,
+        loaderId: requestId,
+        timestamp: 3,
+        type: 'Document',
+        response: {
+          url: 'https://example.com/',
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          mimeType: 'text/html',
+          charset: 'utf-8',
+          connectionReused: false,
+          connectionId: 1,
+          encodedDataLength: 100,
+          securityState: 'secure',
+          protocol: 'http/1.1',
+          fromDiskCache: false,
+          fromServiceWorker: false,
+          fromPrefetchCache: false,
+        },
+        hasExtraInfo: false,
+        frameId,
+      });
+      mockCDPSession.emit('Network.loadingFinished', {
+        requestId,
+        timestamp: 4,
+        encodedDataLength: 100,
+      });
+
+      await Promise.all(responded);
+
+      expect(
+        mockCDPSession.sent
+          .filter(c => {
+            return c.method === 'Fetch.fulfillRequest';
+          })
+          .map(c => {
+            return c.params;
+          }),
+      ).toEqual([
+        {
+          requestId: 'interception-job-1.0',
+          responseCode: 200,
+          responsePhrase: 'OK',
+          responseHeaders: [{name: 'content-length', value: '29'}],
+          body: Buffer.from(body).toString('base64'),
+        },
+      ]);
+      expect(
+        requests.map(r => {
+          return r.url();
+        }),
+      ).toEqual(['https://example.com/']);
+      expect(
+        mockCDPSession.sent.filter(c => {
+          return c.method === 'Fetch.continueRequest';
+        }),
+      ).toEqual([]);
+      expect(
+        requests[0]!.redirectChain().map(r => {
+          return r.url();
+        }),
+      ).toEqual(['http://example.com/']);
     });
   });
 

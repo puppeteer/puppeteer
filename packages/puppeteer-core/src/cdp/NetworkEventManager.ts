@@ -32,6 +32,7 @@ export interface RedirectInfo {
   fetchRequestId?: FetchRequestId;
   client: CDPSession;
   fetchClient: CDPSession;
+  internalRedirect?: boolean;
 }
 type RedirectInfoList = RedirectInfo[];
 

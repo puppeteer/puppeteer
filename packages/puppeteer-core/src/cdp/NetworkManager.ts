@@ -111,6 +111,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
   ] as const;
 
   #clients = new Map<CDPSession, DisposableStack>();
+  #internalRedirects = new WeakSet<CdpHTTPRequest>();
   #networkEnabled: boolean;
   #logger: Logger;
 
@@ -466,6 +467,9 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
           previousRequestWillBeSent.client,
           previousRequestWillBeSent.event,
           undefined,
+          previousRequestWillBeSent.client,
+          false,
+          true,
         );
       }
 
@@ -581,7 +585,14 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
       requestWillBeSentEvent.request.url !== event.request.url ||
       requestWillBeSentEvent.request.method !== event.request.method
     ) {
-      this.#onRequest(networkClient, requestWillBeSentEvent, undefined);
+      this.#onRequest(
+        networkClient,
+        requestWillBeSentEvent,
+        undefined,
+        networkClient,
+        false,
+        true,
+      );
       this.#networkEventManager.storeRequestPaused(
         networkRequestId,
         event,
@@ -682,6 +693,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     fetchRequestId?: FetchRequestId,
     fetchClient = client,
     fromMemoryCache = false,
+    internalRedirect = false,
   ): void {
     // With request interception enabled, Network.loadingFailed may have
     // arrived before the Fetch.requestPaused that created this request.
@@ -714,6 +726,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
             fetchRequestId,
             client,
             fetchClient,
+            internalRedirect,
           });
           return;
         }
@@ -766,7 +779,14 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
 
     request._fromMemoryCache = fromMemoryCache;
     this.#networkEventManager.storeRequest(event.requestId, request);
-    this.emit(NetworkManagerEvent.Request, request);
+    if (internalRedirect) {
+      // Internal redirects (e.g. HSTS upgrades) are not paused by the
+      // browser, so they cannot be intercepted. Keep them in the redirect
+      // chain but do not surface them to request handlers.
+      this.#internalRedirects.add(request);
+    } else {
+      this.emit(NetworkManagerEvent.Request, request);
+    }
     const interceptionsFinalized = request.finalizeInterceptions();
     if (loadingFailed) {
       // Emit the failure once the request's interception handlers have run,
@@ -831,8 +851,10 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
       new Error('Response body is unavailable for redirect responses'),
     );
     this.#forgetRequest(request, false);
-    this.emit(NetworkManagerEvent.Response, response);
-    this.emit(NetworkManagerEvent.RequestFinished, request);
+    if (!this.#internalRedirects.has(request)) {
+      this.emit(NetworkManagerEvent.Response, response);
+      this.emit(NetworkManagerEvent.RequestFinished, request);
+    }
   }
 
   #emitResponseEvent(
@@ -914,6 +936,8 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
         redirectInfo.event,
         redirectInfo.fetchRequestId,
         redirectInfo.fetchClient,
+        false,
+        redirectInfo.internalRedirect,
       );
       return;
     }
@@ -995,7 +1019,9 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
 
     request.response()?._setEncodedDataLength(event.encodedDataLength);
     this.#forgetRequest(request, true);
-    this.emit(NetworkManagerEvent.RequestFinished, request);
+    if (!this.#internalRedirects.has(request)) {
+      this.emit(NetworkManagerEvent.RequestFinished, request);
+    }
   }
 
   #onLoadingFailed(
@@ -1037,7 +1063,9 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     this.#adoptCdpSessionIfNeeded(client, request);
     request._failureText = event.errorText || event.blockedReason || null;
     this.#forgetRequest(request, true);
-    this.emit(NetworkManagerEvent.RequestFailed, request);
+    if (!this.#internalRedirects.has(request)) {
+      this.emit(NetworkManagerEvent.RequestFailed, request);
+    }
   }
 
   #adoptCdpSessionIfNeeded(client: CDPSession, request: CdpHTTPRequest): void {
