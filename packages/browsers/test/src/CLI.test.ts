@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {CLI} from '../../lib/CLI.js';
+import {Browser, computeExecutablePath} from '../../lib/main.js';
 
 import {
   createMockedReadlineInterface,
@@ -120,6 +121,57 @@ describe('CLI', function () {
     } finally {
       clearTimeout(timeout);
       process.stdout.write = originalStdoutWrite;
+    }
+  });
+
+  it('should launch the binary with the environment of the CLI', async () => {
+    if (os.platform() === 'win32') {
+      // The stand-in binary below is a shell script.
+      return;
+    }
+    const executablePath = computeExecutablePath({
+      browser: Browser.CHROME,
+      buildId: testChromeBuildId,
+      cacheDir: tmpDir,
+    });
+    fs.mkdirSync(path.dirname(executablePath), {recursive: true});
+    fs.writeFileSync(
+      executablePath,
+      '#!/bin/sh\necho "PUPPETEER_CLI_ENV_TEST=$PUPPETEER_CLI_ENV_TEST"\n',
+      {mode: 0o755},
+    );
+
+    const logs: string[] = [];
+    const output = Promise.withResolvers<void>();
+    const timeout = setTimeout(output.reject, 10000);
+
+    const originalStdoutWrite = process.stdout.write.bind(process.stdout);
+    process.stdout.write = chunk => {
+      logs.push(chunk.toString());
+      if (logs.join('').includes('PUPPETEER_CLI_ENV_TEST=42\n')) {
+        output.resolve();
+      }
+      return true;
+    };
+    process.env['PUPPETEER_CLI_ENV_TEST'] = '42';
+
+    try {
+      await new CLI(tmpDir).run([
+        'npx',
+        '@puppeteer/browsers',
+        'launch',
+        `chrome@${testChromeBuildId}`,
+        `--path=${tmpDir}`,
+        '--dumpio',
+      ]);
+
+      await output.promise;
+    } catch {
+      throw new Error(JSON.stringify(logs));
+    } finally {
+      clearTimeout(timeout);
+      process.stdout.write = originalStdoutWrite;
+      delete process.env['PUPPETEER_CLI_ENV_TEST'];
     }
   });
 
