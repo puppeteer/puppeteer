@@ -94,6 +94,26 @@ describe('Evaluation specs', function () {
       );
       expect(result).toEqual({foo: 'bar', nested: {baz: 1}});
     });
+    it('should transfer sparse arrays', async () => {
+      const {page} = await getTestState();
+
+      const result = await page.evaluate(
+        (a, b) => {
+          return [
+            a.length,
+            1 in a,
+            a[0] === 1,
+            a[1] === null || a[1] === undefined,
+            a[2] === 3,
+            b.length,
+            0 in b,
+          ];
+        },
+        [1, , 3],
+        new Array(3),
+      );
+      expect(result).toEqual([3, true, true, true, true, 3, true]);
+    });
     it('should transfer RegEx', async () => {
       const {page} = await getTestState();
 

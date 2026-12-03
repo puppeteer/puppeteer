@@ -74,7 +74,7 @@ export class BidiSerializer {
         type: 'null',
       };
     } else if (Array.isArray(arg)) {
-      const parsedArray = arg.map(subArg => {
+      const parsedArray = Array.from(arg, subArg => {
         return this.serialize(subArg);
       });
 
