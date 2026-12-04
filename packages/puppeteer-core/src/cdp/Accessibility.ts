@@ -247,6 +247,14 @@ export class Accessibility {
       root = null,
       includeIframes = false,
     } = options;
+    if (root) {
+      if (root.disposed) {
+        throw new Error(`Attempted to use disposed ${root.constructor.name}.`);
+      }
+      if (root.frame !== this.#realm.environment) {
+        return null;
+      }
+    }
     const {nodes} = await this.#realm.environment.client.send(
       'Accessibility.getFullAXTree',
       {
@@ -255,10 +263,20 @@ export class Accessibility {
     );
     let backendNodeId: number | undefined;
     if (root) {
+      let objectId = root.id;
+      await using handle =
+        objectId === undefined
+          ? await root.evaluateHandle(element => {
+              return element;
+            })
+          : undefined;
+      if (objectId === undefined) {
+        objectId = handle?.id;
+      }
       const {node} = await this.#realm.environment.client.send(
         'DOM.describeNode',
         {
-          objectId: root.id,
+          objectId,
         },
       );
       backendNodeId = node.backendNodeId;
