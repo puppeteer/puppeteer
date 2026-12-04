@@ -21,7 +21,7 @@ export type TestSuite = z.infer<typeof zTestSuite>;
 
 export const zTestSuiteFile = z.object({
   testSuites: z.array(zTestSuite),
-  parameterDefinitions: z.record(z.any()),
+  parameterDefinitions: z.record(z.string(), z.any()),
 });
 
 export type TestSuiteFile = z.infer<typeof zTestSuiteFile>;
