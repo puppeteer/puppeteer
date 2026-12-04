@@ -1,5 +1,21 @@
 # Changelog
 
+## [26.0.1](https://github.com/puppeteer/puppeteer/compare/puppeteer-core-v26.0.0...puppeteer-core-v26.0.1) (2026-12-04)
+
+
+### 🛠️ Fixes
+
+* **launcher:** await enableExtensions installation in BrowserLauncher.launch ([#15869](https://github.com/puppeteer/puppeteer/issues/15869)) ([231e17c](https://github.com/puppeteer/puppeteer/commit/231e17c90148c9188b4c18c20bae868bc55f4845))
+* roll to Chrome 158.0.8127.107 ([#15931](https://github.com/puppeteer/puppeteer/issues/15931)) ([95566d6](https://github.com/puppeteer/puppeteer/commit/95566d66587cf5480d502d5d57629af23a757e7d))
+* roll to Firefox 161.0.1 ([#15930](https://github.com/puppeteer/puppeteer/issues/15930)) ([995fd73](https://github.com/puppeteer/puppeteer/commit/995fd73c30cd0705d956e77e99c6dd83aedc6f89))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @puppeteer/browsers bumped from 3.3.1 to 3.3.2
+
 ## [26.0.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-core-v25.19.0...puppeteer-core-v26.0.0) (2026-12-02)
 
 

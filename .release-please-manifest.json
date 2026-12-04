@@ -1,6 +1,6 @@
 {
-  "packages/puppeteer": "26.0.0",
-  "packages/puppeteer-core": "26.0.0",
+  "packages/puppeteer": "26.0.1",
+  "packages/puppeteer-core": "26.0.1",
   "packages/ng-schematics": "0.8.0",
-  "packages/browsers": "3.3.1"
+  "packages/browsers": "3.3.2"
 }

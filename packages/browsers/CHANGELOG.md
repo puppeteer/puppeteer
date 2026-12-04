@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.3.2](https://github.com/puppeteer/puppeteer/compare/browsers-v3.3.1...browsers-v3.3.2) (2026-12-04)
+
+
+### 🛠️ Fixes
+
+* **browsers:** do not modify the options passed to public functions ([#15922](https://github.com/puppeteer/puppeteer/issues/15922)) ([24af590](https://github.com/puppeteer/puppeteer/commit/24af590a98138923ff1ff3084f58abd12de1d0fb))
+
 ## [3.3.1](https://github.com/puppeteer/puppeteer/compare/browsers-v3.3.0...browsers-v3.3.1) (2026-12-02)
 
 
