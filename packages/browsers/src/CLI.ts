@@ -458,6 +458,7 @@ export class CLI {
             executablePath,
             dumpio: args.dumpio,
             detached: args.detached,
+            env: process.env,
           });
         },
       )
