@@ -228,6 +228,57 @@ describe('waittask specs', function () {
         'Cannot poll with non-positive interval',
       );
     });
+    for (const polling of ['raf', 'mutation', 10] as const) {
+      it(`should reject when the predicate throws on the first ${polling} poll`, async () => {
+        const {page} = await getTestState();
+
+        const error = await Promise.race([
+          page
+            .waitForFunction(
+              () => {
+                throw new Error('oh my');
+              },
+              {polling},
+            )
+            .catch(error_ => {
+              return error_;
+            }),
+          createTimeout(1000, 'hung'),
+        ]);
+        expect(error).toBeInstanceOf(Error);
+        expect(error).not.toBeInstanceOf(TimeoutError);
+        expect(error.message).toBe('Waiting failed');
+        expect((error.cause as Error).message).toContain('oh my');
+      });
+      it(`should keep polling when the predicate throws on a later ${polling} poll`, async () => {
+        const {page} = await getTestState();
+
+        let done = false;
+        const watchdog = page
+          .waitForFunction(
+            () => {
+              const calls = ((globalThis as any).__calls =
+                ((globalThis as any).__calls ?? 0) + 1);
+              if (calls === 2) {
+                throw new Error('not yet');
+              }
+              return calls >= 4;
+            },
+            {polling, timeout: 5000},
+          )
+          .finally(() => {
+            done = true;
+          });
+        // The mutation poller only runs the predicate again as the DOM changes.
+        while (polling === 'mutation' && !done) {
+          await page.evaluate(() => {
+            document.body.append(document.createElement('div'));
+          });
+          await createTimeout(10);
+        }
+        await watchdog;
+      });
+    }
     it('should return the success value as a JSHandle', async () => {
       const {page} = await getTestState();
 
