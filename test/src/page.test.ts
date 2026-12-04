@@ -2204,6 +2204,53 @@ describe('Page', function () {
       expect(error).toBeTruthy();
     });
 
+    it('should throw when added with content to a page with CSP header', async () => {
+      const {page, server} = await getTestState();
+
+      server.setCSP('/empty.html', "default-src 'self'");
+      await page.goto(server.EMPTY_PAGE);
+      let error!: Error;
+      await page
+        .addScriptTag({content: 'window.__injected = 35;'})
+        .catch(error_ => {
+          return (error = error_);
+        });
+      expect(error).toBeTruthy();
+    });
+
+    it('should throw when added with module content to the CSP page', async () => {
+      const {page, server} = await getTestState();
+
+      await page.goto(server.PREFIX + '/csp.html');
+      let error!: Error;
+      await page
+        .addScriptTag({content: 'window.__injected = 35;', type: 'module'})
+        .catch(error_ => {
+          return (error = error_);
+        });
+      expect(error).toBeTruthy();
+    });
+
+    it('should not throw when CSP is report-only', async () => {
+      const {page, server} = await getTestState();
+
+      server.setRoute('/csp-report-only.html', (_req, res) => {
+        res.setHeader('Content-Type', 'text/html');
+        res.setHeader(
+          'Content-Security-Policy-Report-Only',
+          "default-src 'self'",
+        );
+        res.end('<!DOCTYPE html><head></head><body></body>');
+      });
+      await page.goto(server.PREFIX + '/csp-report-only.html');
+      await page.addScriptTag({content: 'window.__injected = 35;'});
+      expect(
+        await page.evaluate(() => {
+          return (globalThis as any).__injected;
+        }),
+      ).toBe(35);
+    });
+
     it('should throw when added with URL to the CSP page', async () => {
       const {page, server} = await getTestState();
 
@@ -2937,7 +2984,9 @@ describe('Page', function () {
 
       const issuePromise = waitEvent<Issue>(page, 'issue');
 
-      await page.addScriptTag({content: 'console.log("CSP test")'});
+      await page
+        .addScriptTag({content: 'console.log("CSP test")'})
+        .catch(() => {});
 
       const issue = await issuePromise;
       expect(issue).toBeTruthy();
@@ -2957,9 +3006,11 @@ describe('Page', function () {
       const frame = await page.waitForFrame(crossOriginUrl);
       expect(frame).toBeTruthy();
 
-      await frame.addScriptTag({
-        content: 'console.log("CSP test in iframe")',
-      });
+      await frame
+        .addScriptTag({
+          content: 'console.log("CSP test in iframe")',
+        })
+        .catch(() => {});
 
       const issue = await issuePromise;
       expect(issue).toBeTruthy();
