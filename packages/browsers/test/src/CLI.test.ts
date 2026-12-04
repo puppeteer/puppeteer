@@ -161,6 +161,36 @@ describe('CLI', function () {
     assert.strictEqual(found[2], 'chrome', 'Expected browser to match');
   });
 
+  it('should reject unknown commands', async () => {
+    const output = await runAndCaptureFailure(new CLI(tmpDir), [
+      'npx',
+      '@puppeteer/browsers',
+      'instal',
+      `chrome@${testChromeBuildId}`,
+    ]);
+
+    assert.ok(
+      output.includes('Unknown command') && output.includes('instal'),
+      `Expected an unknown command error but got "${output}"`,
+    );
+  });
+
+  it('should reject unknown commands behind a prefix command', async () => {
+    const output = await runAndCaptureFailure(
+      new CLI({
+        cachePath: tmpDir,
+        scriptName: 'puppeteer',
+        prefixCommand: {cmd: 'browsers', description: 'Manage browsers'},
+      }),
+      ['npx', 'puppeteer', 'browsers', 'instal', `chrome@${testChromeBuildId}`],
+    );
+
+    assert.ok(
+      output.includes('Unknown command') && output.includes('instal'),
+      `Expected an unknown command error but got "${output}"`,
+    );
+  });
+
   it('should name its own clear command when an installation is incomplete', async () => {
     fs.mkdirSync(path.join(tmpDir, 'chrome', `linux-${testChromeBuildId}`), {
       recursive: true,

@@ -192,6 +192,7 @@ export class CLI {
       target = this.#build(target);
     }
     await target
+      .strictCommands()
       .demandCommand(1)
       .help()
       .wrap(Math.min(120, yargsInstance.terminalWidth()))
