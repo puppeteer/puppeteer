@@ -394,8 +394,15 @@ export class TargetManager
     }
 
     // If we connect to a browser that is already open,
-    // immediately detach from any tab that is on the blocklist.
-    if (!this.#initialAttachDone && !this.isUrlAllowed(targetInfo.url)) {
+    // immediately detach from any non-service-worker target that violates
+    // the blocklist/allowlist. Service workers are handled below so that
+    // network restrictions stay attached for requests they issue or forward
+    // on behalf of controlled pages without exposing disallowed worker targets.
+    if (
+      !this.#initialAttachDone &&
+      targetInfo.type !== 'service_worker' &&
+      !this.isUrlAllowed(targetInfo.url)
+    ) {
       await this.#silentDetach(session, parentSession);
       return;
     }
