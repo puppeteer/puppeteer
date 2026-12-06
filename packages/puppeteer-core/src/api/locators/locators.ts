@@ -1256,6 +1256,17 @@ export class RaceLocator<T> extends Locator<T> {
         }),
     );
     this.#locators = locators;
+    if (locators.length > 0) {
+      this._timeout = locators.some(locator => {
+        return locator.timeout === 0;
+      })
+        ? 0
+        : Math.max(
+            ...locators.map(locator => {
+              return locator.timeout;
+            }),
+          );
+    }
   }
 
   override _clone(): RaceLocator<T> {

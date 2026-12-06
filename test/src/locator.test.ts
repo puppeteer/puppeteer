@@ -1002,6 +1002,28 @@ describe('Locator', function () {
       }
     });
 
+    it('should use the timeout of the raced locators', async () => {
+      const clock = sinon.useFakeTimers({
+        shouldClearNativeTimers: true,
+        shouldAdvanceTime: true,
+      });
+      try {
+        const {page} = await getTestState();
+        page.setDefaultTimeout(5000);
+        await page.setContent(html`<button>test</button>`);
+        const result = Locator.race([
+          page.locator('not-found'),
+          page.locator('not-found'),
+        ]).click();
+        clock.tick(5100);
+        await expect(result).rejects.toEqual(
+          new TimeoutError('Timed out after waiting 5000ms'),
+        );
+      } finally {
+        clock.restore();
+      }
+    });
+
     it('should not time out when one of the locators matches', async () => {
       const {page} = await getTestState();
       await page.setContent(html`<button>test</button>`);
