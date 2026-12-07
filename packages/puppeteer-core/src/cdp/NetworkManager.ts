@@ -111,6 +111,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
   ] as const;
 
   #clients = new Map<CDPSession, DisposableStack>();
+  #bufferEarlyEvent?: (dispatch: () => void) => void;
   #networkEnabled: boolean;
   #logger: Logger;
 
@@ -134,6 +135,31 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     );
   }
 
+  bufferEarlyEvents(): (drain?: boolean) => void {
+    const events: Array<() => void> = [];
+    const stop = (drain = true) => {
+      if (this.#bufferEarlyEvent !== enqueue) {
+        return;
+      }
+      clearTimeout(timeout);
+      this.#bufferEarlyEvent = undefined;
+      if (drain) {
+        for (const dispatch of events) {
+          dispatch();
+        }
+      }
+    };
+    const timeout = setTimeout(stop, 5000);
+    const enqueue = (dispatch: () => void) => {
+      events.push(dispatch);
+      if (events.length === 1000) {
+        stop();
+      }
+    };
+    this.#bufferEarlyEvent = enqueue;
+    return stop;
+  }
+
   async addClient(client: CDPSession): Promise<void> {
     if (!this.#networkEnabled || this.#clients.has(client)) {
       return;
@@ -144,6 +170,18 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
 
     for (const [event, handler] of this.#handlers) {
       clientEmitter.on(event, (arg: any) => {
+        if (
+          this.#bufferEarlyEvent &&
+          typeof event === 'string' &&
+          event.startsWith('Network.')
+        ) {
+          this.#bufferEarlyEvent(() => {
+            if (!client.detached) {
+              void handler.call(this, client, arg);
+            }
+          });
+          return;
+        }
         return handler.bind(this)(client, arg);
       });
     }

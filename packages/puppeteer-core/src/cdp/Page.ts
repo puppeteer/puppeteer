@@ -89,7 +89,7 @@ import {MAIN_WORLD, PUPPETEER_WORLD} from './IsolatedWorlds.js';
 import {releaseObject} from './JSHandle.js';
 import type {NetworkConditions} from './NetworkManager.js';
 import {CdpScreenRecording} from './ScreenRecording.js';
-import type {CdpTarget} from './Target.js';
+import {type CdpTarget, InitializationStatus} from './Target.js';
 import {TargetManagerEvent} from './TargetManageEvents.js';
 import type {TargetManager} from './TargetManager.js';
 import {Tracing} from './Tracing.js';
@@ -130,7 +130,25 @@ export class CdpPage extends Page {
     logger: Logger,
   ): Promise<CdpPage> {
     const page = new CdpPage(client, target, logger);
-    await page.#initialize();
+    const manager = target._targetManager();
+    const network = page.#frameManager.networkManager;
+    const gate = manager.popupNetworkGate(target._targetId);
+    const stopBuffer = gate ? network.bufferEarlyEvents() : undefined;
+    if (stopBuffer) {
+      void network
+        .addClient(client)
+        .catch(error => {
+          stopBuffer(false);
+          logger?.(DEBUG_PREFIXES.error)?.(error);
+        })
+        .finally(() => {
+          void manager.releasePopupGate(target._targetId);
+        });
+    }
+    await Promise.all([page.#initialize(), gate]).catch(error => {
+      stopBuffer?.(false);
+      throw error;
+    });
     if (defaultViewport) {
       try {
         await page.setViewport(defaultViewport);
@@ -141,9 +159,20 @@ export class CdpPage extends Page {
           // The page cannot be used. Remove it so that the tab target does
           // not give it to other targets.
           page.#tabTarget._removeTabPage(page);
+          stopBuffer?.(false);
           throw err;
         }
       }
+    }
+    if (stopBuffer) {
+      void target._initializedDeferred.valueOrThrow().then(result => {
+        // The popup and targetcreated handlers consume the page promise first.
+        setTimeout(() => {
+          stopBuffer(
+            result === InitializationStatus.SUCCESS && !page.isClosed(),
+          );
+        }, 0);
+      });
     }
     return page;
   }
@@ -1561,6 +1590,12 @@ export class CdpPage extends Page {
     if (runBeforeUnload) {
       await this.#primaryTargetClient.send('Page.close');
     } else {
+      const resumed = this.#targetManager.releasePopupGate(
+        this.#primaryTarget._targetId,
+      );
+      if (resumed) {
+        await resumed;
+      }
       await connection.send('Target.closeTarget', {
         targetId: this.#primaryTarget._targetId,
       });

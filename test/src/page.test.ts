@@ -297,6 +297,54 @@ describe('Page', function () {
   });
 
   describe('Page.Events.Popup', function () {
+    it('should capture the initial popup navigation redirect chain', async function () {
+      const {browser, page, server} = await getTestState();
+      if (browser.protocol !== 'cdp') {
+        this.skip();
+      }
+      const redirect = server.PREFIX + '/popup-redirect';
+      const landing = server.EMPTY_PAGE;
+      server.setRedirect('/popup-redirect', '/empty.html');
+
+      const requests: HTTPRequest[] = [];
+      const loaded = Deferred.create<HTTPRequest>({
+        timeout: 5000,
+        message: 'The popup landing request did not finish',
+      });
+      page.once('popup', popup => {
+        if (!popup) {
+          loaded.reject(new Error('Expected a popup page'));
+          return;
+        }
+        popup.on('request', request => {
+          if (request.isNavigationRequest()) {
+            requests.push(request);
+          }
+        });
+        popup.on('requestfinished', request => {
+          if (request.url() === landing) {
+            loaded.resolve(request);
+          }
+        });
+      });
+      await page.evaluate(url => {
+        window.open(url);
+      }, redirect);
+
+      const request = await loaded.valueOrThrow();
+      expect(
+        requests.map(request => {
+          return request.url();
+        }),
+      ).toEqual([redirect, landing]);
+      expect(
+        requests.map(request => {
+          return request.response()?.status();
+        }),
+      ).toEqual([302, 200]);
+      expect(request.redirectChain()).toEqual([requests[0]]);
+    });
+
     it('should work', async () => {
       const {page} = await getTestState();
 
