@@ -138,6 +138,9 @@ async function setup() {
     isClosed() {
       return false;
     },
+    _inputVisualization() {
+      return {clicks: false};
+    },
   } as unknown as CdpPage;
   const frameManager = new FrameManager(
     pageSession as unknown as CdpCDPSession,

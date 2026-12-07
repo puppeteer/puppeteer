@@ -6,7 +6,7 @@
 
 import type {Protocol} from 'devtools-protocol';
 
-import type {Browser} from '../api/Browser.js';
+import type {Browser, InputVisualizationOptions} from '../api/Browser.js';
 import {type CDPSession, CDPSessionEvent} from '../api/CDPSession.js';
 import {FrameEvent} from '../api/Frame.js';
 import {PageEvent, type NewDocumentScriptEvaluation} from '../api/Page.js';
@@ -52,6 +52,7 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
   #client: CdpCDPSession;
   #scriptsToEvaluateOnNewDocument = new Map<string, CdpPreloadScript>();
   #bindings = new Set<Binding>();
+  #inputVisualization: Required<InputVisualizationOptions>;
 
   _frameTree = new FrameTree<CdpFrame>();
 
@@ -92,6 +93,7 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
     super(undefined, logger);
     this.#client = client;
     this.#page = page;
+    this.#inputVisualization = {...page._inputVisualization()};
     this.#networkManager = new NetworkManager(
       this,
       page.browser().isNetworkEnabled(),
@@ -331,6 +333,8 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
           return frame?.addExposedFunctionBinding(binding);
         }),
         this.#page.browser().isIssuesEnabled() && client.send('Audits.enable'),
+        this.#inputVisualization.clicks &&
+          client.send('Page.setInputVisualization', this.#inputVisualization),
       ]);
     } catch (error) {
       this.#frameTreeHandled?.resolve();
@@ -378,6 +382,41 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
         const client = frame._client();
         try {
           await action(frame);
+        } catch (error) {
+          // Only an out-of-process frame has a session of its own to lose.
+          if (
+            client === this.#client ||
+            !isErrorLike(error) ||
+            !isTargetClosedError(error)
+          ) {
+            throw error;
+          }
+        }
+      }),
+    );
+  }
+
+  /**
+   * Sends the input visualization configuration to the session of the main
+   * frame and to the session of each out-of-process frame, and stores it for
+   * frames of this page that attach later.
+   */
+  async setInputVisualization(
+    options: InputVisualizationOptions | null,
+  ): Promise<void> {
+    this.#inputVisualization = {clicks: options?.clicks ?? false};
+    const clients = new Set(
+      this.frames().map(frame => {
+        return frame._client();
+      }),
+    );
+    await Promise.all(
+      Array.from(clients).map(async client => {
+        try {
+          await client.send(
+            'Page.setInputVisualization',
+            this.#inputVisualization,
+          );
         } catch (error) {
           // Only an out-of-process frame has a session of its own to lose.
           if (
