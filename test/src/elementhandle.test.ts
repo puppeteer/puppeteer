@@ -1213,6 +1213,33 @@ describe('ElementHandle specs', function () {
       using div = await element?.toElement('div');
       expect(div).toBeDefined();
     });
+
+    it('should work for SVG elements', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html`
+        <svg>
+          <linearGradient></linearGradient>
+        </svg>
+      `);
+      using svg = (await page.$('svg'))!;
+      expect(await svg.toElement('svg')).toBe(svg);
+      using gradient = (await page.$('linearGradient'))!;
+      expect(await gradient.toElement('linearGradient')).toBe(gradient);
+    });
+
+    it('should throw if the tag name does not match', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html`
+        <div></div>
+        <svg></svg>
+      `);
+      for (const selector of ['div', 'svg']) {
+        using element = (await page.$(selector))!;
+        await expect(element.toElement('path')).rejects.toThrow(
+          'Element is not a(n) `path` element',
+        );
+      }
+    });
   });
 
   describe('ElementHandle.dispose', () => {
