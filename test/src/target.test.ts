@@ -438,6 +438,40 @@ describe('Target', function () {
     expect(page.target().opener()).toBeUndefined();
   });
 
+  it('should capture initial popup requests from targetcreated', async function () {
+    const {browser, page, server} = await getTestState();
+    if (browser.protocol !== 'cdp') {
+      this.skip();
+    }
+    const redirect = server.PREFIX + '/popup-redirect';
+    server.setRedirect('/popup-redirect', '/empty.html');
+    const opener = page.target();
+    const popupRequest = waitEvent<typeof opener>(
+      browser,
+      'targetcreated',
+      target => {
+        return target.type() === 'page' && target.opener() === opener;
+      },
+    ).then(async target => {
+      const popup = await target.page();
+      if (!popup) {
+        throw new Error('Expected a popup page');
+      }
+      return await popup.waitForRequest(server.EMPTY_PAGE);
+    });
+
+    await page.evaluate(url => {
+      window.open(url);
+    }, redirect);
+
+    const request = await popupRequest;
+    expect(
+      request.redirectChain().map(redirect => {
+        return redirect.url();
+      }),
+    ).toEqual([redirect]);
+  });
+
   describe('Target.close', () => {
     it('should close the target', async () => {
       const {context} = await getTestState();
