@@ -274,6 +274,10 @@ export function valueFromRemoteObjectReference(handle: JSHandle): string {
     }
     return description.slice(0, newlineIdx);
   }
+  if (remoteObject.type === 'symbol') {
+    // Symbols have no class name. The description is e.g. `Symbol(foo)`.
+    return description;
+  }
   return `[${remoteObject.subtype || remoteObject.type} ${remoteObject.className}]`;
 }
 
