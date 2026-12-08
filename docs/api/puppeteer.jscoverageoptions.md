@@ -56,6 +56,29 @@ Whether the result includes raw V8 script coverage entries.
 </td></tr>
 <tr><td>
 
+<span id="includescriptsource">includeScriptSource</span>
+
+</td><td>
+
+`optional`
+
+</td><td>
+
+boolean
+
+</td><td>
+
+Whether to retrieve the source of each script for the `text` field of the coverage entries.
+
+Retrieving the sources requires one protocol round trip per script. Set this to `false` if you only need the URLs and ranges (or the raw V8 coverage) to make collecting coverage faster on pages with many scripts. The `text` field of the entries is then an empty string.
+
+</td><td>
+
+`true`
+
+</td></tr>
+<tr><td>
+
 <span id="reportanonymousscripts">reportAnonymousScripts</span>
 
 </td><td>
