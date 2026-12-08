@@ -300,7 +300,10 @@ export function testIdMatchesExpectationPattern(
   test: MochaTestResult | Pick<Mocha.Test, 'title' | 'file' | 'fullTitle'>,
   pattern: string,
 ): boolean {
-  const patternRegExString = pattern
+  const effectivePattern = /^\[[^\]]*\*[^\]]*\]$/.test(pattern)
+    ? `${pattern} *`
+    : pattern;
+  const patternRegExString = effectivePattern
     // Replace `*` with non special character
     .replace(/\*/g, '--STAR--')
     // Escape special characters https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Regular_Expressions#escaping

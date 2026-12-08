@@ -158,6 +158,7 @@ describe('testIdMatchesExpectationPattern', () => {
       },
     };
 
+    assert.equal(testIdMatchesExpectationPattern(test, '[cdp/*]'), true);
     assert.equal(testIdMatchesExpectationPattern(test, '[cdp/*] *'), true);
     assert.equal(
       testIdMatchesExpectationPattern(test, '[cdp/backendNodeId.test] *'),
@@ -170,6 +171,7 @@ describe('testIdMatchesExpectationPattern', () => {
       ),
       true,
     );
+    assert.equal(testIdMatchesExpectationPattern(test, '[other/*]'), false);
     assert.equal(
       testIdMatchesExpectationPattern(test, '[backendNodeId.test] *'),
       false,
