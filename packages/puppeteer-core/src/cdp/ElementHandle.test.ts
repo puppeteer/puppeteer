@@ -22,6 +22,7 @@ import type {ExecutionContext} from './ExecutionContext.js';
 import type {CdpFrame} from './Frame.js';
 import {IsolatedWorld} from './IsolatedWorld.js';
 import {MAIN_WORLD, PUPPETEER_WORLD} from './IsolatedWorlds.js';
+import {CdpJSHandle} from './JSHandle.js';
 
 type StubContext = EventEmitter<{disposed: undefined}> &
   ExecutionContext & {
@@ -570,9 +571,11 @@ describe('CdpElementHandle and IsolatedWorld', () => {
       await expect(handle.backendNodeId()).rejects.toThrow(
         'Cannot find context with specified id',
       );
+      sinon.resetHistory();
       await expect(isolatedWorld.adoptHandle(handle)).rejects.toThrow(
-        'Cannot find context with specified id',
+        'Execution context was destroyed',
       );
+      sinon.assert.neverCalledWith(clientSend, 'DOM.describeNode');
       sinon.assert.neverCalledWith(clientSend, 'DOM.resolveNode');
     });
 
@@ -1164,6 +1167,95 @@ describe('CdpElementHandle and IsolatedWorld', () => {
         objectId: 'obj-30-70',
       });
     });
+
+    it('rejects adoptHandle without sending DOM.describeNode when source realm context is already destroyed', async () => {
+      const handle = mainWorld.createCdpHandle({
+        type: 'object',
+        subtype: 'node',
+        objectId: 'obj-main-1',
+      }) as CdpElementHandle<Element>;
+
+      mainContext[disposeSymbol]();
+      clientSend
+        .withArgs('DOM.describeNode')
+        .rejects(new Error('Protocol error (DOM.describeNode): stale object'));
+      sinon.resetHistory();
+
+      await expect(isolatedWorld.adoptHandle(handle)).rejects.toThrow(
+        'Execution context was destroyed',
+      );
+      sinon.assert.neverCalledWith(clientSend, 'DOM.describeNode');
+      sinon.assert.neverCalledWith(clientSend, 'DOM.resolveNode');
+    });
+
+    it('rejects cross-session adoptHandle when source realm navigates mid-flight', async () => {
+      const other = createTestWorlds('oopif-frame');
+      const otherHandle = (await other.mainWorld.adoptBackendNode(
+        99,
+      )) as CdpElementHandle<Element>;
+      clientSend.withArgs('DOM.describeNode').callsFake(async () => {
+        other.frame._loaderId = 'loader-2';
+        other.mainWorld.setContext(createContext(11));
+        return {node: {backendNodeId: 42}};
+      });
+      sinon.resetHistory();
+
+      await expect(mainWorld.adoptHandle(otherHandle)).rejects.toThrow(
+        'Execution context was destroyed',
+      );
+      sinon.assert.neverCalledWith(clientSend, 'DOM.resolveNode');
+    });
+
+    it('rejects same-client CdpJSHandle adoption when source realm context changes mid-flight', async () => {
+      const jsHandle = new CdpJSHandle<Node>(
+        mainWorld,
+        {
+          type: 'object',
+          objectId: 'js-node-1',
+        },
+        sinon.stub(),
+      );
+      clientSend.withArgs('DOM.describeNode').callsFake(async () => {
+        mainWorld.setContext(createContext(3));
+        return {node: {backendNodeId: 42}};
+      });
+      sinon.resetHistory();
+
+      await expect(isolatedWorld.adoptHandle(jsHandle)).rejects.toThrow(
+        'Execution context was destroyed',
+      );
+      sinon.assert.neverCalledWith(clientSend, 'DOM.resolveNode');
+    });
+
+    it('pins loaderId while waiting when uninitialized target transitions loaderId before first context', async () => {
+      const target = createTestWorlds('target-frame', false);
+      target.frame._loaderId = '';
+      const source = createTestWorlds('source-frame');
+      const sourceHandle = (await source.mainWorld.adoptBackendNode(
+        99,
+      )) as CdpElementHandle<Element>;
+
+      const describeDone = Deferred.create<void>();
+      target.clientSend.withArgs('DOM.describeNode').callsFake(async () => {
+        target.frame._loaderId = 'loader-1';
+        queueMicrotask(() => {
+          describeDone.resolve();
+        });
+        return {node: {backendNodeId: 42}};
+      });
+
+      const adoptPromise = target.mainWorld.adoptHandle(sourceHandle);
+      await describeDone.valueOrThrow();
+      await Promise.resolve();
+
+      target.frame._loaderId = 'loader-2';
+      target.mainWorld.setContext(createContext(1));
+
+      await expect(adoptPromise).rejects.toThrow(
+        'Execution context was destroyed',
+      );
+      sinon.assert.neverCalledWith(target.clientSend, 'DOM.resolveNode');
+    });
   });
 
   describe('queryAXTree', () => {
@@ -1559,6 +1651,19 @@ describe('CdpElementHandle and IsolatedWorld', () => {
       expect(picked?.id).toBe('obj-1-10');
       expect(picked?.disposed).toBe(false);
       sinon.assert.neverCalledWith(clientSend, 'Runtime.releaseObject');
+    });
+
+    it('rejects queryAXTree on a disposed handle without sending Accessibility.queryAXTree', async () => {
+      const root = (await mainWorld.adoptBackendNode(
+        77,
+      )) as CdpElementHandle<Element>;
+      await root.dispose();
+      sinon.resetHistory();
+
+      await expect(
+        AsyncIterableUtil.collect(root.queryAXTree()),
+      ).rejects.toThrow('Attempted to use disposed CdpElementHandle.');
+      sinon.assert.neverCalledWith(clientSend, 'Accessibility.queryAXTree');
     });
   });
 });

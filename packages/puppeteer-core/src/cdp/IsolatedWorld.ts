@@ -311,7 +311,10 @@ export class IsolatedWorld extends Realm {
       ) {
         throw new Error('Execution context was destroyed');
       }
-      if (currentMainGen === 1) {
+      if (
+        currentMainGen === 1 ||
+        (pin.loaderId === '' && currentLoaderId !== '')
+      ) {
         return {
           client: pin.client,
           loaderId: currentLoaderId,
@@ -450,12 +453,11 @@ export class IsolatedWorld extends Realm {
 
     const sameClientElement =
       handle instanceof CdpElementHandle && handle.client === pin.client;
-    const sourceRealm = sameClientElement ? handle.realm : undefined;
+    const sourceRealm =
+      handle.realm instanceof IsolatedWorld ? handle.realm : undefined;
     const sourceContext = sourceRealm?.context;
-    const sourceClient = sameClientElement ? handle.client : undefined;
-    const sourceLoaderId = sameClientElement
-      ? handle.frame._loaderId
-      : undefined;
+    const sourceClient = sourceRealm?.client;
+    const sourceLoaderId = sourceRealm ? sourceRealm.#loaderId() : undefined;
 
     const assertSourceValid = (): void => {
       if (handle.disposed) {
@@ -464,8 +466,8 @@ export class IsolatedWorld extends Realm {
         );
       }
       if (
-        sameClientElement &&
-        !sourceRealm!.isContextCurrent(
+        sourceRealm &&
+        !sourceRealm.isContextCurrent(
           sourceContext,
           sourceClient,
           sourceLoaderId,
@@ -474,6 +476,8 @@ export class IsolatedWorld extends Realm {
         throw new Error('Execution context was destroyed');
       }
     };
+
+    assertSourceValid();
 
     const backendNodeId = sameClientElement
       ? await handle.backendNodeId()

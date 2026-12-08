@@ -277,6 +277,9 @@ export class CdpElementHandle<
     name?: string | undefined,
     role?: string | undefined,
   ): AwaitableIterable<ElementHandle<Node>> {
+    if (this.disposed) {
+      throw new Error(`Attempted to use disposed ${this.constructor.name}.`);
+    }
     const context = this.realm.context;
     const client = this.client;
     const loaderId = this.frame._loaderId;
