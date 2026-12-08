@@ -1,31 +1,10 @@
 [
   {
-    "testIdPattern": "[a11yLoaderId.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["SKIP"],
-    "comment": "not supported, CDP-specific test"
-  },
-  {
     "testIdPattern": "[autofill.test] *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["firefox"],
     "expectations": ["FAIL"],
     "comment": "Firefox does not support the CDP Autofill domain. ElementHandle.autofill() sends the Chrome-only `Autofill.trigger` CDP command. Added in https://github.com/puppeteer/puppeteer/pull/10565."
-  },
-  {
-    "testIdPattern": "[bfcache.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["SKIP"],
-    "comment": "Chrome-only feature blocked on https://github.com/GoogleChromeLabs/chromium-bidi/issues/2082"
-  },
-  {
-    "testIdPattern": "[binding.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["SKIP"],
-    "comment": "Tests CDP binding handle ownership. WebDriver BiDi uses a separate exposed function implementation."
   },
   {
     "testIdPattern": "[bluetooth-emulation.test] *",
@@ -49,39 +28,214 @@
     "comment": "Origin (*) is not supported for setPermission in BiDi"
   },
   {
-    "testIdPattern": "[device-request-prompt.test] *",
+    "testIdPattern": "[cdp/a11yLoaderId.test] *",
     "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox"],
+    "parameters": ["webDriverBiDi"],
     "expectations": ["SKIP"],
-    "comment": "DeviceRequestPrompt requires CDP DeviceAccess commands, which Firefox WebDriver BiDi does not support. See https://github.com/puppeteer/puppeteer/issues/11215."
+    "comment": "not supported, CDP-specific test"
   },
   {
-    "testIdPattern": "[devtools.test] *",
+    "testIdPattern": "[cdp/bfcache.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "Chrome-only feature blocked on https://github.com/GoogleChromeLabs/chromium-bidi/issues/2082"
+  },
+  {
+    "testIdPattern": "[cdp/binding.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "Tests CDP binding handle ownership. WebDriver BiDi uses a separate exposed function implementation."
+  },
+  {
+    "testIdPattern": "[cdp/devtools.test] *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["webDriverBiDi"],
     "expectations": ["SKIP"],
     "comment": "CDP-specific test. WebDriver BiDi does not expose DevTools targets, and the BiDi Page.openDevTools() throws UnsupportedOperation."
   },
   {
-    "testIdPattern": "[devtools.test] *",
+    "testIdPattern": "[cdp/devtools.test] *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome-headless-shell"],
     "expectations": ["SKIP"],
     "comment": "No DevTools in shell"
   },
   {
-    "testIdPattern": "[discardedTabs.test] *",
+    "testIdPattern": "[cdp/discardedTabs.test] *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["webDriverBiDi"],
     "expectations": ["SKIP"],
     "comment": "CDP-specific: WebDriver BiDi has no tab targets."
   },
   {
-    "testIdPattern": "[discardedTabs.test] *",
+    "testIdPattern": "[cdp/discardedTabs.test] *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome-headless-shell"],
     "expectations": ["SKIP"],
     "comment": "No extensions in chrome-headless-shell"
+  },
+  {
+    "testIdPattern": "[cdp/extensions.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "No extensions in WebDriver BiDi so far"
+  },
+  {
+    "testIdPattern": "[cdp/extensions.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["SKIP"],
+    "comment": "Chrome-specific test"
+  },
+  {
+    "testIdPattern": "[cdp/heapSnapshot.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "Not supported in WebDriver BiDi"
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["SKIP"],
+    "comment": "CDP-specific feature, not supported in Firefox"
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "CDP-specific feature, not supported in WebDriver BiDi"
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions * should fail fetch requests from a shared worker to *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome"],
+    "expectations": ["FAIL", "PASS"],
+    "comment": "Chrome drops Network.emulateNetworkConditionsByRule for shared workers attached before they start unless WorkerReadyForInspection() restores the storage partition before the command arrives, causing a race where requests usually bypass the blocklist/allowlist (FAIL) but occasionally get blocked (PASS). Fixed in Chromium 160 (160.0.8166.0) by https://chromium-review.googlesource.com/c/chromium/src/+/8770778. Remove once the pinned Chrome version includes the fix."
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions WebRTC and WebTransport blocklist *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome"],
+    "expectations": ["FAIL"],
+    "comment": "Chrome applies only the global rule (empty urlPattern) of Network.emulateNetworkConditionsByRule to p2p connections. The blocklist has no global rule, so the browser sends WebTransport packets and WebRTC STUN and TURN requests to hosts in the blocklist. WebTransport is already fixed in Chromium. Narrow this expectation to the WebRTC tests once the pinned Chrome version includes the fix."
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions WebSocket * should fail WebSocket connections from a shared worker to *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome"],
+    "expectations": ["FAIL", "PASS"],
+    "comment": "Chrome drops launch-time Network.emulateNetworkConditionsByRule rules for shared workers unless WorkerReadyForInspection() restores the storage partition before the command arrives, so their WebSocket connections usually bypass the blocklist/allowlist (FAIL) but occasionally get blocked (PASS). The fetch tests for shared workers race in the same way. Fixed in Chromium 160 (160.0.8166.0) by https://chromium-review.googlesource.com/c/chromium/src/+/8770778. Remove once the pinned Chrome version includes the fix."
+  },
+  {
+    "testIdPattern": "[cdp/pipe.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["SKIP"],
+    "comment": "Firefox does not support --remote-debugging-pipe argument"
+  },
+  {
+    "testIdPattern": "[cdp/prerender.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "Prerendering is not supported by WebDriver BiDi implementation"
+  },
+  {
+    "testIdPattern": "[cdp/pwa.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["SKIP"],
+    "comment": "Chrome-specific test (PWA CDP domain is Chromium-only)"
+  },
+  {
+    "testIdPattern": "[cdp/pwa.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "No PWA domain in WebDriver BiDi"
+  },
+  {
+    "testIdPattern": "[cdp/pwa.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDiOnly"],
+    "expectations": ["SKIP"],
+    "comment": "No PWA domain in WebDriver BiDi"
+  },
+  {
+    "testIdPattern": "[cdp/realms.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "No extensions in WebDriver BiDi so far"
+  },
+  {
+    "testIdPattern": "[cdp/realms.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome-headless-shell"],
+    "expectations": ["SKIP"],
+    "comment": "no extension api for chrome-headless-shell"
+  },
+  {
+    "testIdPattern": "[cdp/screencast.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome"],
+    "expectations": ["SKIP"],
+    "comment": "Currently no reliable ffmpeg downloads for testing https://github.com/puppeteer/puppeteer/issues/12121"
+  },
+  {
+    "testIdPattern": "[cdp/screencast.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["SKIP"],
+    "comment": "CDP-specific feature"
+  },
+  {
+    "testIdPattern": "[cdp/tabTargets.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "CDP-specific: WebDriver BiDi has no tab targets."
+  },
+  {
+    "testIdPattern": "[cdp/userDataDir.test] userDataDir should not launch the browser twice with the same userDataDir *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome-headless-shell"],
+    "expectations": ["FAIL"],
+    "comment": "headless-shell can launch multiple instances from the same user data dir"
+  },
+  {
+    "testIdPattern": "[cdp/userDataDir.test] userDataDir should not launch the browser twice with the same userDataDir *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["SKIP"],
+    "comment": "we currently do not detect this siutation for Firefox"
+  },
+  {
+    "testIdPattern": "[cdp/webmcp.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["FAIL"],
+    "comment": "Experimental support for WebMCP is not supported in Firefox"
+  },
+  {
+    "testIdPattern": "[cdp/webmcp.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "Experimental support for WebMCP is not supported in BiDi"
+  },
+  {
+    "testIdPattern": "[device-request-prompt.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["SKIP"],
+    "comment": "DeviceRequestPrompt requires CDP DeviceAccess commands, which Firefox WebDriver BiDi does not support. See https://github.com/puppeteer/puppeteer/issues/11215."
   },
   {
     "testIdPattern": "[drag-and-drop.test] *",
@@ -105,32 +259,11 @@
     "comment": "Not supported in Firefox"
   },
   {
-    "testIdPattern": "[extensions.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["SKIP"],
-    "comment": "No extensions in WebDriver BiDi so far"
-  },
-  {
-    "testIdPattern": "[extensions.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox"],
-    "expectations": ["SKIP"],
-    "comment": "Chrome-specific test"
-  },
-  {
     "testIdPattern": "[headful.test] *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["headless"],
     "expectations": ["SKIP"],
     "comment": "Spawns headful browser, needs display or `xvfb` like which is not required for other headless tests"
-  },
-  {
-    "testIdPattern": "[heapSnapshot.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["FAIL"],
-    "comment": "Not supported in WebDriver BiDi"
   },
   {
     "testIdPattern": "[input.test] input tests Page.waitForFileChooser should stop intercepting file choosers *",
@@ -145,41 +278,6 @@
     "parameters": ["pipe"],
     "expectations": ["SKIP"],
     "comment": "We can't connect to a browser started with pipe:true"
-  },
-  {
-    "testIdPattern": "[network_restrictions.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox"],
-    "expectations": ["SKIP"],
-    "comment": "CDP-specific feature, not supported in Firefox"
-  },
-  {
-    "testIdPattern": "[network_restrictions.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["SKIP"],
-    "comment": "CDP-specific feature, not supported in WebDriver BiDi"
-  },
-  {
-    "testIdPattern": "[network_restrictions.test] Network Restrictions * should fail fetch requests from a shared worker to *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome"],
-    "expectations": ["FAIL", "PASS"],
-    "comment": "Chrome drops Network.emulateNetworkConditionsByRule for shared workers attached before they start unless WorkerReadyForInspection() restores the storage partition before the command arrives, causing a race where requests usually bypass the blocklist/allowlist (FAIL) but occasionally get blocked (PASS). Fixed in Chromium 160 (160.0.8166.0) by https://chromium-review.googlesource.com/c/chromium/src/+/8770778. Remove once the pinned Chrome version includes the fix."
-  },
-  {
-    "testIdPattern": "[network_restrictions.test] Network Restrictions WebRTC and WebTransport blocklist *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome"],
-    "expectations": ["FAIL"],
-    "comment": "Chrome applies only the global rule (empty urlPattern) of Network.emulateNetworkConditionsByRule to p2p connections. The blocklist has no global rule, so the browser sends WebTransport packets and WebRTC STUN and TURN requests to hosts in the blocklist. WebTransport is already fixed in Chromium. Narrow this expectation to the WebRTC tests once the pinned Chrome version includes the fix."
-  },
-  {
-    "testIdPattern": "[network_restrictions.test] Network Restrictions WebSocket * should fail WebSocket connections from a shared worker to *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome"],
-    "expectations": ["FAIL", "PASS"],
-    "comment": "Chrome drops launch-time Network.emulateNetworkConditionsByRule rules for shared workers unless WorkerReadyForInspection() restores the storage partition before the command arrives, so their WebSocket connections usually bypass the blocklist/allowlist (FAIL) but occasionally get blocked (PASS). The fetch tests for shared workers race in the same way. Fixed in Chromium 160 (160.0.8166.0) by https://chromium-review.googlesource.com/c/chromium/src/+/8770778. Remove once the pinned Chrome version includes the fix."
   },
   {
     "testIdPattern": "[network.test] network Page.setBypassServiceWorker *",
@@ -238,74 +336,11 @@
     "comment": "No tab strip in chrome-headless-shell"
   },
   {
-    "testIdPattern": "[pipe.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox"],
-    "expectations": ["SKIP"],
-    "comment": "Firefox does not support --remote-debugging-pipe argument"
-  },
-  {
-    "testIdPattern": "[prerender.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["SKIP"],
-    "comment": "Prerendering is not supported by WebDriver BiDi implementation"
-  },
-  {
     "testIdPattern": "[proxy.test] *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["firefox"],
     "expectations": ["SKIP"],
     "comment": "Chrome-specific test"
-  },
-  {
-    "testIdPattern": "[pwa.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox"],
-    "expectations": ["SKIP"],
-    "comment": "Chrome-specific test (PWA CDP domain is Chromium-only)"
-  },
-  {
-    "testIdPattern": "[pwa.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["SKIP"],
-    "comment": "No PWA domain in WebDriver BiDi"
-  },
-  {
-    "testIdPattern": "[pwa.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDiOnly"],
-    "expectations": ["SKIP"],
-    "comment": "No PWA domain in WebDriver BiDi"
-  },
-  {
-    "testIdPattern": "[realms.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["SKIP"],
-    "comment": "No extensions in WebDriver BiDi so far"
-  },
-  {
-    "testIdPattern": "[realms.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome-headless-shell"],
-    "expectations": ["SKIP"],
-    "comment": "no extension api for chrome-headless-shell"
-  },
-  {
-    "testIdPattern": "[screencast.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome"],
-    "expectations": ["SKIP"],
-    "comment": "Currently no reliable ffmpeg downloads for testing https://github.com/puppeteer/puppeteer/issues/12121"
-  },
-  {
-    "testIdPattern": "[screencast.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox"],
-    "expectations": ["SKIP"],
-    "comment": "CDP-specific feature"
   },
   {
     "testIdPattern": "[screenshot.test] Screenshots Cdp *",
@@ -315,46 +350,11 @@
     "comment": "CDP-specific screenshot options. WebDriver BiDi does not support clip `scale`, `omitBackground`, or `fromSurface`, and Puppeteer throws UnsupportedOperation for them."
   },
   {
-    "testIdPattern": "[tabTargets.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["SKIP"],
-    "comment": "CDP-specific: WebDriver BiDi has no tab targets."
-  },
-  {
-    "testIdPattern": "[userDataDir.test] userDataDir should not launch the browser twice with the same userDataDir *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome-headless-shell"],
-    "expectations": ["FAIL"],
-    "comment": "headless-shell can launch multiple instances from the same user data dir"
-  },
-  {
-    "testIdPattern": "[userDataDir.test] userDataDir should not launch the browser twice with the same userDataDir *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox"],
-    "expectations": ["SKIP"],
-    "comment": "we currently do not detect this siutation for Firefox"
-  },
-  {
     "testIdPattern": "[waittask.test] waittask specs Frame.waitForSelector should work when a shadow root is attached to an existing node",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": [],
     "expectations": ["SKIP"],
     "comment": "Shadow root attachment does not produce a mutation, see https://github.com/whatwg/dom/issues/1287"
-  },
-  {
-    "testIdPattern": "[webmcp.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox"],
-    "expectations": ["FAIL"],
-    "comment": "Experimental support for WebMCP is not supported in Firefox"
-  },
-  {
-    "testIdPattern": "[webmcp.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["FAIL"],
-    "comment": "Experimental support for WebMCP is not supported in BiDi"
   },
   {
     "testIdPattern": "[worker.test] *",
@@ -390,12 +390,6 @@
     "parameters": ["chrome", "chrome-headless-shell"],
     "expectations": ["FAIL"],
     "comment": "chrome-headless-shell does not support the Autofill CDP domain. Autofill works only in headful Chrome and new headless Chrome."
-  },
-  {
-    "testIdPattern": "[binding.test] CDP binding handle disposal should preserve handles returned by exposed functions",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["PASS"]
   },
   {
     "testIdPattern": "[bluetooth-emulation.test] request prompt for emulated bluetooth device can be canceled",
@@ -467,17 +461,188 @@
     "comment": "Not testable in headful"
   },
   {
-    "testIdPattern": "[CDPSession.test] Target.createCDPSession *",
+    "testIdPattern": "[cdp/binding.test] CDP binding handle disposal should preserve handles returned by exposed functions",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["PASS"]
+  },
+  {
+    "testIdPattern": "[cdp/CDPSession.test] Target.createCDPSession *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["firefox", "webDriverBiDi"],
     "expectations": ["FAIL"],
     "comment": "Firefox does not support CDP, so createCDPSession fails with WebDriver BiDi. Only Chrome supports CDP sessions over BiDi (goog:cdp)."
   },
   {
-    "testIdPattern": "[CDPSession.test] Target.createCDPSession should not report created targets for custom CDP sessions",
+    "testIdPattern": "[cdp/CDPSession.test] Target.createCDPSession should not report created targets for custom CDP sessions",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["webDriverBiDi"],
     "expectations": ["PASS"]
+  },
+  {
+    "testIdPattern": "[cdp/devtools.test] DevTools browser.pages() should return a DevTools page if handleDevToolsAsPage is provided in connect()",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["pipe"],
+    "expectations": ["FAIL"],
+    "comment": "no connect with pipes"
+  },
+  {
+    "testIdPattern": "[cdp/devtools.test] DevTools should expose DevTools as a page",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["SKIP"],
+    "comment": "Chrome-specific test. Firefox does not expose its DevTools as a devtools:// target with window.DevToolsAPI."
+  },
+  {
+    "testIdPattern": "[cdp/devtools.test] DevTools should open devtools when \"devtools: true\" option is given",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["SKIP"],
+    "comment": "Chrome-specific test. In Firefox, devtools: true adds --devtools, which does not create a devtools:// target."
+  },
+  {
+    "testIdPattern": "[cdp/devtools.test] DevTools target.page() should return a DevTools page if custom isPageTarget is provided",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["SKIP"],
+    "comment": "Firefox does not expose the DevTools front-end as a target. The test needs a Chrome DevTools target with a devtools:// URL."
+  },
+  {
+    "testIdPattern": "[cdp/devtools.test] DevTools target.page() should return Page when calling asPage on DevTools target",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["SKIP"],
+    "comment": "Firefox does not expose the DevTools front-end as a target. The test calls asPage() on a Chrome DevTools target of type 'other'."
+  },
+  {
+    "testIdPattern": "[cdp/discardedTabs.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["cdp", "chrome"],
+    "expectations": ["SKIP"],
+    "comment": "TODO: enable when Chrome reports the unloaded subtype for tab targets and stops loading them on attach (crrev.com/c/8757231, crrev.com/c/8774568)"
+  },
+  {
+    "testIdPattern": "[cdp/extensions.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "chrome-headless-shell"],
+    "expectations": ["SKIP"],
+    "comment": "No extensions in chrome-headless-shell"
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions should detach from targets violating allowlist when connecting to a running browser",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["pipe"],
+    "expectations": ["SKIP"],
+    "comment": "Verifies URL allowlist enforcement when connecting to a browser via WebSocket, which is not applicable for pipe mode"
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions should detach from targets violating blocklist when connecting to a running browser",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["pipe"],
+    "expectations": ["SKIP"],
+    "comment": "Verifies URL blocklist enforcement when connecting to a browser via WebSocket, which is not applicable for pipe mode"
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions should throw an error when both blocklist and allowlist are specified",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["PASS"]
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions WebRTC and WebTransport allowlist should not send WebRTC TURN requests over TCP to hosts not in the allowlist",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome"],
+    "expectations": ["FAIL"],
+    "comment": "Chrome does not apply the global offline rule of Network.emulateNetworkConditionsByRule to TURN over TCP, so the browser opens TCP connections to TURN servers that are not in the allowlist."
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions WebRTC and WebTransport blocklist should not send WebTransport packets to hosts in the blocklist",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome"],
+    "expectations": ["PASS"]
+  },
+  {
+    "testIdPattern": "[cdp/network.test] network Page.setRequestInterception should work with internal redirects not paused by Fetch.requestPaused",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["SKIP"],
+    "comment": "Test relies on Chrome's internal 307 HSTS upgrade redirect"
+  },
+  {
+    "testIdPattern": "[cdp/pdf.test] Page.pdf can print to PDF with accessible",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "WebDriver BiDi does not support accessible PDF options (tagged/outline)"
+  },
+  {
+    "testIdPattern": "[cdp/pdf.test] Page.pdf can print to PDF with outline",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "WebDriver BiDi does not support PDF outline option"
+  },
+  {
+    "testIdPattern": "[cdp/pdf.test] Page.pdf should restore the default background if printing fails",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "WebDriver BiDi does not support omitBackground in Page.pdf"
+  },
+  {
+    "testIdPattern": "[cdp/prerender.test] Prerender can screencast",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome"],
+    "expectations": ["SKIP"],
+    "comment": "Currently no reliable ffmpeg downloads for testing https://github.com/puppeteer/puppeteer/issues/12121"
+  },
+  {
+    "testIdPattern": "[cdp/prerender.test] Prerender can screencast",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["SKIP"],
+    "comment": "CDP-specific feature: Page.screencast uses the CDP Page.startScreencast command, which Firefox does not support. Firefox also does not support prerendering."
+  },
+  {
+    "testIdPattern": "[cdp/pwa.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "chrome-headless-shell"],
+    "expectations": ["SKIP"],
+    "comment": "No PWA support in chrome-headless-shell"
+  },
+  {
+    "testIdPattern": "[cdp/queryObjects.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "No BiDi spec support for this"
+  },
+  {
+    "testIdPattern": "[cdp/screencast.test] Screencasts Page.screencast should validate options",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["PASS"]
+  },
+  {
+    "testIdPattern": "[cdp/TargetManager.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "CDP-specific: the test uses the internal CDP TargetManager (CdpBrowser._targetManager()). Firefox with WebDriver BiDi has no CDP target manager."
+  },
+  {
+    "testIdPattern": "[cdp/userDataDir.test] userDataDir should report a permission error when the userDataDir is not writable",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome-headless-shell"],
+    "expectations": ["SKIP"],
+    "comment": "headless-shell can launch from an unwritable user data dir, so it never reports the ProcessSingleton failure this message is derived from"
+  },
+  {
+    "testIdPattern": "[cdp/userDataDir.test] userDataDir should report a permission error when the userDataDir is not writable",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["SKIP"],
+    "comment": "we currently do not detect this situation for Firefox"
   },
   {
     "testIdPattern": "[console.test] console should have location when fetch fails",
@@ -536,48 +701,6 @@
     "comment": "Firefox does not support CDP. Puppeteer implements page.coverage with the CDP Profiler and CSS domains, which are available over BiDi only in Chrome."
   },
   {
-    "testIdPattern": "[devtools.test] DevTools browser.pages() should return a DevTools page if handleDevToolsAsPage is provided in connect()",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["pipe"],
-    "expectations": ["FAIL"],
-    "comment": "no connect with pipes"
-  },
-  {
-    "testIdPattern": "[devtools.test] DevTools should expose DevTools as a page",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox"],
-    "expectations": ["SKIP"],
-    "comment": "Chrome-specific test. Firefox does not expose its DevTools as a devtools:// target with window.DevToolsAPI."
-  },
-  {
-    "testIdPattern": "[devtools.test] DevTools should open devtools when \"devtools: true\" option is given",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox"],
-    "expectations": ["SKIP"],
-    "comment": "Chrome-specific test. In Firefox, devtools: true adds --devtools, which does not create a devtools:// target."
-  },
-  {
-    "testIdPattern": "[devtools.test] DevTools target.page() should return a DevTools page if custom isPageTarget is provided",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox"],
-    "expectations": ["SKIP"],
-    "comment": "Firefox does not expose the DevTools front-end as a target. The test needs a Chrome DevTools target with a devtools:// URL."
-  },
-  {
-    "testIdPattern": "[devtools.test] DevTools target.page() should return Page when calling asPage on DevTools target",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox"],
-    "expectations": ["SKIP"],
-    "comment": "Firefox does not expose the DevTools front-end as a target. The test calls asPage() on a Chrome DevTools target of type 'other'."
-  },
-  {
-    "testIdPattern": "[discardedTabs.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["cdp", "chrome"],
-    "expectations": ["SKIP"],
-    "comment": "TODO: enable when Chrome reports the unloaded subtype for tab targets and stops loading them on attach (crrev.com/c/8757231, crrev.com/c/8774568)"
-  },
-  {
     "testIdPattern": "[drag-and-drop.test] Drag n' Drop should release the mouse button when the drop fails",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["firefox"],
@@ -624,13 +747,6 @@
     "parameters": ["cdp"],
     "expectations": ["FAIL"],
     "comment": "CDP returnByValue cannot serialize circular objects, so Puppeteer returns undefined. WebDriver BiDi serialization supports circular references."
-  },
-  {
-    "testIdPattern": "[extensions.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome", "chrome-headless-shell"],
-    "expectations": ["SKIP"],
-    "comment": "No extensions in chrome-headless-shell"
   },
   {
     "testIdPattern": "[fixtures.test] Fixtures dumpio option should work with pipe option",
@@ -723,51 +839,11 @@
     "comment": "WebDriver BiDi browsingContext.navigate has no referrer parameter. BidiFrame.goto ignores the `referer` option, so the server does not get the custom Referer header."
   },
   {
-    "testIdPattern": "[network_restrictions.test] Network Restrictions should detach from targets violating allowlist when connecting to a running browser",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["pipe"],
-    "expectations": ["SKIP"],
-    "comment": "Verifies URL allowlist enforcement when connecting to a browser via WebSocket, which is not applicable for pipe mode"
-  },
-  {
-    "testIdPattern": "[network_restrictions.test] Network Restrictions should detach from targets violating blocklist when connecting to a running browser",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["pipe"],
-    "expectations": ["SKIP"],
-    "comment": "Verifies URL blocklist enforcement when connecting to a browser via WebSocket, which is not applicable for pipe mode"
-  },
-  {
-    "testIdPattern": "[network_restrictions.test] Network Restrictions should throw an error when both blocklist and allowlist are specified",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["PASS"]
-  },
-  {
-    "testIdPattern": "[network_restrictions.test] Network Restrictions WebRTC and WebTransport allowlist should not send WebRTC TURN requests over TCP to hosts not in the allowlist",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome"],
-    "expectations": ["FAIL"],
-    "comment": "Chrome does not apply the global offline rule of Network.emulateNetworkConditionsByRule to TURN over TCP, so the browser opens TCP connections to TURN servers that are not in the allowlist."
-  },
-  {
-    "testIdPattern": "[network_restrictions.test] Network Restrictions WebRTC and WebTransport blocklist should not send WebTransport packets to hosts in the blocklist",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome"],
-    "expectations": ["PASS"]
-  },
-  {
     "testIdPattern": "[network.test] network Network Events Page.Events.RequestFailed for blocked requests",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["webDriverBiDi"],
     "expectations": ["FAIL"],
     "comment": "WebDriver BiDi does not populate blockedReason in network.fetchError errorText"
-  },
-  {
-    "testIdPattern": "[network.test] network Page.setRequestInterception should work with internal redirects not paused by Fetch.requestPaused",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox"],
-    "expectations": ["SKIP"],
-    "comment": "Test relies on Chrome's internal 307 HSTS upgrade redirect"
   },
   {
     "testIdPattern": "[network.test] network Request.fetchPostData should work for intercepted form submissions*",
@@ -980,55 +1056,6 @@
     "comment": "BiDi not supprting platform option"
   },
   {
-    "testIdPattern": "[pdf.test] Page.pdf can print to PDF with accessible",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["SKIP"],
-    "comment": "WebDriver BiDi does not support accessible PDF options (tagged/outline)"
-  },
-  {
-    "testIdPattern": "[pdf.test] Page.pdf can print to PDF with outline",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["SKIP"],
-    "comment": "WebDriver BiDi does not support PDF outline option"
-  },
-  {
-    "testIdPattern": "[pdf.test] Page.pdf should restore the default background if printing fails",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["SKIP"],
-    "comment": "WebDriver BiDi does not support omitBackground in Page.pdf"
-  },
-  {
-    "testIdPattern": "[prerender.test] Prerender can screencast",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome"],
-    "expectations": ["SKIP"],
-    "comment": "Currently no reliable ffmpeg downloads for testing https://github.com/puppeteer/puppeteer/issues/12121"
-  },
-  {
-    "testIdPattern": "[prerender.test] Prerender can screencast",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox"],
-    "expectations": ["SKIP"],
-    "comment": "CDP-specific feature: Page.screencast uses the CDP Page.startScreencast command, which Firefox does not support. Firefox also does not support prerendering."
-  },
-  {
-    "testIdPattern": "[pwa.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome", "chrome-headless-shell"],
-    "expectations": ["SKIP"],
-    "comment": "No PWA support in chrome-headless-shell"
-  },
-  {
-    "testIdPattern": "[queryObjects.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox", "webDriverBiDi"],
-    "expectations": ["SKIP"],
-    "comment": "No BiDi spec support for this"
-  },
-  {
     "testIdPattern": "[requestinterception-experimental.test] cooperative request interception Page.setRequestInterception should be abortable with custom error codes",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["webDriverBiDi"],
@@ -1048,12 +1075,6 @@
     "parameters": ["chrome"],
     "expectations": ["FAIL"],
     "comment": "crbug.com/469591372"
-  },
-  {
-    "testIdPattern": "[screencast.test] Screencasts Page.screencast should validate options",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox"],
-    "expectations": ["PASS"]
   },
   {
     "testIdPattern": "[screenshot.test] Screenshots Cdp should work in \"fromSurface: false\" mode",
@@ -1147,32 +1168,11 @@
     "comment": "Not supported in WebDriver BiDi. Puppeteer creates BiDi worker targets only for dedicated workers, so no 'service_worker' target appears."
   },
   {
-    "testIdPattern": "[TargetManager.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox", "webDriverBiDi"],
-    "expectations": ["SKIP"],
-    "comment": "CDP-specific: the test uses the internal CDP TargetManager (CdpBrowser._targetManager()). Firefox with WebDriver BiDi has no CDP target manager."
-  },
-  {
     "testIdPattern": "[tracing.test] *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["firefox", "webDriverBiDi"],
     "expectations": ["SKIP"],
     "comment": "Page.tracing uses the CDP Tracing domain. BiDi Page sends it over the CDP client, and Firefox does not support CDP."
-  },
-  {
-    "testIdPattern": "[userDataDir.test] userDataDir should report a permission error when the userDataDir is not writable",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome-headless-shell"],
-    "expectations": ["SKIP"],
-    "comment": "headless-shell can launch from an unwritable user data dir, so it never reports the ProcessSingleton failure this message is derived from"
-  },
-  {
-    "testIdPattern": "[userDataDir.test] userDataDir should report a permission error when the userDataDir is not writable",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox"],
-    "expectations": ["SKIP"],
-    "comment": "we currently do not detect this situation for Firefox"
   },
   {
     "testIdPattern": "[webgl.test] webgl Create webgl context should work",
@@ -1229,13 +1229,6 @@
     "parameters": ["firefox", "webDriverBiDi"],
     "expectations": ["FAIL"],
     "comment": "WebDriver BiDi locateNodes does not support shadow roots so far"
-  },
-  {
-    "testIdPattern": "[backendNodeId.test] ElementHandle.backendNodeId should work",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox", "webDriverBiDi"],
-    "expectations": ["FAIL"],
-    "comment": "CDP-specific"
   },
   {
     "testIdPattern": "[browser.test] Browser specs Browser.connected should set the browser connected state",
@@ -1301,6 +1294,91 @@
     "comment": "We can't connect to a browser started with pipe:true"
   },
   {
+    "testIdPattern": "[cdp/backendNodeId.test] ElementHandle.backendNodeId should work",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "CDP-specific"
+  },
+  {
+    "testIdPattern": "[cdp/devtools.test] DevTools browser.pages() should return a DevTools page if handleDevToolsAsPage is provided in connect()",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["PASS"]
+  },
+  {
+    "testIdPattern": "[cdp/devtools.test] DevTools target.page() should return a DevTools page if custom isPageTarget is provided",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "pipe"],
+    "expectations": ["SKIP"],
+    "comment": "We can't connect to a browser started with pipe:true"
+  },
+  {
+    "testIdPattern": "[cdp/devtools.test] DevTools target.page() should return a DevTools page if custom isPageTarget is provided",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["PASS"]
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions should detach from targets violating allowlist when connecting to a running browser",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["PASS"]
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions should detach from targets violating blocklist when connecting to a running browser",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["PASS"]
+  },
+  {
+    "testIdPattern": "[cdp/network.test] network Request.postData should be |undefined| when there is no post data",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "Unsupported"
+  },
+  {
+    "testIdPattern": "[cdp/network.test] network Request.postData should work",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "HTTPRequest.postData() throws UnsupportedOperation when the browser does not support CDP. Firefox does not support CDP. Use fetchPostData() instead."
+  },
+  {
+    "testIdPattern": "[cdp/network.test] network Request.postData should work with blobs",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "network.getData(request) is not yet supported"
+  },
+  {
+    "testIdPattern": "[cdp/queryObjects.test] page.queryObjects should fail for disposed handles",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["PASS"]
+  },
+  {
+    "testIdPattern": "[cdp/queryObjects.test] page.queryObjects should fail primitive values as prototypes",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["PASS"]
+  },
+  {
+    "testIdPattern": "[cdp/TargetManager.test] TargetManager should handle targets",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "CDP-only test: it calls CdpBrowser._targetManager(), which does not exist in the WebDriver BiDi implementation."
+  },
+  {
+    "testIdPattern": "[cdp/webmcp.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "headless", "webDriverBiDiOnly"],
+    "expectations": ["FAIL"],
+    "comment": "Experimental support for WebMCP is not supported in BiDi"
+  },
+  {
     "testIdPattern": "[click.test] Page.click should click the button with fixed position inside an iframe",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["cdp", "chrome"],
@@ -1348,25 +1426,6 @@
     "parameters": ["firefox", "webDriverBiDi"],
     "expectations": ["SKIP"],
     "comment": "Chromium-specific test. The test relies on the cookie in secure context to be secure. This is not the case for Firefox."
-  },
-  {
-    "testIdPattern": "[devtools.test] DevTools browser.pages() should return a DevTools page if handleDevToolsAsPage is provided in connect()",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome", "webDriverBiDi"],
-    "expectations": ["PASS"]
-  },
-  {
-    "testIdPattern": "[devtools.test] DevTools target.page() should return a DevTools page if custom isPageTarget is provided",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome", "pipe"],
-    "expectations": ["SKIP"],
-    "comment": "We can't connect to a browser started with pipe:true"
-  },
-  {
-    "testIdPattern": "[devtools.test] DevTools target.page() should return a DevTools page if custom isPageTarget is provided",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome", "webDriverBiDi"],
-    "expectations": ["PASS"]
   },
   {
     "testIdPattern": "[dialog.test] Page.Events.Dialog should see dialogs handled by other connections",
@@ -1730,18 +1789,6 @@
     "comment": "https://bugzilla.mozilla.org/show_bug.cgi?id=1908952#c4 historyUpdated from beforeunload incorrectly comes before navigationStarted"
   },
   {
-    "testIdPattern": "[network_restrictions.test] Network Restrictions should detach from targets violating allowlist when connecting to a running browser",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome", "webDriverBiDi"],
-    "expectations": ["PASS"]
-  },
-  {
-    "testIdPattern": "[network_restrictions.test] Network Restrictions should detach from targets violating blocklist when connecting to a running browser",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome", "webDriverBiDi"],
-    "expectations": ["PASS"]
-  },
-  {
     "testIdPattern": "[network.test] network Network Events should support redirects",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome", "webDriverBiDi"],
@@ -1820,27 +1867,6 @@
     "parameters": ["firefox", "webDriverBiDi"],
     "expectations": ["FAIL"],
     "comment": "Initiator url and stack is not specified in WebDriver BiDi"
-  },
-  {
-    "testIdPattern": "[network.test] network Request.postData should be |undefined| when there is no post data",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox", "webDriverBiDi"],
-    "expectations": ["FAIL"],
-    "comment": "Unsupported"
-  },
-  {
-    "testIdPattern": "[network.test] network Request.postData should work",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox", "webDriverBiDi"],
-    "expectations": ["FAIL"],
-    "comment": "HTTPRequest.postData() throws UnsupportedOperation when the browser does not support CDP. Firefox does not support CDP. Use fetchPostData() instead."
-  },
-  {
-    "testIdPattern": "[network.test] network Request.postData should work with blobs",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox", "webDriverBiDi"],
-    "expectations": ["FAIL"],
-    "comment": "network.getData(request) is not yet supported"
   },
   {
     "testIdPattern": "[network.test] network Response.text should throw when requesting body of redirected response",
@@ -1963,18 +1989,6 @@
     "parameters": ["firefox", "webDriverBiDi"],
     "expectations": ["FAIL"],
     "comment": "Chrome-specific test"
-  },
-  {
-    "testIdPattern": "[queryObjects.test] page.queryObjects should fail for disposed handles",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox", "webDriverBiDi"],
-    "expectations": ["PASS"]
-  },
-  {
-    "testIdPattern": "[queryObjects.test] page.queryObjects should fail primitive values as prototypes",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox", "webDriverBiDi"],
-    "expectations": ["PASS"]
   },
   {
     "testIdPattern": "[requestinterception-experimental.test] cooperative request interception Page.setRequestInterception should work with file URLs",
@@ -2117,13 +2131,6 @@
     "comment": "Not supported in WebDriver BiDi: Puppeteer BiDi does not create service worker targets. It only creates targets for pages, frames and dedicated workers."
   },
   {
-    "testIdPattern": "[TargetManager.test] TargetManager should handle targets",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome", "webDriverBiDi"],
-    "expectations": ["FAIL"],
-    "comment": "CDP-only test: it calls CdpBrowser._targetManager(), which does not exist in the WebDriver BiDi implementation."
-  },
-  {
     "testIdPattern": "[touchscreen.test] Touchscreen Touchscreen.prototype.tap should work",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["firefox", "webDriverBiDi"],
@@ -2164,13 +2171,6 @@
     "parameters": ["firefox", "webDriverBiDi"],
     "expectations": ["FAIL"],
     "comment": "Fails in Firefox BiDi: the recorded pointer and touch events do not match the events that the test expects. Added in https://github.com/puppeteer/puppeteer/pull/13231."
-  },
-  {
-    "testIdPattern": "[webmcp.test] *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome", "headless", "webDriverBiDiOnly"],
-    "expectations": ["FAIL"],
-    "comment": "Experimental support for WebMCP is not supported in BiDi"
   },
   {
     "testIdPattern": "[worker.test] Workers can be closed",
@@ -2218,7 +2218,7 @@
     "comment": "Different dimensions on Windows for headful"
   },
   {
-    "testIdPattern": "[network_restrictions.test] Network Restrictions should block out-of-process iframe (OOPIF) content from loading if the iframe URL is in the blocklist",
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions should block out-of-process iframe (OOPIF) content from loading if the iframe URL is in the blocklist",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["cdp", "chrome", "chrome-headless-shell"],
     "expectations": ["FAIL"],

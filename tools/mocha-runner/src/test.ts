@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import {describe, it} from 'node:test';
 
 import type {Platform, TestExpectation, MochaTestResult} from './types.js';
@@ -28,6 +29,27 @@ describe('getFilename', () => {
   it('extract filename for a path', () => {
     assert.equal(getFilename('/etc/test.ts'), 'test');
     assert.equal(getFilename('/etc/test.js'), 'test');
+    assert.equal(getFilename(''), '');
+  });
+
+  it('includes relative subfolder when inside the test build directory', () => {
+    const baseDir = path.resolve('/repo/test/build');
+    assert.equal(
+      getFilename(path.join(baseDir, 'page.test.js'), baseDir),
+      'page.test',
+    );
+    assert.equal(
+      getFilename(path.join(baseDir, 'cdp', 'backendNodeId.test.js'), baseDir),
+      'cdp/backendNodeId.test',
+    );
+    assert.equal(
+      getFilename(path.join(baseDir, 'cdp', 'nested', 'foo.test.js'), baseDir),
+      'cdp/nested/foo.test',
+    );
+    assert.equal(
+      getFilename(path.resolve('/repo/test/build-other/foo.test.js'), baseDir),
+      'foo.test',
+    );
   });
 });
 
@@ -119,6 +141,39 @@ describe('testIdMatchesExpectationPattern', () => {
         `Expected "${pattern}" to yield "${expected}"`,
       );
     }
+  });
+
+  it('matches subfolder test files under test/build', () => {
+    const test = {
+      title: 'should work',
+      file: path.join(
+        process.cwd(),
+        'test',
+        'build',
+        'cdp',
+        'backendNodeId.test.js',
+      ),
+      fullTitle() {
+        return 'ElementHandle.backendNodeId should work';
+      },
+    };
+
+    assert.equal(testIdMatchesExpectationPattern(test, '[cdp/*] *'), true);
+    assert.equal(
+      testIdMatchesExpectationPattern(test, '[cdp/backendNodeId.test] *'),
+      true,
+    );
+    assert.equal(
+      testIdMatchesExpectationPattern(
+        test,
+        '[cdp/backendNodeId.test] ElementHandle.backendNodeId should work',
+      ),
+      true,
+    );
+    assert.equal(
+      testIdMatchesExpectationPattern(test, '[backendNodeId.test] *'),
+      false,
+    );
   });
 
   it('with MochaTestResult', () => {

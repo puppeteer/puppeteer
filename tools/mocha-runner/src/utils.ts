@@ -47,8 +47,22 @@ export function extendProcessEnv(envs: object[]): NodeJS.ProcessEnv {
   return env as NodeJS.ProcessEnv;
 }
 
-export function getFilename(file: string): string {
-  return path.basename(file).replace(path.extname(file), '');
+export function getFilename(
+  file: string,
+  baseDir = path.join(process.cwd(), 'test', 'build'),
+): string {
+  if (!file) {
+    return '';
+  }
+  const relativePath = path.relative(baseDir, path.resolve(file));
+  const name =
+    relativePath &&
+    relativePath !== '..' &&
+    !relativePath.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relativePath)
+      ? relativePath.replace(/\\/g, '/')
+      : path.basename(file);
+  return name.replace(path.extname(name), '');
 }
 
 export function readJSON(path: string): unknown {
