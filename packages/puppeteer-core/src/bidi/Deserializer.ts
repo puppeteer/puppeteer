@@ -13,29 +13,57 @@ import {DEBUG_PREFIXES} from '../common/Debug.js';
  */
 export class BidiDeserializer {
   static deserialize(result: Bidi.Script.RemoteValue, logger?: Logger): any {
+    return this.#deserialize(result, new Map(), logger);
+  }
+
+  // `seen` maps the `internalId` of the values deserialized so far to the
+  // result. The remote end may send the contents of a value only the first
+  // time it appears in a result; later occurrences then carry just the
+  // `internalId`.
+  static #deserialize(
+    result: Bidi.Script.RemoteValue,
+    seen: Map<string, unknown>,
+    logger?: Logger,
+  ): any {
     if (!result) {
       logger?.(DEBUG_PREFIXES.error)?.('Service did not produce a result.');
       return undefined;
     }
 
+    const internalId = 'internalId' in result ? result.internalId : undefined;
+    if (internalId !== undefined && seen.has(internalId)) {
+      return seen.get(internalId);
+    }
+    const value = this.#deserializeValue(result, seen, logger);
+    if (internalId !== undefined) {
+      seen.set(internalId, value);
+    }
+    return value;
+  }
+
+  static #deserializeValue(
+    result: Bidi.Script.RemoteValue,
+    seen: Map<string, unknown>,
+    logger?: Logger,
+  ): any {
     switch (result.type) {
       case 'array':
         return result.value?.map(value => {
-          return this.deserialize(value);
+          return this.#deserialize(value, seen, logger);
         });
       case 'set':
         return result.value?.reduce((acc: Set<unknown>, value) => {
-          return acc.add(this.deserialize(value));
+          return acc.add(this.#deserialize(value, seen, logger));
         }, new Set());
       case 'object':
         return result.value?.reduce((acc: Record<any, unknown>, tuple) => {
-          const {key, value} = this.#deserializeTuple(tuple);
+          const {key, value} = this.#deserializeTuple(tuple, seen, logger);
           acc[key as any] = value;
           return acc;
         }, {});
       case 'map':
         return result.value?.reduce((acc: Map<unknown, unknown>, tuple) => {
-          const {key, value} = this.#deserializeTuple(tuple);
+          const {key, value} = this.#deserializeTuple(tuple, seen, logger);
           return acc.set(key, value);
         }, new Map());
       case 'promise':
@@ -79,15 +107,19 @@ export class BidiDeserializer {
     }
   }
 
-  static #deserializeTuple([serializedKey, serializedValue]: [
-    Bidi.Script.RemoteValue | string,
-    Bidi.Script.RemoteValue,
-  ]): {key: unknown; value: unknown} {
+  static #deserializeTuple(
+    [serializedKey, serializedValue]: [
+      Bidi.Script.RemoteValue | string,
+      Bidi.Script.RemoteValue,
+    ],
+    seen: Map<string, unknown>,
+    logger?: Logger,
+  ): {key: unknown; value: unknown} {
     const key =
       typeof serializedKey === 'string'
         ? serializedKey
-        : this.deserialize(serializedKey);
-    const value = this.deserialize(serializedValue);
+        : this.#deserialize(serializedKey, seen, logger);
+    const value = this.#deserialize(serializedValue, seen, logger);
 
     return {key, value};
   }

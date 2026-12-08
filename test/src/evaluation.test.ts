@@ -433,6 +433,15 @@ describe('Evaluation specs', function () {
         },
       });
     });
+    it('should work for an object that is referenced twice', async () => {
+      const {page} = await getTestState();
+
+      const result = await page.evaluate(() => {
+        const shared = {x: 1};
+        return {a: shared, b: shared};
+      });
+      expect(result).toEqual({a: {x: 1}, b: {x: 1}});
+    });
     it('should accept a string', async () => {
       const {page} = await getTestState();
 
