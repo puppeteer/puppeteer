@@ -47,6 +47,26 @@ describe('util', () => {
       });
     });
 
+    it('uses the defaults for options that are explicitly undefined', () => {
+      const parsed = parsePDFOptions({
+        scale: undefined,
+        displayHeaderFooter: undefined,
+        headerTemplate: undefined,
+        footerTemplate: undefined,
+        printBackground: undefined,
+        landscape: undefined,
+        pageRanges: undefined,
+        preferCSSPageSize: undefined,
+        omitBackground: undefined,
+        outline: undefined,
+        tagged: undefined,
+        waitForFonts: undefined,
+      });
+      expect(parsed).toEqual(parsePDFOptions());
+      expect(parsed.tagged).toBe(true);
+      expect(parsed.waitForFonts).toBe(true);
+    });
+
     it('uses default dimension in lengthUnit when only width or height is omitted', () => {
       expect(parsePDFOptions({width: '5in'})).toMatchObject({
         width: 5,
