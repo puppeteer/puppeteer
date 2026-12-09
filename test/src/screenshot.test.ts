@@ -13,7 +13,7 @@ import {
   setupSeparateTestBrowserHooks,
   setupTestBrowserHooks,
 } from './mocha-utils.js';
-import {html} from './utils.js';
+import {attachFrame, html} from './utils.js';
 
 describe('Screenshots', function () {
   setupTestBrowserHooks();
@@ -388,6 +388,52 @@ describe('Screenshots', function () {
       const screenshot = await elementHandle.screenshot();
       expect(screenshot).toBeGolden('screenshot-element-fractional-offset.png');
     });
+    for (const [name, prefix] of [
+      ['an iframe', 'PREFIX'],
+      ['a cross-process iframe', 'CROSS_PROCESS_PREFIX'],
+    ] as const) {
+      it(`should work for an element in ${name} below the fold`, async () => {
+        const {page, server} = await getTestState();
+
+        await page.setViewport({
+          width: 500,
+          height: 500,
+          deviceScaleFactor: 1,
+        });
+        await page.goto(server.EMPTY_PAGE);
+        await page.setContent(html`
+          <style>
+            body {
+              margin: 0;
+            }
+            iframe {
+              display: block;
+              margin-top: 1000px;
+              border: none;
+            }
+          </style>
+        `);
+        const frame = await attachFrame(
+          page,
+          'frame1',
+          server[prefix] + '/empty.html',
+        );
+        await frame.setContent(html`
+          <style>
+            div {
+              border: 2px solid blue;
+              background: green;
+              width: 50px;
+              height: 50px;
+            }
+          </style>
+          <div></div>
+        `);
+        using elementHandle = (await frame.$('div'))!;
+        const screenshot = await elementHandle.screenshot();
+        expect(screenshot).toBeGolden('screenshot-element-padding-border.png');
+      });
+    }
     it('should work with webp', async () => {
       const {page, server} = await getTestState();
 
