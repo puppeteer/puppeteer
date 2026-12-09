@@ -1,5 +1,30 @@
 # Changelog
 
+## [26.1.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-core-v26.0.0...puppeteer-core-v26.1.0) (2026-12-09)
+
+
+### 🎉 Features
+
+* add `browser.visualizeInput()` ([#15608](https://github.com/puppeteer/puppeteer/issues/15608)) ([937c2d6](https://github.com/puppeteer/puppeteer/commit/937c2d67d9a288ff410b35e534289243eb1d83b3))
+* roll to Chrome 159.0.8154.59 ([#15958](https://github.com/puppeteer/puppeteer/issues/15958)) ([afeff9b](https://github.com/puppeteer/puppeteer/commit/afeff9b4a810d021e114283f70672dfe4e0efdcb))
+* roll to Firefox 162.0 ([#15956](https://github.com/puppeteer/puppeteer/issues/15956)) ([3bc1462](https://github.com/puppeteer/puppeteer/commit/3bc14620580553dc087a78e95cf5ce879ff4d629))
+* support recording the browser window in `page.record()` ([#15732](https://github.com/puppeteer/puppeteer/issues/15732)) ([c70b0a4](https://github.com/puppeteer/puppeteer/commit/c70b0a4cd5e3568a2520355ebe7f706b7511eb8f))
+* **webmcp:** expose tool outputSchema ([#15579](https://github.com/puppeteer/puppeteer/issues/15579)) ([8ddc582](https://github.com/puppeteer/puppeteer/commit/8ddc582483d4fad81d24d6dc9dc579013153cd1d))
+
+
+### 🛠️ Fixes
+
+* **launcher:** await enableExtensions installation in BrowserLauncher.launch ([#15869](https://github.com/puppeteer/puppeteer/issues/15869)) ([231e17c](https://github.com/puppeteer/puppeteer/commit/231e17c90148c9188b4c18c20bae868bc55f4845))
+* roll to Chrome 158.0.8127.107 ([#15931](https://github.com/puppeteer/puppeteer/issues/15931)) ([95566d6](https://github.com/puppeteer/puppeteer/commit/95566d66587cf5480d502d5d57629af23a757e7d))
+* roll to Firefox 161.0.1 ([#15930](https://github.com/puppeteer/puppeteer/issues/15930)) ([995fd73](https://github.com/puppeteer/puppeteer/commit/995fd73c30cd0705d956e77e99c6dd83aedc6f89))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @puppeteer/browsers bumped from 3.3.1 to 3.3.2
+
 ## [26.0.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-core-v25.19.0...puppeteer-core-v26.0.0) (2026-12-02)
 
 
