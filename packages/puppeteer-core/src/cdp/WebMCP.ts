@@ -304,6 +304,11 @@ export class WebMCP extends EventEmitter<{
   };
 
   #onToolInvoked = (event: Protocol.WebMCP.ToolInvokedEvent) => {
+    // The protocol omits `toolName` when the tool was invoked by its
+    // identifier and could not be found.
+    if (event.toolName === undefined) {
+      return;
+    }
     const tool = this.#tools.get(event.frameId)?.get(event.toolName);
     if (!tool) {
       return;
