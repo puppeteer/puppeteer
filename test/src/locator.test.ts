@@ -91,6 +91,45 @@ describe('Locator', function () {
       expect(willClick).toBe(true);
     });
 
+    it('should work for a zero-size element clickable through its ::after pseudo-element', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 500, height: 500});
+      await page.setContent(html`
+        <style>
+          .row {
+            position: relative;
+            width: 300px;
+            padding: 10px;
+          }
+          .stretched {
+            width: 0;
+            height: 0;
+            padding: 0;
+            border: 0;
+          }
+          .stretched::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+          }
+        </style>
+        <div class="row">
+          <button
+            class="stretched"
+            onclick="this.dataset.clicked = 'true'"
+          ></button
+          >Pay with card
+        </div>
+      `);
+      await page.locator('button').setTimeout(5000).click();
+      using button = await page.$('button');
+      const clicked = await button?.evaluate(el => {
+        return el.dataset['clicked'];
+      });
+      expect(clicked).toBe('true');
+    });
+
     it('should work for multiple selectors', async () => {
       const {page} = await getTestState();
 
