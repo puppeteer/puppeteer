@@ -155,7 +155,7 @@
     "devtools-protocol": "0.0.1724436",
     "typed-query-selector": "^2.12.4",
     "webdriver-bidi-protocol": "1.0.2",
-    "ws": "^8.23.0"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@types/chrome": "0.3.7",
