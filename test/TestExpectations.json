@@ -750,11 +750,10 @@
     "comment": "Chrome does not apply the global offline rule of Network.emulateNetworkConditionsByRule to TURN over TCP, so the browser opens TCP connections to TURN servers that are not in the allowlist."
   },
   {
-    "testIdPattern": "[network_restrictions.test] Network Restrictions WebRTC and WebTransport allowlist should not send WebTransport packets to hosts not in the allowlist",
+    "testIdPattern": "[network_restrictions.test] Network Restrictions WebRTC and WebTransport blocklist should not send WebTransport packets to hosts in the blocklist",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome"],
-    "expectations": ["FAIL"],
-    "comment": "Chrome does not apply the global offline rule of Network.emulateNetworkConditionsByRule to WebTransport, so the browser sends QUIC packets to hosts that are not in the allowlist. WebTransport is already fixed in Chromium. Remove once the pinned Chrome version includes the fix."
+    "expectations": ["PASS"]
   },
   {
     "testIdPattern": "[network.test] network Network Events Page.Events.RequestFailed for blocked requests",
