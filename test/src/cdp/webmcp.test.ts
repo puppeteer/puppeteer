@@ -593,21 +593,21 @@ describe('Page.webmcp', function () {
 
     expect(page.webmcp).toBeDefined();
 
-    // Register a WebMCP tool.
-    await page.evaluate(async () => {
-      await document.modelContext?.registerTool({
-        name: 'test-tool-1',
-        description: 'A test tool 1',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            text: {type: 'string', description: 'Some text'},
-          },
-          required: ['text'],
-        },
-        execute: () => {},
-      });
+    const toolsAdded = waitEvent<{tools: WebMCPTool[]}>(
+      page.webmcp,
+      'toolsadded',
+    );
+
+    // Register a declarative WebMCP tool.
+    await page.evaluate(() => {
+      const form = document.createElement('form');
+      form.setAttribute('toolname', 'declarative-tool-name');
+      form.setAttribute('tooldescription', 'tool description');
+      form.setAttribute('toolautosubmit', '');
+      document.body.appendChild(form);
     });
+
+    await toolsAdded;
 
     const toolCalled = new Promise<WebMCPToolCall>(resolve => {
       page.webmcp.once('toolinvoked', resolve);
@@ -617,14 +617,10 @@ describe('Page.webmcp', function () {
       page.webmcp.once('toolresponded', resolve);
     });
 
-    // Execute unknown WebMCP tool.
+    // Execute declarative WebMCP tool with an unknown parameter.
     await page.evaluate(async () => {
       const [tool] = await document.modelContext!.getTools();
-      void document.modelContext!.executeTool(tool!, {
-        toJSON: () => {
-          return 'invalid json';
-        },
-      });
+      void document.modelContext!.executeTool(tool!, {nonexistent: 'value'});
     });
 
     const call = await toolCalled;
@@ -634,7 +630,9 @@ describe('Page.webmcp', function () {
     expect(response.call).toBe(call);
     expect(response.status).toBe('Error');
     expect(response.output).toBeUndefined();
-    expect(response.errorText).toBe('Failed to parse input arguments');
+    expect(response.errorText).toBe(
+      'Input contains a parameter "nonexistent" but there is no such parameter for the tool',
+    );
     expect(response.exception).toBeUndefined();
   });
 
