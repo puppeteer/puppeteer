@@ -17,7 +17,11 @@ class UnserializableError extends Error {}
  * @internal
  */
 export class BidiSerializer {
-  static serialize(
+  static serialize(arg: unknown): Bidi.Script.LocalValue {
+    return this.#serialize(arg);
+  }
+
+  static #serialize(
     arg: unknown,
     seen = new Set<object>(),
   ): Bidi.Script.LocalValue {
@@ -87,7 +91,7 @@ export class BidiSerializer {
       seen.add(arg);
       try {
         const parsedArray = arg.map(subArg => {
-          return this.serialize(subArg, seen);
+          return this.#serialize(subArg, seen);
         });
 
         return {
@@ -103,8 +107,8 @@ export class BidiSerializer {
         const parsedObject: Bidi.Script.MappingLocalValue = [];
         for (const key in arg) {
           parsedObject.push([
-            this.serialize(key, seen),
-            this.serialize(arg[key], seen),
+            this.#serialize(key, seen),
+            this.#serialize(arg[key], seen),
           ]);
         }
 

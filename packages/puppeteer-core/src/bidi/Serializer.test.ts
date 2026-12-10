@@ -50,8 +50,8 @@ describe('BidiSerializer', () => {
   });
 
   it('should serialize shared non-circular references', () => {
-    const shared = {x: 1n};
-    const expectedShared = {
+    const sharedObj = {x: 1n};
+    const expectedSharedObj = {
       type: 'object',
       value: [
         [
@@ -61,17 +61,36 @@ describe('BidiSerializer', () => {
       ],
     };
 
-    expect(BidiSerializer.serialize({a: shared, b: shared})).toEqual({
+    expect(BidiSerializer.serialize({a: sharedObj, b: sharedObj})).toEqual({
       type: 'object',
       value: [
-        [{type: 'string', value: 'a'}, expectedShared],
-        [{type: 'string', value: 'b'}, expectedShared],
+        [{type: 'string', value: 'a'}, expectedSharedObj],
+        [{type: 'string', value: 'b'}, expectedSharedObj],
       ],
     });
 
-    expect(BidiSerializer.serialize([shared, shared])).toEqual({
+    expect(BidiSerializer.serialize([sharedObj, sharedObj])).toEqual({
       type: 'array',
-      value: [expectedShared, expectedShared],
+      value: [expectedSharedObj, expectedSharedObj],
+    });
+
+    const sharedArr = [1n];
+    const expectedSharedArr = {
+      type: 'array',
+      value: [{type: 'bigint', value: '1'}],
+    };
+
+    expect(BidiSerializer.serialize({a: sharedArr, b: sharedArr})).toEqual({
+      type: 'object',
+      value: [
+        [{type: 'string', value: 'a'}, expectedSharedArr],
+        [{type: 'string', value: 'b'}, expectedSharedArr],
+      ],
+    });
+
+    expect(BidiSerializer.serialize([sharedArr, sharedArr])).toEqual({
+      type: 'array',
+      value: [expectedSharedArr, expectedSharedArr],
     });
   });
 
@@ -91,19 +110,5 @@ describe('BidiSerializer', () => {
     expect(() => {
       return BidiSerializer.serialize(arr);
     }).toThrow('Recursive objects are not allowed.');
-  });
-
-  it('should remove objects from seen set even when serialization throws', () => {
-    const seen = new Set<object>();
-    const obj = {
-      nested: {
-        bad: () => {},
-      },
-    };
-
-    expect(() => {
-      return BidiSerializer.serialize(obj, seen);
-    }).toThrow('Unable to serializable function');
-    expect(seen.size).toBe(0);
   });
 });
