@@ -717,7 +717,9 @@ export abstract class ElementHandle<
     K extends keyof HTMLElementTagNameMap | keyof SVGElementTagNameMap,
   >(tagName: K): Promise<HandleFor<ElementFor<K>>> {
     const isMatchingTagName = await this.evaluate((node, tagName) => {
-      return node.nodeName === tagName.toUpperCase();
+      // Only HTML elements have an upper-case `nodeName`. SVG elements keep the
+      // case of the tag name, e.g. `svg` or `linearGradient`.
+      return node.nodeName.toLowerCase() === tagName.toLowerCase();
     }, tagName);
     if (!isMatchingTagName) {
       throw new Error(`Element is not a(n) \`${tagName}\` element`);
