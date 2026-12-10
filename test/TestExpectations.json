@@ -392,6 +392,13 @@
     "comment": "chrome-headless-shell does not support the Autofill CDP domain. Autofill works only in headful Chrome and new headless Chrome."
   },
   {
+    "testIdPattern": "[backendNodeId.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "CDP-specific"
+  },
+  {
     "testIdPattern": "[binding.test] CDP binding handle disposal should preserve handles returned by exposed functions",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["webDriverBiDi"],
@@ -1229,13 +1236,6 @@
     "parameters": ["firefox", "webDriverBiDi"],
     "expectations": ["FAIL"],
     "comment": "WebDriver BiDi locateNodes does not support shadow roots so far"
-  },
-  {
-    "testIdPattern": "[backendNodeId.test] ElementHandle.backendNodeId should work",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox", "webDriverBiDi"],
-    "expectations": ["FAIL"],
-    "comment": "CDP-specific"
   },
   {
     "testIdPattern": "[browser.test] Browser specs Browser.connected should set the browser connected state",

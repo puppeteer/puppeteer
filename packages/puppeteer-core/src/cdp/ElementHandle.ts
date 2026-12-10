@@ -16,15 +16,26 @@ import {DEBUG_PREFIXES, type Logger} from '../common/Debug.js';
 import type {AwaitableIterable} from '../common/types.js';
 import {environment} from '../environment.js';
 import {assert} from '../util/assert.js';
-import {AsyncIterableUtil} from '../util/AsyncIterableUtil.js';
 import {throwIfDisposed} from '../util/decorators.js';
 
+import type {ExecutionContext} from './ExecutionContext.js';
 import type {CdpFrame} from './Frame.js';
 import type {FrameManager} from './FrameManager.js';
 import type {IsolatedWorld} from './IsolatedWorld.js';
 import {CdpJSHandle} from './JSHandle.js';
 
 const NON_ELEMENT_NODE_ROLES = new Set(['StaticText', 'InlineTextBox']);
+const QUERY_AX_TREE_BATCH_SIZE = 64;
+
+/**
+ * @internal
+ */
+export interface CdpBackendNodeCache {
+  backendNodeId: Protocol.DOM.BackendNodeId;
+  context: ExecutionContext;
+  client: CDPSession;
+  loaderId: string;
+}
 
 /**
  * The CdpElementHandle extends ElementHandle now to keep compatibility
@@ -38,15 +49,64 @@ export class CdpElementHandle<
 > extends ElementHandle<ElementType> {
   declare protected readonly handle: CdpJSHandle<ElementType>;
   #backendNodeId?: number;
+  #backendNodeIdContext?: WeakRef<ExecutionContext>;
+  #backendNodeIdClient?: WeakRef<CDPSession>;
+  #backendNodeIdLoaderId?: string;
   #logger: Logger;
 
   constructor(
     world: IsolatedWorld,
     remoteObject: Protocol.Runtime.RemoteObject,
     logger: Logger,
+    backendNodeCache?: CdpBackendNodeCache,
   ) {
     super(new CdpJSHandle(world, remoteObject, logger), logger);
     this.#logger = logger;
+    if (backendNodeCache) {
+      this.#cacheBackendNodeId(
+        backendNodeCache.backendNodeId,
+        backendNodeCache.context,
+        backendNodeCache.client,
+        backendNodeCache.loaderId,
+      );
+    }
+  }
+
+  #isSameContext(
+    context: ExecutionContext | undefined,
+    client: CDPSession | undefined,
+    loaderId: string | undefined,
+  ): context is ExecutionContext {
+    return this.realm.isContextCurrent(context, client, loaderId);
+  }
+
+  #cacheBackendNodeId(
+    backendNodeId: number,
+    context: ExecutionContext | undefined,
+    client: CDPSession,
+    loaderId: string,
+  ): void {
+    if (this.#isSameContext(context, client, loaderId)) {
+      this.#backendNodeId = backendNodeId;
+      this.#backendNodeIdContext = new WeakRef(context);
+      this.#backendNodeIdClient = new WeakRef(client);
+      this.#backendNodeIdLoaderId = loaderId;
+    }
+  }
+
+  #cachedBackendNodeId(): number | undefined {
+    if (
+      this.#backendNodeId === undefined ||
+      this.disposed ||
+      !this.#isSameContext(
+        this.#backendNodeIdContext?.deref(),
+        this.#backendNodeIdClient?.deref(),
+        this.#backendNodeIdLoaderId,
+      )
+    ) {
+      return undefined;
+    }
+    return this.#backendNodeId;
   }
 
   override get realm(): IsolatedWorld {
@@ -75,9 +135,18 @@ export class CdpElementHandle<
 
   @throwIfDisposed()
   override async contentFrame(): Promise<CdpFrame | null> {
-    const nodeInfo = await this.client.send('DOM.describeNode', {
+    const context = this.realm.context;
+    const client = this.client;
+    const loaderId = this.frame._loaderId;
+    const nodeInfo = await client.send('DOM.describeNode', {
       objectId: this.id,
     });
+    this.#cacheBackendNodeId(
+      nodeInfo.node.backendNodeId,
+      context,
+      client,
+      loaderId,
+    );
     if (typeof nodeInfo.node.frameId !== 'string') {
       return null;
     }
@@ -107,9 +176,21 @@ export class CdpElementHandle<
     this: CdpElementHandle<HTMLInputElement>,
     ...files: string[]
   ): Promise<void> {
+    const context = this.realm.context;
+    const client = this.client;
+    const loaderId = this.frame._loaderId;
+    if (!this.#isSameContext(context, client, loaderId)) {
+      throw new Error('Execution context was destroyed');
+    }
     const isMultiple = await this.evaluate(element => {
       return element.multiple;
     });
+    if (this.disposed) {
+      throw new Error(`Attempted to use disposed ${this.constructor.name}.`);
+    }
+    if (!this.#isSameContext(context, client, loaderId)) {
+      throw new Error('Execution context was destroyed');
+    }
     assert(
       files.length <= 1 || isMultiple,
       'Multiple file uploads only work with <input type=file multiple>',
@@ -150,12 +231,14 @@ export class CdpElementHandle<
       return;
     }
 
-    const {
-      node: {backendNodeId},
-    } = await this.client.send('DOM.describeNode', {
-      objectId: this.id,
-    });
-    await this.client.send('DOM.setFileInputFiles', {
+    const backendNodeId = await this.backendNodeId();
+    if (this.disposed) {
+      throw new Error(`Attempted to use disposed ${this.constructor.name}.`);
+    }
+    if (!this.#isSameContext(context, client, loaderId)) {
+      throw new Error('Execution context was destroyed');
+    }
+    await client.send('DOM.setFileInputFiles', {
       objectId: this.id,
       files,
       backendNodeId,
@@ -164,13 +247,26 @@ export class CdpElementHandle<
 
   @throwIfDisposed()
   override async autofill(data: AutofillData): Promise<void> {
-    const nodeInfo = await this.client.send('DOM.describeNode', {
+    const context = this.realm.context;
+    const client = this.client;
+    const loaderId = this.frame._loaderId;
+    const frameId = this.frame._id;
+    // Always validate objectId liveness before sending PII via Autofill.trigger.
+    const {node} = await client.send('DOM.describeNode', {
       objectId: this.handle.id,
     });
-    const fieldId = nodeInfo.node.backendNodeId;
-    const frameId = this.frame._id;
-    await this.client.send('Autofill.trigger', {
-      fieldId,
+    if (this.disposed) {
+      throw new Error(`Attempted to use disposed ${this.constructor.name}.`);
+    }
+    if (
+      !this.#isSameContext(context, client, loaderId) ||
+      this.frame._id !== frameId
+    ) {
+      throw new Error('Execution context was destroyed');
+    }
+    this.#cacheBackendNodeId(node.backendNodeId, context, client, loaderId);
+    await client.send('Autofill.trigger', {
+      fieldId: node.backendNodeId,
       frameId,
       card: data.creditCard,
       address: data.address,
@@ -181,11 +277,26 @@ export class CdpElementHandle<
     name?: string | undefined,
     role?: string | undefined,
   ): AwaitableIterable<ElementHandle<Node>> {
-    const {nodes} = await this.client.send('Accessibility.queryAXTree', {
+    if (this.disposed) {
+      throw new Error(`Attempted to use disposed ${this.constructor.name}.`);
+    }
+    const context = this.realm.context;
+    const client = this.client;
+    const loaderId = this.frame._loaderId;
+    const assertSameContext = (): ExecutionContext => {
+      if (!this.#isSameContext(context, client, loaderId)) {
+        throw new Error('Execution context was destroyed');
+      }
+      return context;
+    };
+
+    assertSameContext();
+    const {nodes} = await client.send('Accessibility.queryAXTree', {
       objectId: this.id,
       accessibleName: name,
       role,
     });
+    assertSameContext();
 
     const results = nodes.filter(node => {
       if (node.ignored) {
@@ -200,21 +311,74 @@ export class CdpElementHandle<
       return true;
     });
 
-    return yield* AsyncIterableUtil.map(results, node => {
-      return this.realm.adoptBackendNode(node.backendDOMNodeId) as Promise<
-        ElementHandle<Node>
-      >;
-    });
+    if (results.length === 0) {
+      return;
+    }
+
+    // Resolve the first match lazily so single-element queries (queryOne)
+    // do not issue extra DOM.resolveNode RPCs. Exit the `using` scope before
+    // yielding so `@moveable`'s single-use move token is consumed first.
+    const resolveFirstMatch = async (): Promise<ElementHandle<Node>> => {
+      const firstContext = assertSameContext();
+      using firstHandle = (await this.realm.resolveBackendNodeInContext(
+        results[0]!.backendDOMNodeId,
+        firstContext,
+        client,
+        loaderId,
+      )) as ElementHandle<Node>;
+      assertSameContext();
+      return firstHandle.move();
+    };
+    yield await resolveFirstMatch();
+
+    // Pipeline remaining resolutions in bounded batches for multi-element
+    // queries ($$ / $$eval) while disposing unconsumed handles on early exit.
+    for (let i = 1; i < results.length; i += QUERY_AX_TREE_BATCH_SIZE) {
+      const batchContext = assertSameContext();
+      const chunk = results.slice(i, i + QUERY_AX_TREE_BATCH_SIZE);
+      const settled = await Promise.allSettled(
+        chunk.map(node => {
+          return this.realm.resolveBackendNodeInContext(
+            node.backendDOMNodeId,
+            batchContext,
+            client,
+            loaderId,
+          ) as Promise<ElementHandle<Node>>;
+        }),
+      );
+      let consumed = 0;
+      try {
+        for (const outcome of settled) {
+          assertSameContext();
+          if (outcome.status === 'rejected') {
+            throw outcome.reason;
+          }
+          consumed++;
+          yield outcome.value;
+        }
+      } finally {
+        for (const outcome of settled.slice(consumed)) {
+          if (outcome.status === 'fulfilled') {
+            void outcome.value.dispose();
+          }
+        }
+      }
+    }
   }
 
+  @throwIfDisposed()
   override async backendNodeId(): Promise<number> {
-    if (this.#backendNodeId) {
-      return this.#backendNodeId;
+    const cached = this.#cachedBackendNodeId();
+    if (cached !== undefined) {
+      return cached;
     }
-    const {node} = await this.client.send('DOM.describeNode', {
+    const context = this.realm.context;
+    const client = this.client;
+    const loaderId = this.frame._loaderId;
+    const {node} = await client.send('DOM.describeNode', {
       objectId: this.handle.id,
     });
-    this.#backendNodeId = node.backendNodeId;
-    return this.#backendNodeId;
+    this.#cacheBackendNodeId(node.backendNodeId, context, client, loaderId);
+    return node.backendNodeId;
   }
 }
