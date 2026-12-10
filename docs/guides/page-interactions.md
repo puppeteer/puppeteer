@@ -46,6 +46,7 @@ The locator automatically checks the following before clicking:
 - Waits for the element to become enabled.
 - Waits for the element to have a stable bounding box over two consecutive
   animation frames.
+- Retries the click if another element covers the click point.
 
 ### Filling out an input
 
@@ -205,7 +206,9 @@ By default, locators inherit the timeout setting from the page. But it is
 possible to set the timeout on the per-locator basis. A
 [TimeoutError](https://pptr.dev/api/puppeteer.timeouterror) will be thrown if
 the element is not found or the preconditions are not met within the specified
-time period.
+time period. If an attempt failed, for example because another element covered
+the click point, the error of the last failed attempt is included in the cause
+chain of the TimeoutError.
 
 ```ts
 // Time out after 3 sec.
