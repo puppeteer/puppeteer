@@ -135,7 +135,7 @@
   "dependencies": {
     "@puppeteer/browsers": "3.3.2",
     "chromium-bidi": "157.0.8090-0",
-    "devtools-protocol": "0.0.1734725",
+    "devtools-protocol": "0.0.1756183",
     "lilconfig": "^3.1.5",
     "puppeteer-core": "26.1.0",
     "typed-query-selector": "^2.12.4"
