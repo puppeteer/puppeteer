@@ -394,9 +394,16 @@ export function parsePDFOptions(
       convertPrintParameterToInches(options.margin?.right, lengthUnit) || 0,
   };
 
+  // Options that are explicitly set to `undefined` keep their default value.
+  const definedOptions: PDFOptions = Object.fromEntries(
+    Object.entries(options).filter(([, value]) => {
+      return value !== undefined;
+    }),
+  );
+
   const parsed: ParsedPDFOptions = {
     ...defaults,
-    ...options,
+    ...definedOptions,
     width,
     height,
     margin,
