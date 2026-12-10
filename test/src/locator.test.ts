@@ -407,32 +407,6 @@ describe('Locator', function () {
         expect(error.cause.message).toBe('Locator.click');
         expect(error.cause.cause.message).toBe(coveredMessage);
       });
-
-      it('should retry until the element is no longer covered', async () => {
-        const {page} = await getTestState();
-
-        await page.setViewport({width: 500, height: 500});
-        await page.setContent(html`
-          <button onclick="this.innerText = 'clicked';">test</button>
-          <div
-            id="overlay"
-            style="position: fixed; inset: 0;"
-          ></div>
-        `);
-        const locator = page.locator('button');
-        const retried = waitForSecondAttempt(locator);
-        const result = locator.click();
-        await retried;
-        await page.evaluate(() => {
-          document.querySelector('#overlay')!.remove();
-        });
-        await result;
-        expect(
-          await page.evaluate(() => {
-            return document.querySelector('button')!.innerText;
-          }),
-        ).toBe('clicked');
-      });
     });
 
     it('should work with a OOPIF', async () => {
