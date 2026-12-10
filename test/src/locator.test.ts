@@ -340,6 +340,42 @@ describe('Locator', function () {
       }
     });
 
+    it('should retry the click until the element is no longer covered', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 500, height: 500});
+      await page.setContent(html`
+        <button onclick="this.innerText = 'clicked';">test</button>
+        <div
+          id="overlay"
+          style="position: fixed; inset: 0;"
+        ></div>
+      `);
+      const locator = page.locator('button');
+      // The locator emits an action event before every attempt, so the second
+      // one means that a covered attempt failed and was retried.
+      const retried = new Promise<void>(resolve => {
+        let attempts = 0;
+        locator.on(LocatorEvent.Action, () => {
+          attempts++;
+          if (attempts === 2) {
+            resolve();
+          }
+        });
+      });
+      const result = locator.click();
+      await retried;
+      await page.evaluate(() => {
+        document.querySelector('#overlay')!.remove();
+      });
+      await result;
+      expect(
+        await page.evaluate(() => {
+          return document.querySelector('button')!.innerText;
+        }),
+      ).toBe('clicked');
+    });
+
     it('should work with a OOPIF', async () => {
       const {page} = await getTestState();
 
