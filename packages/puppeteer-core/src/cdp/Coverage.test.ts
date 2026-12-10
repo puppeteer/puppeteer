@@ -6,34 +6,44 @@
 
 import {describe, it} from 'node:test';
 
+import type {ProtocolMapping} from 'devtools-protocol/types/protocol-mapping.js';
 import expect from 'expect';
 
-import type {CDPSessionEvents} from '../api/CDPSession.js';
-import {EventEmitter} from '../common/EventEmitter.js';
+import {CDPSession} from '../api/CDPSession.js';
+import type {Connection} from '../cdp/Connection.js';
 import {Deferred} from '../util/Deferred.js';
 
 import {CSSCoverage, JSCoverage} from './Coverage.js';
 
-class MockCDPSession extends EventEmitter<CDPSessionEvents> {
+class MockCDPSession extends CDPSession {
   onSend?: (method: string, params?: unknown) => Promise<unknown>;
 
-  async send(method: string, params?: unknown): Promise<any> {
-    if (this.onSend) {
-      return await this.onSend(method, params);
-    }
-    return {};
-  }
-  connection() {
-    return undefined;
-  }
-  readonly detached = false;
-  async detach() {}
-  id() {
+  override id(): string {
     return '1';
   }
-  parentSession() {
+
+  override connection(): Connection | undefined {
     return undefined;
   }
+
+  override get detached(): boolean {
+    return false;
+  }
+
+  override async send<T extends keyof ProtocolMapping.Commands>(
+    method: T,
+    params?: ProtocolMapping.Commands[T]['paramsType'][0],
+  ): Promise<ProtocolMapping.Commands[T]['returnType']> {
+    if (this.onSend) {
+      return (await this.onSend(
+        method,
+        params,
+      )) as ProtocolMapping.Commands[T]['returnType'];
+    }
+    return {} as ProtocolMapping.Commands[T]['returnType'];
+  }
+
+  override async detach(): Promise<void> {}
 }
 
 describe('Coverage', () => {
@@ -47,7 +57,7 @@ describe('Coverage', () => {
         }
         return {result: []};
       };
-      const coverage = new JSCoverage(client as never);
+      const coverage = new JSCoverage(client);
 
       await expect(coverage.start()).rejects.toThrow(
         'Failed to start precise coverage',
@@ -71,7 +81,7 @@ describe('Coverage', () => {
         }
         return {};
       };
-      const coverage = new JSCoverage(client as never);
+      const coverage = new JSCoverage(client);
 
       await coverage.start();
       await expect(coverage.stop()).rejects.toThrow('Target closed');
@@ -79,6 +89,32 @@ describe('Coverage', () => {
       expect(client.listenerCount('Runtime.executionContextsCleared')).toBe(0);
 
       await coverage.start();
+    });
+
+    it('does not clobber a subsequent start() when an earlier start() fails after stop()', async () => {
+      const client = new MockCDPSession();
+      const pendingStart = Deferred.create<unknown>();
+      let firstStart = true;
+      client.onSend = async method => {
+        if (method === 'Profiler.startPreciseCoverage' && firstStart) {
+          firstStart = false;
+          return await pendingStart.valueOrThrow();
+        }
+        return {result: []};
+      };
+      const coverage = new JSCoverage(client);
+
+      const firstStartPromise = coverage.start();
+      await coverage.stop();
+      await coverage.start();
+
+      pendingStart.reject(new Error('CDP error'));
+      await expect(firstStartPromise).rejects.toThrow('CDP error');
+
+      expect(client.listenerCount('Debugger.scriptParsed')).toBe(1);
+      expect(client.listenerCount('Runtime.executionContextsCleared')).toBe(1);
+      await coverage.stop();
+      expect(client.listenerCount('Debugger.scriptParsed')).toBe(0);
     });
 
     it('ignores stale Debugger.getScriptSource responses after navigation reset', async () => {
@@ -109,7 +145,7 @@ describe('Coverage', () => {
         }
         return {};
       };
-      const coverage = new JSCoverage(client as never);
+      const coverage = new JSCoverage(client);
       await coverage.start({resetOnNavigation: true});
 
       client.emit('Debugger.scriptParsed', {
@@ -160,7 +196,7 @@ describe('Coverage', () => {
         }
         return {ruleUsage: []};
       };
-      const coverage = new CSSCoverage(client as never);
+      const coverage = new CSSCoverage(client);
 
       await expect(coverage.start()).rejects.toThrow(
         'Failed to start rule usage tracking',
@@ -184,7 +220,7 @@ describe('Coverage', () => {
         }
         return {};
       };
-      const coverage = new CSSCoverage(client as never);
+      const coverage = new CSSCoverage(client);
 
       await coverage.start();
       await expect(coverage.stop()).rejects.toThrow('Target closed');
@@ -192,6 +228,32 @@ describe('Coverage', () => {
       expect(client.listenerCount('Runtime.executionContextsCleared')).toBe(0);
 
       await coverage.start();
+    });
+
+    it('does not clobber a subsequent start() when an earlier start() fails after stop()', async () => {
+      const client = new MockCDPSession();
+      const pendingStart = Deferred.create<unknown>();
+      let firstStart = true;
+      client.onSend = async method => {
+        if (method === 'CSS.startRuleUsageTracking' && firstStart) {
+          firstStart = false;
+          return await pendingStart.valueOrThrow();
+        }
+        return {ruleUsage: []};
+      };
+      const coverage = new CSSCoverage(client);
+
+      const firstStartPromise = coverage.start();
+      await coverage.stop();
+      await coverage.start();
+
+      pendingStart.reject(new Error('CDP error'));
+      await expect(firstStartPromise).rejects.toThrow('CDP error');
+
+      expect(client.listenerCount('CSS.styleSheetAdded')).toBe(1);
+      expect(client.listenerCount('Runtime.executionContextsCleared')).toBe(1);
+      await coverage.stop();
+      expect(client.listenerCount('CSS.styleSheetAdded')).toBe(0);
     });
 
     it('ignores stale CSS.getStyleSheetText responses after navigation reset', async () => {
@@ -209,7 +271,7 @@ describe('Coverage', () => {
         }
         return {};
       };
-      const coverage = new CSSCoverage(client as never);
+      const coverage = new CSSCoverage(client);
       await coverage.start({resetOnNavigation: true});
 
       client.emit('CSS.styleSheetAdded', {

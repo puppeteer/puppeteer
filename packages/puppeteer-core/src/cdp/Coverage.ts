@@ -248,10 +248,9 @@ export class JSCoverage {
     this.#scriptURLs.clear();
     this.#scriptSources.clear();
     this.#subscriptions?.dispose();
-    this.#subscriptions = new DisposableStack();
-    const clientEmitter = this.#subscriptions.use(
-      new EventEmitter(this.#client),
-    );
+    const subscriptions = new DisposableStack();
+    this.#subscriptions = subscriptions;
+    const clientEmitter = subscriptions.use(new EventEmitter(this.#client));
     clientEmitter.on('Debugger.scriptParsed', this.#onScriptParsed.bind(this));
     clientEmitter.on(
       'Runtime.executionContextsCleared',
@@ -268,10 +267,12 @@ export class JSCoverage {
         this.#client.send('Debugger.setSkipAllPauses', {skip: true}),
       ]);
     } catch (error) {
-      this.#enabled = false;
-      this.#generation++;
-      this.#subscriptions.dispose();
-      this.#subscriptions = undefined;
+      subscriptions.dispose();
+      if (this.#subscriptions === subscriptions) {
+        this.#enabled = false;
+        this.#generation++;
+        this.#subscriptions = undefined;
+      }
       throw error;
     }
   }
@@ -392,10 +393,9 @@ export class CSSCoverage {
     this.#stylesheetURLs.clear();
     this.#stylesheetSources.clear();
     this.#eventListeners?.dispose();
-    this.#eventListeners = new DisposableStack();
-    const clientEmitter = this.#eventListeners.use(
-      new EventEmitter(this.#client),
-    );
+    const eventListeners = new DisposableStack();
+    this.#eventListeners = eventListeners;
+    const clientEmitter = eventListeners.use(new EventEmitter(this.#client));
     clientEmitter.on('CSS.styleSheetAdded', this.#onStyleSheet.bind(this));
     clientEmitter.on(
       'Runtime.executionContextsCleared',
@@ -409,10 +409,12 @@ export class CSSCoverage {
         this.#client.send('CSS.startRuleUsageTracking'),
       ]);
     } catch (error) {
-      this.#enabled = false;
-      this.#generation++;
-      this.#eventListeners.dispose();
-      this.#eventListeners = undefined;
+      eventListeners.dispose();
+      if (this.#eventListeners === eventListeners) {
+        this.#enabled = false;
+        this.#generation++;
+        this.#eventListeners = undefined;
+      }
       throw error;
     }
   }
