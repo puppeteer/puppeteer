@@ -32,6 +32,16 @@ describe('Function', function () {
       );
       expect(test()).toBe(5);
     });
+    it('should not interpret replacement patterns in values', async () => {
+      const test = interpolateFunction(
+        () => {
+          const test = PLACEHOLDER('test') as () => string;
+          return test();
+        },
+        {test: `() => '$$ $& $1'`},
+      );
+      expect(test()).toBe('$$ $& $1');
+    });
   });
 
   describe('stringifyFunction', () => {
