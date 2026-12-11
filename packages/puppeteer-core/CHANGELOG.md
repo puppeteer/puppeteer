@@ -1,5 +1,29 @@
 # Changelog
 
+## [26.2.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-core-v26.1.0...puppeteer-core-v26.2.0) (2026-12-11)
+
+
+### 🎉 Features
+
+* add the `::-p-text-normalized` selector ([#15973](https://github.com/puppeteer/puppeteer/issues/15973)) ([669b030](https://github.com/puppeteer/puppeteer/commit/669b0305bc65b2dbf34ed13c5294f2363239cb14))
+* roll to Chrome 160.0.8195.19 ([#15963](https://github.com/puppeteer/puppeteer/issues/15963)) ([3322457](https://github.com/puppeteer/puppeteer/commit/332245716d3d52bd3b4a089b7a8135e0205dd6e9))
+* **webmcp:** invoke tools by toolId ([#15815](https://github.com/puppeteer/puppeteer/issues/15815)) ([16f3637](https://github.com/puppeteer/puppeteer/commit/16f3637cf31d4da8159688d2174170a5cb3bc77e))
+
+
+### 🛠️ Fixes
+
+* **bidi:** serialize holes in sparse array arguments as undefined ([#15923](https://github.com/puppeteer/puppeteer/issues/15923)) ([2d611a8](https://github.com/puppeteer/puppeteer/commit/2d611a8c6ee54069ec4436e679a59a6833cf010b))
+* preserve sibling nodes in scoped accessibility snapshots ([#15884](https://github.com/puppeteer/puppeteer/issues/15884)) ([9715ddc](https://github.com/puppeteer/puppeteer/commit/9715ddc369090a7b86e5c6eb97548c254f62dc27))
+* support SVG elements in ElementHandle.toElement() ([#15950](https://github.com/puppeteer/puppeteer/issues/15950)) ([e6b63b8](https://github.com/puppeteer/puppeteer/commit/e6b63b8331b3a552a34dedcc3d55d8d1b95d30b9))
+* use the PDF option defaults for explicitly undefined values ([#15954](https://github.com/puppeteer/puppeteer/issues/15954)) ([a4da57f](https://github.com/puppeteer/puppeteer/commit/a4da57f32ccac6ac070fbfc54807ea76b8e2a8c8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @puppeteer/browsers bumped from 3.3.2 to 3.3.3
+
 ## [26.1.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-core-v26.0.0...puppeteer-core-v26.1.0) (2026-12-09)
 
 

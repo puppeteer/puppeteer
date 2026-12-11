@@ -1,5 +1,20 @@
 # Changelog
 
+## [26.2.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-v26.1.0...puppeteer-v26.2.0) (2026-12-11)
+
+
+### 🎉 Features
+
+* roll to Chrome 160.0.8195.19 ([#15963](https://github.com/puppeteer/puppeteer/issues/15963)) ([3322457](https://github.com/puppeteer/puppeteer/commit/332245716d3d52bd3b4a089b7a8135e0205dd6e9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @puppeteer/browsers bumped from 3.3.2 to 3.3.3
+    * puppeteer-core bumped from 26.1.0 to 26.2.0
+
 ## [26.1.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-v26.0.0...puppeteer-v26.1.0) (2026-12-09)
 
 
