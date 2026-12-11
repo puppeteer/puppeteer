@@ -5,9 +5,9 @@
 [The Puppeteer repository](https://github.com/puppeteer/puppeteer/tree/main/examples)
 includes a small number of examples maintained by the Puppeteer team.
 
-Follow the instructions in the README to run the examples. They cover use cases
-such as generating PDFs from websites, taking screenshots, and intercepting
-requests.
+Follow the instructions in the [README](../examples/README.md) to run the
+examples. They cover use cases such as generating PDFs from websites, taking
+screenshots, and intercepting requests.
 
 ## Example suite
 
