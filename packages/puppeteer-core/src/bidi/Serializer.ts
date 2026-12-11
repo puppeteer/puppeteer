@@ -18,12 +18,19 @@ class UnserializableError extends Error {}
  */
 export class BidiSerializer {
   static serialize(arg: unknown): Bidi.Script.LocalValue {
+    return this.#serialize(arg);
+  }
+
+  static #serialize(
+    arg: unknown,
+    seen = new Set<object>(),
+  ): Bidi.Script.LocalValue {
     switch (typeof arg) {
       case 'symbol':
       case 'function':
         throw new UnserializableError(`Unable to serializable ${typeof arg}`);
       case 'object':
-        return this.#serializeObject(arg);
+        return this.#serializeObject(arg, seen);
 
       case 'undefined':
         return {
@@ -68,42 +75,50 @@ export class BidiSerializer {
     };
   }
 
-  static #serializeObject(arg: object | null): Bidi.Script.LocalValue {
+  static #serializeObject(
+    arg: object | null,
+    seen: Set<object>,
+  ): Bidi.Script.LocalValue {
     if (arg === null) {
       return {
         type: 'null',
       };
-    } else if (Array.isArray(arg)) {
-      const parsedArray = arg.map(subArg => {
-        return this.serialize(subArg);
-      });
-
-      return {
-        type: 'array',
-        value: parsedArray,
-      };
-    } else if (isPlainObject(arg)) {
+    }
+    if (seen.has(arg)) {
+      throw new UnserializableError('Recursive objects are not allowed.');
+    }
+    if (Array.isArray(arg)) {
+      seen.add(arg);
       try {
-        JSON.stringify(arg);
-      } catch (error) {
-        if (
-          error instanceof TypeError &&
-          error.message.startsWith('Converting circular structure to JSON')
-        ) {
-          error.message += ' Recursive objects are not allowed.';
+        const parsedArray = arg.map(subArg => {
+          return this.#serialize(subArg, seen);
+        });
+
+        return {
+          type: 'array',
+          value: parsedArray,
+        };
+      } finally {
+        seen.delete(arg);
+      }
+    } else if (isPlainObject(arg)) {
+      seen.add(arg);
+      try {
+        const parsedObject: Bidi.Script.MappingLocalValue = [];
+        for (const key in arg) {
+          parsedObject.push([
+            this.#serialize(key, seen),
+            this.#serialize(arg[key], seen),
+          ]);
         }
-        throw error;
-      }
 
-      const parsedObject: Bidi.Script.MappingLocalValue = [];
-      for (const key in arg) {
-        parsedObject.push([this.serialize(key), this.serialize(arg[key])]);
+        return {
+          type: 'object',
+          value: parsedObject,
+        };
+      } finally {
+        seen.delete(arg);
       }
-
-      return {
-        type: 'object',
-        value: parsedObject,
-      };
     } else if (isRegExp(arg)) {
       return {
         type: 'regexp',
