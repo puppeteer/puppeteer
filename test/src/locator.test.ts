@@ -340,6 +340,75 @@ describe('Locator', function () {
       }
     });
 
+    describe('when the element is covered', function () {
+      const coveredMessage =
+        'Node is covered by <div#overlay> at the click point';
+      // The locator emits an action event before every attempt, so the second
+      // one means that a covered attempt failed and was retried.
+      const waitForSecondAttempt = (locator: Locator<HTMLButtonElement>) => {
+        return new Promise<void>(resolve => {
+          let attempts = 0;
+          locator.on(LocatorEvent.Action, () => {
+            attempts++;
+            if (attempts === 2) {
+              resolve();
+            }
+          });
+        });
+      };
+
+      it('should include the error of the last attempt when timing out', async () => {
+        const {page} = await getTestState();
+
+        await page.setViewport({width: 500, height: 500});
+        await page.setContent(html`
+          <button onclick="this.innerText = 'clicked';">test</button>
+          <div
+            id="overlay"
+            style="position: fixed; inset: 0;"
+          ></div>
+        `);
+        const error = await page
+          .locator('button')
+          .setTimeout(500)
+          .click()
+          .catch(error_ => {
+            return error_;
+          });
+        expect(error).toBeInstanceOf(TimeoutError);
+        expect(error.message).toBe('Timed out after waiting 500ms');
+        expect(error.cause.message).toBe('Locator.click');
+        expect(error.cause.cause.message).toBe(coveredMessage);
+      });
+
+      it('should include the error of the last attempt when aborted', async () => {
+        const {page} = await getTestState();
+
+        await page.setViewport({width: 500, height: 500});
+        await page.setContent(html`
+          <button onclick="this.innerText = 'clicked';">test</button>
+          <div
+            id="overlay"
+            style="position: fixed; inset: 0;"
+          ></div>
+        `);
+        const abortController = new AbortController();
+        const locator = page.locator('button');
+        const retried = waitForSecondAttempt(locator);
+        const result = locator
+          .click({signal: abortController.signal})
+          .catch(error_ => {
+            return error_;
+          });
+        await retried;
+        abortController.abort();
+        const error = await result;
+        expect(error).toBe(abortController.signal.reason);
+        expect(error.cause.message).toBe('Locator.click');
+        expect(error.cause.cause.message).toBe(coveredMessage);
+      });
+    });
+
     it('should work with a OOPIF', async () => {
       const {page} = await getTestState();
 
