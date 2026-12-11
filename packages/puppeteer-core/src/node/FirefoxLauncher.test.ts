@@ -69,4 +69,23 @@ describe('FirefoxLauncher', function () {
       rmSync(temporaryDirectory, {recursive: true, force: true});
     });
   });
+
+  describe('cleanUserDataDir', function () {
+    it('should remove the user.js it created in a custom profile', async () => {
+      const userDataDir = mkdtempSync(join(tmpdir(), 'puppeteer-firefox-'));
+      const launcher = new FirefoxLauncher({} as PuppeteerNode, () => {
+        return undefined;
+      });
+
+      const {isTempUserDataDir} = await launcher.computeLaunchArguments({
+        executablePath: process.execPath,
+        userDataDir,
+      });
+      expect(readdirSync(userDataDir)).toContain('user.js');
+
+      await launcher.cleanUserDataDir(userDataDir, {isTemp: isTempUserDataDir});
+      expect(readdirSync(userDataDir)).toEqual([]);
+      rmSync(userDataDir, {recursive: true, force: true});
+    });
+  });
 });
