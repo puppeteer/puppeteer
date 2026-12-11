@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.3.3](https://github.com/puppeteer/puppeteer/compare/browsers-v3.3.2...browsers-v3.3.3) (2026-12-11)
+
+
+### 🛠️ Fixes
+
+* **browsers:** reject unknown CLI commands ([#15932](https://github.com/puppeteer/puppeteer/issues/15932)) ([6118676](https://github.com/puppeteer/puppeteer/commit/61186761ab0efa4150c9d9e6592604119db4bbca))
+
 ## [3.3.2](https://github.com/puppeteer/puppeteer/compare/browsers-v3.3.1...browsers-v3.3.2) (2026-12-09)
 
 
