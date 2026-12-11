@@ -29,6 +29,9 @@ describe('getQueryHandlerAndSelector', () => {
       expect(getQueryHandlerAndSelector('div >>> ::-p-text(a)').polling).toBe(
         PollingOptions.MUTATION,
       );
+      expect(
+        getQueryHandlerAndSelector('::-p-text-normalized(a)').polling,
+      ).toBe(PollingOptions.MUTATION);
     });
 
     it('uses RAF polling for a P selector with a pseudo class', () => {

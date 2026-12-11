@@ -496,6 +496,131 @@ describe('Query handler tests', function () {
       expect(one).toEqual(['li']);
     });
 
+    it('should work with normalized text selectors', async () => {
+      const {page} = await getTestState();
+      // The markup is interpolated to keep its whitespace as written.
+      const markup =
+        '<p id="a">Order\n    confirmed</p>' +
+        '<p id="b">Multi   spaced\t\fwords</p>' +
+        '<p id="c">\n    Padded text\n</p>' +
+        '<input id="d" value="In   put" />';
+      await page.setContent(html`${markup}`);
+      const ids = async (selector: string) => {
+        return await page.$$eval(selector, elements => {
+          return elements.map(element => {
+            return element.id;
+          });
+        });
+      };
+
+      expect(await ids('::-p-text(Order confirmed)')).toEqual([]);
+      expect(await ids('::-p-text-normalized(Order confirmed)')).toEqual(['a']);
+      expect(await ids('::-p-text-normalized(Multi spaced words)')).toEqual([
+        'b',
+      ]);
+      expect(await ids('::-p-text-normalized(Padded text)')).toEqual(['c']);
+      expect(await ids('::-p-text-normalized(In put)')).toEqual(['d']);
+      // Whitespace in the selector is normalized as well.
+      expect(await ids('::-p-text-normalized(Order   confirmed)')).toEqual([
+        'a',
+      ]);
+      expect(await ids('::-p-text-normalized("Multi  spaced\twords")')).toEqual(
+        ['b'],
+      );
+      expect(await ids('::-p-text-normalized(Orderconfirmed)')).toEqual([]);
+    });
+
+    it('should not normalize non-breaking spaces in normalized text selectors', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html`<p id="a">Total:&nbsp;42</p>`);
+
+      expect(await page.$('::-p-text-normalized(Total: 42)')).toBeNull();
+      using element = await page.$('::-p-text-normalized(Total:\u00A042)');
+      assert(element, 'Could not find element');
+      expect(
+        await element.evaluate(element => {
+          return element.id;
+        }),
+      ).toBe('a');
+    });
+
+    it('should combine normalized text selectors with other selectors', async () => {
+      const {page} = await getTestState();
+      const markup =
+        '<div id="a"><span>Place</span>\n  <span>order</span></div>' +
+        '<div id="b"></div>';
+      await page.setContent(html`${markup}`);
+      await page.evaluate(() => {
+        const shadow = document
+          .querySelector('#b')!
+          .attachShadow({mode: 'open'});
+        shadow.innerHTML = '<button id="c">Place\n    order</button>';
+      });
+
+      const ids = async (selector: string) => {
+        return await page.$$eval(selector, elements => {
+          return elements.map(element => {
+            return element.id;
+          });
+        });
+      };
+      // Selects the deepest elements containing the text, including the ones
+      // in shadow roots.
+      expect(await ids('::-p-text-normalized(Place order)')).toEqual([
+        'a',
+        'c',
+      ]);
+      expect(await ids('#a::-p-text-normalized(Place order)')).toEqual(['a']);
+      expect(
+        await ids('#b >>> button::-p-text-normalized(Place order)'),
+      ).toEqual(['c']);
+      using host = await page.$('#b');
+      assert(host, 'Could not find element');
+      expect(await host.$$('::-p-text-normalized(Place order)')).toHaveLength(
+        1,
+      );
+    });
+
+    it('should clear caches for normalized text selectors', async () => {
+      const {page} = await getTestState();
+      const markup = '<p id="a">Order\n    pending</p>';
+      await page.setContent(html`${markup}`);
+
+      expect(await page.$('::-p-text-normalized(Order pending)')).toBeTruthy();
+      expect(await page.$('::-p-text-normalized(Order confirmed)')).toBeNull();
+
+      await page.$eval('#a', element => {
+        element.firstChild!.nodeValue = 'Order\n    confirmed';
+      });
+
+      expect(await page.$('::-p-text-normalized(Order pending)')).toBeNull();
+      expect(
+        await page.$('::-p-text-normalized(Order confirmed)'),
+      ).toBeTruthy();
+    });
+
+    it('should wait for normalized text selectors', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html`<div id="root"></div>`);
+
+      const waitPromise = page.waitForSelector(
+        '::-p-text-normalized(Place order)',
+      );
+      await page.$eval('#root', element => {
+        element.innerHTML =
+          '<button onclick="window.clicked = true">Place\n    order</button>';
+      });
+      using button = await waitPromise;
+      expect(button).toBeTruthy();
+
+      await page.locator('::-p-text-normalized(Place order)').click();
+      expect(
+        await page.evaluate(() => {
+          return (globalThis as unknown as {clicked: boolean}).clicked;
+        }),
+      ).toBe(true);
+    });
+
     it('should work ARIA selectors', async () => {
       const {server, page} = await getTestState();
       await page.goto(`${server.PREFIX}/p-selectors.html`);
