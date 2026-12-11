@@ -73,6 +73,18 @@ export interface JSCoverageOptions {
    * If false, coverage will be collected at the function level.
    */
   useBlockCoverage?: boolean;
+  /**
+   * Whether to retrieve the source of each script for the `text` field of
+   * the coverage entries.
+   *
+   * Retrieving the sources requires one protocol round trip per script. Set
+   * this to `false` if you only need the URLs and ranges (or the raw V8
+   * coverage) to make collecting coverage faster on pages with many scripts.
+   * The `text` field of the entries is then an empty string.
+   *
+   * @defaultValue `true`
+   */
+  includeScriptSource?: boolean;
 }
 
 /**
@@ -146,7 +158,8 @@ export class Coverage {
   /**
    * @param options - Set of configurable options for coverage defaults to
    * `resetOnNavigation : true, reportAnonymousScripts : false,`
-   * `includeRawScriptCoverage : false, useBlockCoverage : true`
+   * `includeRawScriptCoverage : false, useBlockCoverage : true,`
+   * `includeScriptSource : true`
    * @returns Promise that resolves when coverage is started.
    *
    * @remarks
@@ -206,6 +219,7 @@ export class JSCoverage {
   #resetOnNavigation = false;
   #reportAnonymousScripts = false;
   #includeRawScriptCoverage = false;
+  #includeScriptSource = true;
 
   #logger?: Logger;
 
@@ -230,6 +244,7 @@ export class JSCoverage {
       reportAnonymousScripts?: boolean;
       includeRawScriptCoverage?: boolean;
       useBlockCoverage?: boolean;
+      includeScriptSource?: boolean;
     } = {},
   ): Promise<void> {
     assert(!this.#enabled, 'JSCoverage is already enabled');
@@ -238,10 +253,12 @@ export class JSCoverage {
       reportAnonymousScripts = false,
       includeRawScriptCoverage = false,
       useBlockCoverage = true,
+      includeScriptSource = true,
     } = options;
     this.#resetOnNavigation = resetOnNavigation;
     this.#reportAnonymousScripts = reportAnonymousScripts;
     this.#includeRawScriptCoverage = includeRawScriptCoverage;
+    this.#includeScriptSource = includeScriptSource;
     this.#enabled = true;
     this.#scriptURLs.clear();
     this.#scriptSources.clear();
@@ -282,6 +299,11 @@ export class JSCoverage {
     }
     // Ignore other anonymous scripts unless the reportAnonymousScripts option is true.
     if (!event.url && !this.#reportAnonymousScripts) {
+      return;
+    }
+    if (!this.#includeScriptSource) {
+      this.#scriptURLs.set(event.scriptId, event.url);
+      this.#scriptSources.set(event.scriptId, '');
       return;
     }
     try {
