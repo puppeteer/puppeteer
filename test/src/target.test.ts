@@ -438,6 +438,40 @@ describe('Target', function () {
     expect(page.target().opener()).toBeUndefined();
   });
 
+  it('should capture initial popup requests from targetcreated', async function () {
+    const {browser, page, server} = await getTestState();
+    if (browser.protocol !== 'cdp') {
+      this.skip();
+    }
+    const redirect = server.PREFIX + '/popup-redirect';
+    server.setRedirect('/popup-redirect', '/empty.html');
+    const opener = page.target();
+    const popupRequest = waitEvent<typeof opener>(
+      browser,
+      'targetcreated',
+      target => {
+        return target.type() === 'page' && target.opener() === opener;
+      },
+    ).then(async target => {
+      const popup = await target.page();
+      if (!popup) {
+        throw new Error('Expected a popup page');
+      }
+      return await popup.waitForRequest(server.EMPTY_PAGE);
+    });
+
+    await page.evaluate(url => {
+      window.open(url);
+    }, redirect);
+
+    const request = await popupRequest;
+    expect(
+      request.redirectChain().map(redirect => {
+        return redirect.url();
+      }),
+    ).toEqual([redirect]);
+  });
+
   describe('Target.close', () => {
     it('should close the target', async () => {
       const {context} = await getTestState();
@@ -650,6 +684,48 @@ describe('Target', function () {
         await target.close();
 
         expect(browser.targets()).not.toContain(target);
+      } finally {
+        await close();
+      }
+    });
+
+    it('should close a popup during attachment without blocking its opener', async function () {
+      const {browser} = await getTestState();
+      if (browser.protocol !== 'cdp') {
+        this.skip();
+      }
+      let opener: ReturnType<Page['target']> | undefined;
+      let closingPopup: Promise<void> | undefined;
+      const {
+        browser: separateBrowser,
+        server,
+        close,
+      } = await launch({
+        protocolTimeout: 3000,
+        targetFilter(target) {
+          if (
+            opener &&
+            target.type() === 'page' &&
+            target.opener() === opener
+          ) {
+            closingPopup = target.close();
+          }
+          return true;
+        },
+      });
+      try {
+        const page = await separateBrowser.newPage();
+        opener = page.target();
+        await page.evaluate(url => {
+          window.open(url);
+        }, server.EMPTY_PAGE);
+        expect(closingPopup).toBeDefined();
+        await closingPopup;
+        expect(
+          separateBrowser.targets().some(target => {
+            return target.opener() === opener;
+          }),
+        ).toBe(false);
       } finally {
         await close();
       }

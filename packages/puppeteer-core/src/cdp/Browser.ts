@@ -188,6 +188,7 @@ export class CdpBrowser extends BrowserBase {
       blocklist,
       allowlist,
       logger,
+      networkEnabled,
     );
     this.#defaultContext = new CdpBrowserContext(
       this.#connection,
@@ -349,6 +350,10 @@ export class CdpBrowser extends BrowserBase {
   }
 
   async _closeTarget(targetId: string): Promise<void> {
+    const resumed = this.#targetManager.releasePopupGate(targetId);
+    if (resumed) {
+      await resumed;
+    }
     const {success} = await this.#connection.send('Target.closeTarget', {
       targetId,
     });
