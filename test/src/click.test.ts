@@ -498,6 +498,54 @@ describe('Page.click', function () {
       }),
     ).toEqual([]);
   });
+  it('should reject a click intercepted by a fixed overlay on an ancestor', async () => {
+    const {page} = await getTestState();
+
+    await page.setContent(html`
+      <style>
+        #container::after {
+          content: '';
+          position: fixed;
+          inset: 0 0 auto;
+          height: 54px;
+          z-index: 1;
+        }
+        #target {
+          position: absolute;
+          top: 14px;
+          left: 86px;
+          width: 83px;
+          height: 42px;
+        }
+      </style>
+      <div id="container">
+        <button id="target">Save</button>
+      </div>
+      <script>
+        document.addEventListener('click', event => {
+          document.title = event.target.id;
+        });
+      </script>
+    `);
+
+    const initialTitle = await page.title();
+    const error = await page.click('#target').catch((error: unknown) => {
+      return error;
+    });
+    expect(await page.title()).toBe(initialTitle);
+    expect(error).toEqual(
+      new Error('Node is covered by <div#container> at the click point'),
+    );
+
+    await page.click('#target', {checkCoverage: false});
+    expect(await page.title()).toBe('container');
+
+    await page.$eval('#container', element => {
+      element.removeAttribute('id');
+    });
+    await page.locator('#target').click();
+    expect(await page.title()).toBe('target');
+  });
   it('should click a checkbox that is covered by an element in its label', async () => {
     const {page} = await getTestState();
 
