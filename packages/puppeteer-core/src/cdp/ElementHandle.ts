@@ -11,6 +11,7 @@ import {
   bindIsolatedHandle,
   ElementHandle,
   type AutofillData,
+  type BoundingBox,
 } from '../api/ElementHandle.js';
 import {DEBUG_PREFIXES, type Logger} from '../common/Debug.js';
 import type {AwaitableIterable} from '../common/types.js';
@@ -207,6 +208,50 @@ export class CdpElementHandle<
     });
   }
 
+  override async _pseudoElementBoxes(): Promise<BoundingBox[]> {
+    try {
+      const {node} = await this.client.send('DOM.describeNode', {
+        objectId: this.id,
+      });
+      const pseudoElements = (node.pseudoElements ?? []).filter(
+        ({pseudoType}) => {
+          return pseudoType === 'before' || pseudoType === 'after';
+        },
+      );
+      if (!pseudoElements.length) {
+        return [];
+      }
+      // Content quads are in the coordinates of the local root frame, so
+      // they are made relative to the element's own quad here.
+      const {quads} = await this.client.send('DOM.getContentQuads', {
+        objectId: this.id,
+      });
+      const origin = quads.length ? quadToBox(quads[0]!) : null;
+      if (!origin) {
+        return [];
+      }
+      const boxes: BoundingBox[] = [];
+      for (const {backendNodeId} of pseudoElements) {
+        const {quads} = await this.client.send('DOM.getContentQuads', {
+          backendNodeId,
+        });
+        for (const quad of quads) {
+          const box = quadToBox(quad);
+          boxes.push({
+            x: box.x - origin.x,
+            y: box.y - origin.y,
+            width: box.width,
+            height: box.height,
+          });
+        }
+      }
+      return boxes;
+    } catch (error) {
+      this.#logger?.(DEBUG_PREFIXES.error)?.(error);
+      return [];
+    }
+  }
+
   override async backendNodeId(): Promise<number> {
     if (this.#backendNodeId) {
       return this.#backendNodeId;
@@ -217,4 +262,17 @@ export class CdpElementHandle<
     this.#backendNodeId = node.backendNodeId;
     return this.#backendNodeId;
   }
+}
+
+function quadToBox(quad: Protocol.DOM.Quad): BoundingBox {
+  const xs = [quad[0]!, quad[2]!, quad[4]!, quad[6]!];
+  const ys = [quad[1]!, quad[3]!, quad[5]!, quad[7]!];
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return {
+    x,
+    y,
+    width: Math.max(...xs) - x,
+    height: Math.max(...ys) - y,
+  };
 }

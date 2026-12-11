@@ -350,6 +350,98 @@ describe('ElementHandle specs', function () {
         [30 + 10, 30 + 15], // margin + offset
       ]);
     });
+    it('should click a zero-size element through its ::after pseudo-element', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <style>
+          body {
+            margin: 0;
+          }
+          .row {
+            position: relative;
+            width: 300px;
+            margin: 20px;
+            padding: 10px;
+          }
+          .stretched {
+            width: 0;
+            height: 0;
+            padding: 0;
+            border: 0;
+          }
+          .stretched::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+          }
+        </style>
+        <div class="row">
+          <button
+            class="stretched"
+            onclick="window.clicked = true"
+            aria-label="Pay with card"
+          ></button
+          >Pay with card
+        </div>
+      `);
+      using button = (await page.$('button'))!;
+      const row = (await page.$eval('.row', row => {
+        const {x, y, width, height} = row.getBoundingClientRect();
+        return {x, y, width, height};
+      }))!;
+      expect(await button.clickablePoint()).toEqual({
+        x: row.x + row.width / 2,
+        y: row.y + row.height / 2,
+      });
+      await button.click();
+      expect(
+        await page.evaluate(() => {
+          return (globalThis as any).clicked;
+        }),
+      ).toBe(true);
+    });
+    it('should click a zero-size element through its ::after pseudo-element in an iframe', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <style>
+          body {
+            margin: 0;
+          }
+        </style>
+        <iframe
+          name="frame"
+          style="margin: 30px 0 0 50px; border: 0; width: 400px; height: 200px"
+          srcdoc="<style>body{margin:0}.row{position:relative;width:300px;margin:20px;padding:10px}.stretched{width:0;height:0;padding:0;border:0}.stretched::after{content:'';position:absolute;inset:0}</style><div class=row><button class=stretched onclick='window.clicked=true'></button>Pay with card</div>"
+        ></iframe>
+      `);
+      const frame = await page.waitForFrame(async frame => {
+        using element = await frame.frameElement();
+        if (!element) {
+          return false;
+        }
+        const name = await element.evaluate(frame => {
+          return frame.name;
+        });
+        return name === 'frame';
+      });
+      using button = await frame.locator('button').waitHandle();
+      const row = await frame.$eval('.row', row => {
+        const {x, y, width, height} = row.getBoundingClientRect();
+        return {x, y, width, height};
+      });
+      expect(await button.clickablePoint()).toEqual({
+        x: 50 + row.x + row.width / 2,
+        y: 30 + row.y + row.height / 2,
+      });
+      await button.click();
+      expect(
+        await frame.evaluate(() => {
+          return (globalThis as any).clicked;
+        }),
+      ).toBe(true);
+    });
     it('should work for Shadow DOM v1', async () => {
       const {page, server} = await getTestState();
 

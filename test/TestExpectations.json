@@ -98,6 +98,13 @@
     "comment": "TODO: Not yet supported in Puppeteer for WebDriver BiDi"
   },
   {
+    "testIdPattern": "[elementhandle.test] ElementHandle specs ElementHandle.click should click a zero-size element through its ::after pseudo-element*",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "WebDriver BiDi has no way to get the boxes of ::before and ::after pseudo-elements, so a zero-size element whose pseudo-element is the click area is still not clickable. CDP uses DOM.getContentQuads."
+  },
+  {
     "testIdPattern": "[emulation.test] Emulation Page.emulateFocusedPage *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["firefox"],
@@ -700,6 +707,13 @@
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["pipe"],
     "expectations": ["PASS"]
+  },
+  {
+    "testIdPattern": "[locator.test] Locator Locator.click should work for a zero-size element clickable through its ::after pseudo-element",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "WebDriver BiDi has no way to get the boxes of ::before and ::after pseudo-elements, so a zero-size element whose pseudo-element is the click area is still not clickable. CDP uses DOM.getContentQuads."
   },
   {
     "testIdPattern": "[mouse.test] Mouse should not throw if buttons are pressed twice",

@@ -1232,8 +1232,87 @@ export abstract class ElementHandle<
     // the frame of the element itself. For elements in child frames the point
     // is also clipped by the parent frames, which is not known here.
     const shouldCheckCovered = checkCovered && !this.frame.parentFrame();
-    const boxes = await this.evaluate(
-      (element, offset, checkCovered) => {
+    let boxes = await this.#viewportBoxes(offset, shouldCheckCovered, null);
+    if (
+      boxes &&
+      !boxes.some(box => {
+        return box.width >= 1 && box.height >= 1;
+      })
+    ) {
+      const pseudoElementBoxes = await this._pseudoElementBoxes();
+      if (pseudoElementBoxes.length) {
+        boxes = await this.#viewportBoxes(
+          offset,
+          shouldCheckCovered,
+          pseudoElementBoxes,
+        );
+      }
+    }
+    if (!boxes?.length) {
+      return null;
+    }
+    let frame = this.frame;
+    let parentFrame: Frame | null | undefined;
+    while ((parentFrame = frame?.parentFrame())) {
+      using handle = await frame.frameElement();
+      if (!handle) {
+        throw new Error('Unsupported frame type');
+      }
+      const parentBox = await handle.evaluate(element => {
+        // Element is not visible.
+        if (element.getClientRects().length === 0) {
+          return null;
+        }
+        const rect = element.getBoundingClientRect();
+        const style = window.getComputedStyle(element);
+        return {
+          left:
+            rect.left +
+            parseInt(style.paddingLeft, 10) +
+            parseInt(style.borderLeftWidth, 10),
+          top:
+            rect.top +
+            parseInt(style.paddingTop, 10) +
+            parseInt(style.borderTopWidth, 10),
+        };
+      });
+      if (!parentBox) {
+        return null;
+      }
+      for (const box of boxes) {
+        box.x += parentBox.left;
+        box.y += parentBox.top;
+      }
+      await handle.#intersectBoundingBoxesWithFrame(boxes);
+      frame = parentFrame;
+    }
+    const box = boxes.find(box => {
+      return box.width >= 1 && box.height >= 1;
+    });
+    if (!box) {
+      return null;
+    }
+    return {
+      x: box.x,
+      y: box.y,
+      height: box.height,
+      width: box.width,
+      coveredBy: box.coveredBy,
+    };
+  }
+
+  /**
+   * Returns the boxes of the element in the viewport of its frame. If the
+   * element has no area and `pseudoElementBoxes` are given, they are used
+   * instead.
+   */
+  async #viewportBoxes(
+    offset: Offset | undefined,
+    checkCovered: boolean,
+    pseudoElementBoxes: BoundingBox[] | null,
+  ): Promise<Array<BoundingBox & {coveredBy: string | null}> | null> {
+    return await this.evaluate(
+      (element, offset, checkCovered, pseudoElementBoxes) => {
         if (!(element instanceof Element)) {
           return null;
         }
@@ -1272,7 +1351,28 @@ export abstract class ElementHandle<
           height: number;
           coveredBy: string | null;
         }> = [];
-        for (const rect of element.getClientRects()) {
+        let rects: BoundingBox[] = [...element.getClientRects()];
+        // An element without an area of its own can still be clickable
+        // through its ::before or ::after pseudo-element, e.g. a zero-size
+        // button whose ::after covers the surrounding row. Hit testing on the
+        // pseudo-element targets the element, so its box can be used instead.
+        if (
+          pseudoElementBoxes?.length &&
+          rects.every(rect => {
+            return rect.width < 1 || rect.height < 1;
+          })
+        ) {
+          const origin = element.getBoundingClientRect();
+          rects = pseudoElementBoxes.map(box => {
+            return {
+              x: origin.x + box.x,
+              y: origin.y + box.y,
+              width: box.width,
+              height: box.height,
+            };
+          });
+        }
+        for (const rect of rects) {
           // Clip the rect to the viewport of the frame of the element. The
           // click point and the covered check are computed from this box.
           const x = Math.max(rect.x, 0);
@@ -1339,59 +1439,20 @@ export abstract class ElementHandle<
         return boxes;
       },
       offset,
-      shouldCheckCovered,
+      checkCovered,
+      pseudoElementBoxes,
     );
-    if (!boxes?.length) {
-      return null;
-    }
-    let frame = this.frame;
-    let parentFrame: Frame | null | undefined;
-    while ((parentFrame = frame?.parentFrame())) {
-      using handle = await frame.frameElement();
-      if (!handle) {
-        throw new Error('Unsupported frame type');
-      }
-      const parentBox = await handle.evaluate(element => {
-        // Element is not visible.
-        if (element.getClientRects().length === 0) {
-          return null;
-        }
-        const rect = element.getBoundingClientRect();
-        const style = window.getComputedStyle(element);
-        return {
-          left:
-            rect.left +
-            parseInt(style.paddingLeft, 10) +
-            parseInt(style.borderLeftWidth, 10),
-          top:
-            rect.top +
-            parseInt(style.paddingTop, 10) +
-            parseInt(style.borderTopWidth, 10),
-        };
-      });
-      if (!parentBox) {
-        return null;
-      }
-      for (const box of boxes) {
-        box.x += parentBox.left;
-        box.y += parentBox.top;
-      }
-      await handle.#intersectBoundingBoxesWithFrame(boxes);
-      frame = parentFrame;
-    }
-    const box = boxes.find(box => {
-      return box.width >= 1 && box.height >= 1;
-    });
-    if (!box) {
-      return null;
-    }
-    return {
-      x: box.x,
-      y: box.y,
-      height: box.height,
-      width: box.width,
-      coveredBy: box.coveredBy,
-    };
+  }
+
+  /**
+   * Returns the boxes of the `::before` and `::after` pseudo-elements of this
+   * element. Each box is relative to the top left corner of the element's
+   * bounding box. Returns an empty array if the boxes cannot be determined.
+   *
+   * @internal
+   */
+  async _pseudoElementBoxes(): Promise<BoundingBox[]> {
+    return [];
   }
 
   async #intersectBoundingBoxesWithFrame(boxes: BoundingBox[]) {
