@@ -43,6 +43,8 @@ web scraping, and testing.
   useful information from web pages and handling common login scenarios.
 - **[browserless](https://github.com/browserless/browserless)**: A headless
   Chrome service that lets you execute Puppeteer scripts remotely.
+- **[Moli](https://github.com/lexmount/moli)**: A lightweight headless browser
+  that can run locally and be controlled with `puppeteer.connect()`.
 - **[Puppeteer on AWS Lambda](https://github.com/jay-deshmukh/headless-chrome-with-puppeteer-on-AWS-lambda-with-serverless-framework)**:
   A guide to running Puppeteer on AWS Lambda with the Serverless Framework.
 - **[Crawlee](https://github.com/apify/crawlee)**: A web scraping and browser
