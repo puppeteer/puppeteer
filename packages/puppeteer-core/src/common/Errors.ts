@@ -46,6 +46,15 @@ export class TimeoutError extends PuppeteerError {}
 export class TouchError extends PuppeteerError {}
 
 /**
+ * ElementCoveredError is thrown when {@link ElementHandle.click} finds that
+ * another element covers the click point, even after the element has been
+ * scrolled to the center of the viewport.
+ *
+ * @public
+ */
+export class ElementCoveredError extends PuppeteerError {}
+
+/**
  * ProtocolError is emitted whenever there is an error from the protocol.
  *
  * @public

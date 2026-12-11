@@ -8,6 +8,7 @@ import type {Protocol} from 'devtools-protocol';
 
 import type {Frame} from '../api/Frame.js';
 import {DEBUG_PREFIXES, type Logger} from '../common/Debug.js';
+import {ElementCoveredError} from '../common/Errors.js';
 import {getQueryHandlerAndSelector} from '../common/GetQueryHandler.js';
 import {LazyArg} from '../common/LazyArg.js';
 import type {
@@ -785,9 +786,10 @@ export abstract class ElementHandle<
    * uses {@link Page.mouse} to click in the center of the element.
    * If the element is detached from DOM, the method throws an error.
    * If another element covers the click point, the element is scrolled to the
-   * center of the viewport, and the method throws an error if the click point
-   * is still covered. The covered check does not run for elements in child
-   * frames and can be turned off with
+   * center of the viewport, and the method throws an
+   * {@link ElementCoveredError} if the click point is still covered. The
+   * covered check does not run for elements in child frames and can be turned
+   * off with
    * {@link ClickOptions.checkCoverage | `options.checkCoverage`}.
    */
   @throwIfDisposed()
@@ -819,7 +821,9 @@ export abstract class ElementHandle<
         checkCovered,
       ));
       if (coveredBy) {
-        throw new Error(`Node is covered by ${coveredBy} at the click point`);
+        throw new ElementCoveredError(
+          `Node is covered by ${coveredBy} at the click point`,
+        );
       }
     }
     try {

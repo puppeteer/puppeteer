@@ -5,7 +5,7 @@
  */
 
 import expect from 'expect';
-import {KnownDevices} from 'puppeteer';
+import {ElementCoveredError, KnownDevices} from 'puppeteer';
 
 import {getTestState, setupTestBrowserHooks} from './mocha-utils.js';
 import {attachFrame, html, waitEvent} from './utils.js';
@@ -489,7 +489,11 @@ describe('Page.click', function () {
         );
       </script>
     `);
-    await expect(page.click('#target')).rejects.toThrow(
+    const error = await page.click('#target').catch(error_ => {
+      return error_;
+    });
+    expect(error).toBeInstanceOf(ElementCoveredError);
+    expect(error.message).toBe(
       'Node is covered by <div#overlay> at the click point',
     );
     expect(
@@ -578,7 +582,11 @@ describe('Page.click', function () {
         return (globalThis as any).clicked;
       }),
     ).toEqual(['target']);
-    await expect(handle!.click()).rejects.toThrow(
+    const error = await handle!.click().catch(error_ => {
+      return error_;
+    });
+    expect(error).toBeInstanceOf(ElementCoveredError);
+    expect(error.message).toBe(
       'Node is covered by <div#overlay> at the click point',
     );
   });
