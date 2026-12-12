@@ -268,11 +268,19 @@ const getButtonFromPressedButtons = (
 export class CdpMouse extends Mouse {
   #client: CDPSession;
   #keyboard: CdpKeyboard;
+  #isDragInterceptionEnabled: () => boolean;
 
-  constructor(client: CDPSession, keyboard: CdpKeyboard) {
+  constructor(
+    client: CDPSession,
+    keyboard: CdpKeyboard,
+    isDragInterceptionEnabled: () => boolean = () => {
+      return true;
+    },
+  ) {
     super();
     this.#client = client;
     this.#keyboard = keyboard;
+    this.#isDragInterceptionEnabled = isDragInterceptionEnabled;
   }
 
   updateClient(client: CDPSession): void {
@@ -428,6 +436,10 @@ export class CdpMouse extends Mouse {
     start: Point,
     target: Point,
   ): Promise<Protocol.Input.DragData> {
+    assert(
+      this.#isDragInterceptionEnabled(),
+      'Drag Interception is not enabled!',
+    );
     const promise = new Promise<Protocol.Input.DragData>(resolve => {
       this.#client.once('Input.dragIntercepted', event => {
         return resolve(event.data);
