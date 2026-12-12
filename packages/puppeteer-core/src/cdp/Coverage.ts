@@ -317,6 +317,7 @@ export class JSCoverage {
     assert(this.#enabled, 'JSCoverage is not enabled');
     this.#enabled = false;
 
+    const subscriptions = this.#subscriptions;
     let result;
     try {
       result = await Promise.all([
@@ -326,9 +327,11 @@ export class JSCoverage {
         this.#client.send('Debugger.disable'),
       ]);
     } finally {
-      this.#generation++;
-      this.#subscriptions?.dispose();
-      this.#subscriptions = undefined;
+      subscriptions?.dispose();
+      if (this.#subscriptions === subscriptions) {
+        this.#generation++;
+        this.#subscriptions = undefined;
+      }
     }
 
     const coverage = [];
@@ -453,6 +456,7 @@ export class CSSCoverage {
   async stop(): Promise<CoverageEntry[]> {
     assert(this.#enabled, 'CSSCoverage is not enabled');
     this.#enabled = false;
+    const eventListeners = this.#eventListeners;
     let ruleTrackingResponse;
     try {
       ruleTrackingResponse = await this.#client.send(
@@ -463,9 +467,11 @@ export class CSSCoverage {
         this.#client.send('DOM.disable'),
       ]);
     } finally {
-      this.#generation++;
-      this.#eventListeners?.dispose();
-      this.#eventListeners = undefined;
+      eventListeners?.dispose();
+      if (this.#eventListeners === eventListeners) {
+        this.#generation++;
+        this.#eventListeners = undefined;
+      }
     }
 
     // aggregate by styleSheetId

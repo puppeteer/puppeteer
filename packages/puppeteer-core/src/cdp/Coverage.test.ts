@@ -184,6 +184,73 @@ describe('Coverage', () => {
         }),
       ).toEqual(['https://example.com/new.js']);
     });
+
+    it('does not clobber a subsequent start() while stop() is pending', async () => {
+      const client = new MockCDPSession();
+      const pendingStop = Deferred.create<unknown>();
+      const pendingSource = Deferred.create<{scriptSource: string}>();
+      let stopCount = 0;
+      client.onSend = async (method, params: any) => {
+        if (method === 'Profiler.takePreciseCoverage') {
+          stopCount++;
+          if (stopCount === 1) {
+            return await pendingStop.valueOrThrow();
+          }
+          return {
+            result: [
+              {
+                scriptId: 'script-2',
+                url: 'https://example.com/2.js',
+                functions: [],
+              },
+            ],
+          };
+        }
+        if (
+          method === 'Debugger.getScriptSource' &&
+          params.scriptId === 'script-2'
+        ) {
+          return await pendingSource.valueOrThrow();
+        }
+        return {};
+      };
+      const coverage = new JSCoverage(client);
+
+      await coverage.start();
+      const firstStopPromise = coverage.stop();
+
+      await coverage.start();
+      client.emit('Debugger.scriptParsed', {
+        scriptId: 'script-2',
+        url: 'https://example.com/2.js',
+        startLine: 0,
+        startColumn: 0,
+        endLine: 0,
+        endColumn: 10,
+        executionContextId: 1,
+        hash: 'h2',
+        buildId: '',
+      });
+
+      pendingStop.resolve({result: []});
+      await firstStopPromise;
+
+      expect(client.listenerCount('Debugger.scriptParsed')).toBe(1);
+      expect(client.listenerCount('Runtime.executionContextsCleared')).toBe(1);
+
+      pendingSource.resolve({scriptSource: 'console.log(2);'});
+      await new Promise(resolve => {
+        return setTimeout(resolve, 10);
+      });
+
+      const entries = await coverage.stop();
+      expect(
+        entries.map(entry => {
+          return entry.url;
+        }),
+      ).toEqual(['https://example.com/2.js']);
+      expect(client.listenerCount('Debugger.scriptParsed')).toBe(0);
+    });
   });
 
   describe('CSSCoverage', () => {
@@ -323,6 +390,81 @@ describe('Coverage', () => {
           return entry.url;
         }),
       ).toEqual(['https://example.com/new.css']);
+    });
+
+    it('does not clobber a subsequent start() while stop() is pending', async () => {
+      const client = new MockCDPSession();
+      const pendingStop = Deferred.create<unknown>();
+      const pendingText = Deferred.create<{text: string}>();
+      let stopCount = 0;
+      client.onSend = async (method, params: any) => {
+        if (method === 'CSS.stopRuleUsageTracking') {
+          stopCount++;
+          if (stopCount === 1) {
+            return await pendingStop.valueOrThrow();
+          }
+          return {
+            ruleUsage: [
+              {
+                styleSheetId: 'sheet-2',
+                startOffset: 0,
+                endOffset: 10,
+                used: true,
+              },
+            ],
+          };
+        }
+        if (
+          method === 'CSS.getStyleSheetText' &&
+          params.styleSheetId === 'sheet-2'
+        ) {
+          return await pendingText.valueOrThrow();
+        }
+        return {};
+      };
+      const coverage = new CSSCoverage(client);
+
+      await coverage.start();
+      const firstStopPromise = coverage.stop();
+
+      await coverage.start();
+      client.emit('CSS.styleSheetAdded', {
+        header: {
+          styleSheetId: 'sheet-2',
+          frameId: 'f1',
+          sourceURL: 'https://example.com/2.css',
+          origin: 'regular',
+          title: '',
+          disabled: false,
+          isInline: false,
+          isMutable: false,
+          isConstructed: false,
+          startLine: 0,
+          startColumn: 0,
+          length: 10,
+          endLine: 0,
+          endColumn: 10,
+        },
+      });
+
+      pendingStop.resolve({ruleUsage: []});
+      await firstStopPromise;
+
+      expect(client.listenerCount('CSS.styleSheetAdded')).toBe(1);
+      expect(client.listenerCount('Runtime.executionContextsCleared')).toBe(1);
+
+      pendingText.resolve({text: 'body { color: green; }'});
+      await new Promise(resolve => {
+        return setTimeout(resolve, 10);
+      });
+
+      const entries = await coverage.stop();
+      expect(
+        entries.map(entry => {
+          return entry.url;
+        }),
+      ).toEqual(['https://example.com/2.css']);
+      expect(client.listenerCount('CSS.styleSheetAdded')).toBe(0);
     });
   });
 });
