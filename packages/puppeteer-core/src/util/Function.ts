@@ -78,8 +78,11 @@ export const interpolateFunction = <T extends (...args: never[]) => unknown>(
       new RegExp(`PLACEHOLDER\\(\\s*(?:'${name}'|"${name}")\\s*\\)`, 'g'),
       // Wrapping this ensures tersers that accidentally inline PLACEHOLDER calls
       // are still valid. Without, we may get calls like ()=>{...}() which is
-      // not valid.
-      `(${jsValue})`,
+      // not valid. A replacer function is used so that `$` sequences in the
+      // value (e.g. `$$` or `$&`) are not treated as replacement patterns.
+      () => {
+        return `(${jsValue})`;
+      },
     );
   }
   return createFunction(value) as unknown as T;
