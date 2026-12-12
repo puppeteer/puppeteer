@@ -972,8 +972,39 @@ export abstract class Frame extends EventEmitter<FrameEvents> {
               );
               document.head.appendChild(script);
             } else {
-              document.head.appendChild(script);
-              resolve(script);
+              const channel = new MessageChannel();
+              const cleanup = () => {
+                script.removeEventListener(
+                  'securitypolicyviolation',
+                  onViolation,
+                );
+                channel.port1.onmessage = null;
+                channel.port1.close();
+                channel.port2.close();
+              };
+              const onViolation = (event: SecurityPolicyViolationEvent) => {
+                if (event.disposition === 'enforce') {
+                  cleanup();
+                  reject(
+                    new Error(
+                      `Could not load script: blocked by Content Security Policy (${event.violatedDirective})`,
+                    ),
+                  );
+                }
+              };
+              script.addEventListener('securitypolicyviolation', onViolation);
+              try {
+                document.head.appendChild(script);
+              } catch (error) {
+                cleanup();
+                reject(error);
+                return;
+              }
+              channel.port1.onmessage = () => {
+                cleanup();
+                resolve(script);
+              };
+              channel.port2.postMessage(undefined);
             }
           });
         },
