@@ -6,6 +6,16 @@
 
 import type {Protocol} from 'devtools-protocol';
 
+import {
+  defer,
+  filter,
+  firstValueFrom,
+  from,
+  ignoreElements,
+  map,
+  merge,
+  race,
+} from '../../third_party/rxjs/rxjs.js';
 import {BrowserEvent, type Browser} from '../api/Browser.js';
 import {
   BrowserContextEvent,
@@ -13,10 +23,11 @@ import {
 } from '../api/BrowserContext.js';
 import type {CDPSession} from '../api/CDPSession.js';
 import {PageEvent, type Page} from '../api/Page.js';
-import {Target, TargetType} from '../api/Target.js';
+import {Target, TargetType, type LoadTargetOptions} from '../api/Target.js';
 import {WebWorkerEvent} from '../api/WebWorker.js';
 import {DEBUG_PREFIXES, type Logger} from '../common/Debug.js';
 import {TargetCloseError} from '../common/Errors.js';
+import {fromAbortSignal, fromEmitterEvent, timeout} from '../common/util.js';
 import type {Viewport} from '../common/Viewport.js';
 import {Deferred} from '../util/Deferred.js';
 
@@ -140,6 +151,56 @@ export class CdpTarget extends Target {
 
   override isUnloaded(): boolean {
     return this.type() === TargetType.TAB && this._subtype() === 'unloaded';
+  }
+
+  override async load(options: LoadTargetOptions = {}): Promise<Page> {
+    if (this.type() !== TargetType.TAB) {
+      throw new Error('Only tab targets can be loaded.');
+    }
+    if (this._isClosedDeferred.resolved()) {
+      throw new TargetCloseError('Target closed');
+    }
+    const existingChild = this._primaryChildTarget();
+    if (existingChild) {
+      const page = await existingChild.page();
+      if (!page) {
+        throw new Error('Failed to create a page for the tab target.');
+      }
+      return page;
+    }
+
+    const {timeout: ms = 30_000, signal} = options;
+    const browser = this.browser() as CdpBrowser;
+    const childTarget$ = merge(
+      fromEmitterEvent(browser, BrowserEvent.TargetCreated),
+      fromEmitterEvent(browser, BrowserEvent.TargetChanged),
+    ).pipe(
+      filter(target => {
+        return target.parent() === this && !target.subtype();
+      }),
+    );
+    const closed$ = from(this._isClosedDeferred.valueOrThrow()).pipe(
+      map(() => {
+        throw new TargetCloseError('Target closed');
+      }),
+    );
+    const loadCommand$ = defer(() => {
+      return from(browser._loadTarget(this._targetId));
+    }).pipe(ignoreElements());
+
+    const childTarget = await firstValueFrom(
+      race(
+        fromAbortSignal(signal),
+        closed$,
+        timeout(ms),
+        merge(childTarget$, loadCommand$),
+      ),
+    );
+    const page = await childTarget.page();
+    if (!page) {
+      throw new Error('Failed to create a page for the tab target.');
+    }
+    return page;
   }
 
   override parent(): CdpTarget | undefined {

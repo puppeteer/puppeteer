@@ -5,6 +5,7 @@
  */
 
 import type {Logger} from '../common/Debug.js';
+import {UnsupportedOperation} from '../common/Errors.js';
 
 import type {Browser} from './Browser.js';
 import type {BrowserContext} from './BrowserContext.js';
@@ -28,6 +29,24 @@ export enum TargetType {
    * that shows the tab content.
    */
   TAB = 'tab',
+}
+
+/**
+ * @public
+ * @experimental
+ */
+export interface LoadTargetOptions {
+  /**
+   * Maximum wait time in milliseconds. Pass `0` to disable the timeout.
+   *
+   * @defaultValue `30_000`
+   */
+  timeout?: number;
+
+  /**
+   * A signal object that allows you to cancel the load wait.
+   */
+  signal?: AbortSignal;
 }
 
 /**
@@ -190,6 +209,27 @@ export abstract class Target {
    */
   isUnloaded(): boolean {
     return false;
+  }
+
+  /**
+   * Loads an unloaded `"tab"` target without focusing the tab, and returns its
+   * {@link Page}.
+   *
+   * @remarks
+   *
+   * - If the tab already has a primary page target (for example, it is already
+   *   loaded or crashed), returns its {@link Page} without reloading.
+   * - Throws if the target is not of type `"tab"` or is already closed.
+   * - Rejects if the tab closes while loading, if the load times out, or if
+   *   `signal` aborts.
+   * - Only supported for Chrome and the CDP protocol. With WebDriver BiDi,
+   *   throws {@link UnsupportedOperation}.
+   *
+   * @experimental
+   */
+  async load(options?: LoadTargetOptions): Promise<Page> {
+    void options;
+    throw new UnsupportedOperation();
   }
 
   /**

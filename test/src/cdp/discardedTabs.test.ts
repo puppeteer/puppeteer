@@ -81,11 +81,11 @@ describe('Discarded tabs', function () {
    */
   async function openBackgroundTab(
     url: string,
-  ): Promise<{page: Page; tabTarget: Target}> {
+  ): Promise<{page: Page; activePage: Page; tabTarget: Target}> {
     const {browser} = state;
     const page = await newPage(browser, url);
-    await newPage(browser, state.server.EMPTY_PAGE);
-    return {page, tabTarget: page.target().parent()!};
+    const activePage = await newPage(browser, state.server.EMPTY_PAGE);
+    return {page, activePage, tabTarget: page.target().parent()!};
   }
 
   async function discard(tabTarget: Target, url: string): Promise<void> {
@@ -172,5 +172,36 @@ describe('Discarded tabs', function () {
     expect(newPage).not.toBe(page);
     expect(newPage.target()).toBe(pageTarget);
     await expect(browser.pages()).resolves.toContain(newPage);
+  });
+
+  it('should load a discarded tab without focusing it', async () => {
+    const {browser, server} = state;
+    const url = `${server.EMPTY_PAGE}?load`;
+    const {page, activePage, tabTarget} = await openBackgroundTab(url);
+    await discard(tabTarget, url);
+
+    const notUnloaded = waitEvent<Target>(browser, 'targetchanged', target => {
+      return target === tabTarget && !target.isUnloaded();
+    });
+    const newPage = await tabTarget.load();
+    openPages.push(newPage);
+    if (tabTarget.isUnloaded()) {
+      await notUnloaded;
+    }
+
+    expect(tabTarget.isUnloaded()).toBe(false);
+    expect(newPage).not.toBe(page);
+    await expect(tabTarget.page()).resolves.toBe(newPage);
+    await expect(browser.pages()).resolves.toContain(newPage);
+    expect(
+      await activePage.evaluate(() => {
+        return document.visibilityState;
+      }),
+    ).toBe('visible');
+    expect(
+      await newPage.evaluate(() => {
+        return document.visibilityState;
+      }),
+    ).toBe('hidden');
   });
 });

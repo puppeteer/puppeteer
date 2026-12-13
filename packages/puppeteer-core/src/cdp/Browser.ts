@@ -358,6 +358,15 @@ export class CdpBrowser extends BrowserBase {
     }
   }
 
+  async _loadTarget(targetId: string): Promise<void> {
+    // TODO: remove @ts-expect-error once devtools-protocol includes
+    // Target.loadTarget.
+    // @ts-expect-error Target.loadTarget is not in devtools-protocol yet.
+    await this.#connection.send('Target.loadTarget', {
+      targetId,
+    });
+  }
+
   #createTarget = (
     targetInfo: Protocol.Target.TargetInfo,
     session?: CdpCDPSession,
