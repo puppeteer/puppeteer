@@ -179,7 +179,10 @@ export class CdpTarget extends Target {
         return target.parent() === this && !target.subtype();
       }),
     );
-    const closed$ = from(this._isClosedDeferred.valueOrThrow()).pipe(
+    const closed$ = merge(
+      from(this._isClosedDeferred.valueOrThrow()),
+      fromEmitterEvent(browser, BrowserEvent.Disconnected),
+    ).pipe(
       map(() => {
         throw new TargetCloseError('Target closed');
       }),

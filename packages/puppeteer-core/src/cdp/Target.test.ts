@@ -906,6 +906,24 @@ describe('CdpTarget', function () {
       await expect(loadPromise).rejects.toThrow(TargetCloseError);
       expect(h.browser.listenerCount('targetcreated')).toBe(0);
       expect(h.browser.listenerCount('targetchanged')).toBe(0);
+      expect(h.browser.listenerCount('disconnected')).toBe(0);
+    });
+
+    it('should reject load() if the browser disconnects while loading', async () => {
+      const h = createHarness();
+      await h.attach();
+      h.attachTabWithoutPage('main', {subtype: 'unloaded'});
+      await h.flush();
+
+      const tabTarget = findTarget(h, 'tab-main');
+      const loadPromise = tabTarget.load({timeout: 0});
+      await h.flush();
+      await h.browser.disconnect();
+
+      await expect(loadPromise).rejects.toThrow(TargetCloseError);
+      expect(h.browser.listenerCount('targetcreated')).toBe(0);
+      expect(h.browser.listenerCount('targetchanged')).toBe(0);
+      expect(h.browser.listenerCount('disconnected')).toBe(0);
     });
 
     it('should reject load() on timeout without leaking listeners', async () => {
