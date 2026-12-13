@@ -926,6 +926,24 @@ describe('CdpTarget', function () {
       expect(h.browser.listenerCount('disconnected')).toBe(0);
     });
 
+    it('should reject load() after the browser has disconnected', async () => {
+      const h = createHarness();
+      await h.attach();
+      h.attachTab('loaded');
+      h.attachTabWithoutPage('unloaded', {subtype: 'unloaded'});
+      await h.flush();
+
+      const loadedTab = findTarget(h, 'tab-loaded');
+      const unloadedTab = findTarget(h, 'tab-unloaded');
+      // Populate cached pagePromise on the loaded tab before disconnecting.
+      await loadedTab.page();
+
+      await h.browser.disconnect();
+
+      await expect(loadedTab.load()).rejects.toThrow(TargetCloseError);
+      await expect(unloadedTab.load()).rejects.toThrow(TargetCloseError);
+    });
+
     it('should reject load() on timeout without leaking listeners', async () => {
       const h = createHarness();
       await h.attach();

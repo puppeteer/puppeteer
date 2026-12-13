@@ -157,7 +157,8 @@ export class CdpTarget extends Target {
     if (this.type() !== TargetType.TAB) {
       throw new Error('Only tab targets can be loaded.');
     }
-    if (this._isClosedDeferred.resolved()) {
+    const browser = this.browser() as CdpBrowser;
+    if (this._isClosedDeferred.resolved() || !browser.connected) {
       throw new TargetCloseError('Target closed');
     }
     const existingChild = this._primaryChildTarget();
@@ -170,7 +171,6 @@ export class CdpTarget extends Target {
     }
 
     const {timeout: ms = 30_000, signal} = options;
-    const browser = this.browser() as CdpBrowser;
     const childTarget$ = merge(
       fromEmitterEvent(browser, BrowserEvent.TargetCreated),
       fromEmitterEvent(browser, BrowserEvent.TargetChanged),
