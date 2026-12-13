@@ -1268,7 +1268,7 @@ Options for [Browser.launchPWA()](./puppeteer.browser.launchpwa.md).
 
 </td><td>
 
-**_(Experimental)_**
+**_(Experimental)_** Options for [Target.load()](./puppeteer.target.load.md).
 
 </td></tr>
 <tr><td>

@@ -4,6 +4,8 @@ sidebar_label: LoadTargetOptions
 
 # LoadTargetOptions interface
 
+Options for [Target.load()](./puppeteer.target.load.md).
+
 ### Signature
 
 ```typescript

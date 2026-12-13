@@ -180,14 +180,13 @@ describe('Discarded tabs', function () {
     const {page, activePage, tabTarget} = await openBackgroundTab(url);
     await discard(tabTarget, url);
 
-    const notUnloaded = waitEvent<Target>(browser, 'targetchanged', target => {
-      return target === tabTarget && !target.isUnloaded();
-    });
-    const newPage = await tabTarget.load();
+    const [newPage] = await Promise.all([
+      tabTarget.load(),
+      waitEvent<Target>(browser, 'targetchanged', target => {
+        return target === tabTarget && !target.isUnloaded();
+      }),
+    ]);
     openPages.push(newPage);
-    if (tabTarget.isUnloaded()) {
-      await notUnloaded;
-    }
 
     expect(tabTarget.isUnloaded()).toBe(false);
     expect(newPage).not.toBe(page);

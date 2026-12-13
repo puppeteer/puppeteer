@@ -32,6 +32,8 @@ export enum TargetType {
 }
 
 /**
+ * Options for {@link Target.load}.
+ *
  * @public
  * @experimental
  */
