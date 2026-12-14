@@ -1305,11 +1305,7 @@ export abstract class ElementHandle<
                   offset ? y + offset.y : y + height / 2,
                 )
               : null;
-          if (
-            !topElement ||
-            isFlatTreeAncestor(element, topElement) ||
-            isFlatTreeAncestor(topElement, element)
-          ) {
+          if (!topElement || isFlatTreeAncestor(element, topElement)) {
             continue;
           }
           // A click on a label activates its control and the other way round.
