@@ -56,6 +56,16 @@ describe('Cache', () => {
     );
   });
 
+  it('ignores downloaded archives when listing installed browsers', () => {
+    const firefox = cache.browserRoot(Browser.FIREFOX);
+    fs.mkdirSync(path.join(firefox, 'mac_arm-stable_128.0'), {recursive: true});
+    fs.writeFileSync(path.join(firefox, 'stable_129.0-Firefox 129.0.dmg'), '');
+
+    const installed = cache.getInstalledBrowsers();
+    assert.strictEqual(installed.length, 1);
+    assert.strictEqual(installed[0]?.buildId, 'stable_128.0');
+  });
+
   it('resolves latest', async function () {
     cache.writeMetadata(Browser.CHROME, {
       aliases: {
