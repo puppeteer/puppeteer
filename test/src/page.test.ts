@@ -1076,7 +1076,9 @@ describe('Page', function () {
       const {page} = await getTestState();
 
       await page.exposeFunction('woof', function () {
-        return {value: BigInt(42)};
+        const obj: {obj?: unknown} = {};
+        obj.obj = obj;
+        return obj;
       });
       const message = await page.evaluate(async () => {
         try {
@@ -1086,7 +1088,7 @@ describe('Page', function () {
           return (error as Error).message;
         }
       });
-      expect(message).toContain('BigInt');
+      expect(message).toContain('Recursive objects are not allowed.');
     });
     it('should be callable from-inside evaluateOnNewDocument', async () => {
       const {page} = await getTestState();
