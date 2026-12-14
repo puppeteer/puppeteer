@@ -519,7 +519,7 @@
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["cdp", "chrome"],
     "expectations": ["SKIP"],
-    "comment": "TODO: enable when Chrome reports the unloaded subtype for tab targets and stops loading them on attach (crrev.com/c/8757231, crrev.com/c/8774568)"
+    "comment": "TODO: enable when Chrome reports the unloaded subtype for tab targets, stops loading them on attach, and supports Target.loadTarget (crrev.com/c/8757231, crrev.com/c/8774568, crrev.com/c/8880715)"
   },
   {
     "testIdPattern": "[cdp/extensions.test] *",

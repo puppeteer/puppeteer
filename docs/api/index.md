@@ -1264,6 +1264,15 @@ Options for [Browser.launchPWA()](./puppeteer.browser.launchpwa.md).
 </td></tr>
 <tr><td>
 
+<span id="loadtargetoptions">[LoadTargetOptions](./puppeteer.loadtargetoptions.md)</span>
+
+</td><td>
+
+**_(Experimental)_** Options for [Target.load()](./puppeteer.target.load.md).
+
+</td></tr>
+<tr><td>
+
 <span id="locatorevents">[LocatorEvents](./puppeteer.locatorevents.md)</span>
 
 </td><td>

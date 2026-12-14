@@ -14,7 +14,7 @@ import type {IsPageTargetCallback} from '../api/Browser.js';
 import type {BrowserContext} from '../api/BrowserContext.js';
 import type {Target} from '../api/Target.js';
 import type {ConnectionTransport} from '../common/ConnectionTransport.js';
-import {TargetCloseError} from '../common/Errors.js';
+import {TargetCloseError, TimeoutError} from '../common/Errors.js';
 import type {Viewport} from '../common/Viewport.js';
 
 import {CdpBrowser} from './Browser.js';
@@ -159,6 +159,10 @@ class MockTransport implements ConnectionTransport {
    * Returns an error message to make the command fail.
    */
   errorFor?: (msg: SentMessage) => string | undefined;
+  /**
+   * Called before the response to a command is sent.
+   */
+  onCommand?: (msg: SentMessage) => void;
 
   send(message: string): void {
     const msg = JSON.parse(message) as SentMessage;
@@ -181,6 +185,7 @@ class MockTransport implements ConnectionTransport {
       if (msg.method === 'Target.setAutoAttach' && msg.sessionId) {
         this.onSessionAutoAttach?.(msg.sessionId);
       }
+      this.onCommand?.(msg);
       let result: Record<string, unknown> = {};
       if (msg.method === 'Page.getFrameTree') {
         result = {frameTree: {frame: DEFAULT_FRAME}};
@@ -787,6 +792,220 @@ describe('CdpTarget', function () {
       expect(page).not.toBeNull();
       expect(page.target()).toBe(findTarget(h, 'page-main'));
       await expect(h.browser.pages()).resolves.toEqual([page]);
+    });
+
+    it('should load an unloaded tab via Target.loadTarget and return its page', async () => {
+      const h = createHarness();
+      await h.attach();
+      const tab = h.attachTabWithoutPage('main', {subtype: 'unloaded'});
+      await h.flush();
+
+      const tabTarget = findTarget(h, 'tab-main');
+      h.transport.onCommand = msg => {
+        if (msg.method === 'Target.loadTarget') {
+          // Prerender children must be ignored; only the primary child resolves load().
+          h.attachChild(tab.tabSessionId, 'page-prerender', 'page', {
+            subtype: 'prerender',
+          });
+          h.attachChild(tab.tabSessionId, 'page-main', 'page');
+          tab.update({subtype: undefined});
+        }
+      };
+
+      const page = await tabTarget.load();
+      expect(
+        h.transport.sentMessages.filter(m => {
+          return m.method === 'Target.loadTarget';
+        }),
+      ).toEqual([
+        expect.objectContaining({
+          method: 'Target.loadTarget',
+          params: {targetId: 'tab-main'},
+        }),
+      ]);
+      expect(page.target()).toBe(findTarget(h, 'page-main'));
+      await expect(tabTarget.page()).resolves.toBe(page);
+      expect(h.browser.listenerCount('targetcreated')).toBe(0);
+      expect(h.browser.listenerCount('targetchanged')).toBe(0);
+    });
+
+    it('should return the existing page for an already loaded or crashed tab without calling Target.loadTarget', async () => {
+      const h = createHarness();
+      await h.attach();
+      const tab = h.attachTab('main');
+      await h.flush();
+
+      const tabTarget = findTarget(h, 'tab-main');
+      const existingPage = (await tabTarget.page())!;
+
+      // Already loaded tab.
+      await expect(tabTarget.load()).resolves.toBe(existingPage);
+
+      // Crashed tab: subtype is 'unloaded' while the primary child target stays attached.
+      tab.update({subtype: 'unloaded'});
+      await h.flush();
+      expect(tabTarget.isUnloaded()).toBe(true);
+      await expect(tabTarget.load()).resolves.toBe(existingPage);
+
+      expect(
+        h.transport.sentMessages.filter(m => {
+          return m.method === 'Target.loadTarget';
+        }),
+      ).toEqual([]);
+    });
+
+    it('should reject load() for non-tab targets and closed tab targets', async () => {
+      const h = createHarness();
+      await h.attach();
+      const tab = h.attachTab('main');
+      await h.flush();
+
+      const pageTarget = findTarget(h, 'page-main');
+      await expect(pageTarget.load()).rejects.toThrow(
+        'Only tab targets can be loaded.',
+      );
+
+      const tabTarget = findTarget(h, 'tab-main');
+      tab.page.detach();
+      tab.close();
+      await h.flush();
+
+      await expect(tabTarget.load()).rejects.toThrow(TargetCloseError);
+    });
+
+    it('should reject load() when Target.loadTarget fails without leaking listeners', async () => {
+      const h = createHarness();
+      await h.attach();
+      h.attachTabWithoutPage('main', {subtype: 'unloaded'});
+      await h.flush();
+
+      h.transport.errorFor = msg => {
+        if (msg.method === 'Target.loadTarget') {
+          return 'Invalid target id';
+        }
+        return undefined;
+      };
+
+      const tabTarget = findTarget(h, 'tab-main');
+      await expect(tabTarget.load()).rejects.toThrow('Invalid target id');
+      expect(h.browser.listenerCount('targetcreated')).toBe(0);
+      expect(h.browser.listenerCount('targetchanged')).toBe(0);
+    });
+
+    it('should reject load() if the tab closes while loading', async () => {
+      const h = createHarness();
+      await h.attach();
+      const tab = h.attachTabWithoutPage('main', {subtype: 'unloaded'});
+      await h.flush();
+
+      const tabTarget = findTarget(h, 'tab-main');
+      const loadPromise = tabTarget.load();
+      await h.flush();
+      tab.close();
+
+      await expect(loadPromise).rejects.toThrow(TargetCloseError);
+      expect(h.browser.listenerCount('targetcreated')).toBe(0);
+      expect(h.browser.listenerCount('targetchanged')).toBe(0);
+      expect(h.browser.listenerCount('disconnected')).toBe(0);
+    });
+
+    it('should reject load() if the browser disconnects while loading', async () => {
+      const h = createHarness();
+      await h.attach();
+      h.attachTabWithoutPage('main', {subtype: 'unloaded'});
+      await h.flush();
+
+      const tabTarget = findTarget(h, 'tab-main');
+      const loadPromise = tabTarget.load({timeout: 0});
+      await h.flush();
+      await h.browser.disconnect();
+
+      await expect(loadPromise).rejects.toThrow(TargetCloseError);
+      expect(h.browser.listenerCount('targetcreated')).toBe(0);
+      expect(h.browser.listenerCount('targetchanged')).toBe(0);
+      expect(h.browser.listenerCount('disconnected')).toBe(0);
+    });
+
+    it('should reject load() after the browser has disconnected', async () => {
+      const h = createHarness();
+      await h.attach();
+      h.attachTab('loaded');
+      h.attachTabWithoutPage('unloaded', {subtype: 'unloaded'});
+      await h.flush();
+
+      const loadedTab = findTarget(h, 'tab-loaded');
+      const unloadedTab = findTarget(h, 'tab-unloaded');
+      // Populate cached pagePromise on the loaded tab before disconnecting.
+      await loadedTab.page();
+
+      await h.browser.disconnect();
+
+      await expect(loadedTab.load()).rejects.toThrow(TargetCloseError);
+      await expect(unloadedTab.load()).rejects.toThrow(TargetCloseError);
+    });
+
+    it('should reject load() on timeout without leaking listeners', async () => {
+      const h = createHarness();
+      await h.attach();
+      h.attachTabWithoutPage('main', {subtype: 'unloaded'});
+      await h.flush();
+
+      const tabTarget = findTarget(h, 'tab-main');
+      await expect(tabTarget.load({timeout: 10})).rejects.toThrow(TimeoutError);
+      expect(h.browser.listenerCount('targetcreated')).toBe(0);
+      expect(h.browser.listenerCount('targetchanged')).toBe(0);
+    });
+
+    it('should reject load() on AbortSignal abort without leaking listeners', async () => {
+      const h = createHarness();
+      await h.attach();
+      h.attachTabWithoutPage('main', {subtype: 'unloaded'});
+      await h.flush();
+
+      const tabTarget = findTarget(h, 'tab-main');
+
+      // Already-aborted signal should reject without sending Target.loadTarget.
+      const abortedController = new AbortController();
+      abortedController.abort(new Error('Already aborted'));
+      await expect(
+        tabTarget.load({signal: abortedController.signal}),
+      ).rejects.toThrow('Already aborted');
+      expect(
+        h.transport.sentMessages.filter(m => {
+          return m.method === 'Target.loadTarget';
+        }),
+      ).toEqual([]);
+
+      // Signal aborted while waiting.
+      const controller = new AbortController();
+      const loadPromise = tabTarget.load({signal: controller.signal});
+      await h.flush();
+      controller.abort(new Error('Aborted while loading'));
+
+      await expect(loadPromise).rejects.toThrow('Aborted while loading');
+      expect(h.browser.listenerCount('targetcreated')).toBe(0);
+      expect(h.browser.listenerCount('targetchanged')).toBe(0);
+    });
+
+    it('should handle concurrent load() calls cleanly', async () => {
+      const h = createHarness();
+      await h.attach();
+      const tab = h.attachTabWithoutPage('main', {subtype: 'unloaded'});
+      await h.flush();
+
+      const tabTarget = findTarget(h, 'tab-main');
+      const load1 = tabTarget.load();
+      const load2 = tabTarget.load();
+      await h.flush();
+
+      h.attachChild(tab.tabSessionId, 'page-main', 'page');
+      tab.update({subtype: undefined});
+
+      const [page1, page2] = await Promise.all([load1, load2]);
+      expect(page1).toBe(page2);
+      expect(page1.target()).toBe(findTarget(h, 'page-main'));
+      expect(h.browser.listenerCount('targetcreated')).toBe(0);
+      expect(h.browser.listenerCount('targetchanged')).toBe(0);
     });
   });
 });

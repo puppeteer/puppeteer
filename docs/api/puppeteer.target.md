@@ -169,6 +169,25 @@ Only supported for Chrome and the CDP protocol. With WebDriver BiDi, returns `fa
 </td></tr>
 <tr><td>
 
+<span id="load">[load(options)](./puppeteer.target.load.md)</span>
+
+</td><td>
+
+</td><td>
+
+**_(Experimental)_** Loads an unloaded `"tab"` target without focusing the tab, and returns its [Page](./puppeteer.page.md).
+
+**Remarks:**
+
+If the tab already has a primary page target (for example, it is already loaded or crashed), returns its [Page](./puppeteer.page.md) without reloading.
+
+Throws if the target is not of type `"tab"` or is already closed. Rejects if the tab closes or the browser disconnects while loading, if the load times out, or if `signal` aborts.
+
+Only supported for Chrome and the CDP protocol. With WebDriver BiDi, throws [UnsupportedOperation](./puppeteer.unsupportedoperation.md).
+
+</td></tr>
+<tr><td>
+
 <span id="opener">[opener()](./puppeteer.target.opener.md)</span>
 
 </td><td>
