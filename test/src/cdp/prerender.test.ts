@@ -31,6 +31,43 @@ describe('Prerender', function () {
     ).toBe('true');
   });
 
+  it('updates the main URL and attaches existing cross-origin frames on activation', async () => {
+    const {page, server} = await getTestState();
+    const childURL = server.CROSS_PROCESS_PREFIX + '/child.html';
+    const target = server.PREFIX + '/prerender/target.html';
+    server.setRoute('/prerender/target.html', (_, res) => {
+      res.setHeader('Content-Type', 'text/html');
+      res.setHeader('Supports-Loading-Mode', 'prerender-cross-origin-frames');
+      res.end(`<iframe src="${childURL}"></iframe>`);
+    });
+    server.setRoute('/child.html', (_, res) => {
+      res.setHeader('Content-Type', 'text/html');
+      res.end(`<script>
+        if (document.prerendering) {
+          fetch('/ready');
+          document.addEventListener('prerenderingchange', () => fetch('/active'));
+        }
+      </script>`);
+    });
+    await page.goto(server.PREFIX + '/prerender/index.html');
+    const main = page.mainFrame();
+    await Promise.all([server.waitForRequest('/ready'), page.click('button')]);
+    await Promise.all([
+      server.waitForRequest('/active'),
+      page.waitForNavigation(),
+      page.click('a'),
+    ]);
+    expect(page.mainFrame()).toBe(main);
+    expect(page.url()).toBe(target);
+    const child = await page.waitForFrame(childURL);
+    expect(main.childFrames()).toEqual([child]);
+    expect(
+      await child.evaluate(() => {
+        return location.href;
+      }),
+    ).toBe(childURL);
+  });
+
   it('reports the prerender target and keeps the page when it activates', async () => {
     const {page, server, browser} = await getTestState();
     await page.goto(server.PREFIX + '/prerender/index.html');
