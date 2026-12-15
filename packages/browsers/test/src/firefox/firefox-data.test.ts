@@ -183,6 +183,25 @@ describe('Firefox', () => {
       ); // default preference.
       assert.ok(text.includes(`user_pref("test", 1);`)); // custom preference.
     });
+
+    it('should disable Windows shell integrations that modify the user system', async () => {
+      await createProfile({
+        preferences: {},
+        path: tmpDir,
+      });
+      const text = fs.readFileSync(path.join(tmpDir, 'user.js'), 'utf-8');
+      assert.ok(
+        text.includes(`user_pref("browser.bypassAutoTriggerActions", true);`),
+      );
+      assert.ok(
+        text.includes(`user_pref("browser.shell.customIcon.enabled", false);`),
+      );
+      assert.ok(
+        text.includes(
+          `user_pref("browser.privateWindowSeparation.enabled", false);`,
+        ),
+      );
+    });
   });
 
   it('should compare versions', async () => {

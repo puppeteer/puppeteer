@@ -254,6 +254,14 @@ function defaultProfilePreferences(
     'browser.sessionstore.resume_from_crash': false,
     // Skip check for default browser on startup
     'browser.shell.checkDefaultBrowser': false,
+    // Do not trigger actions that show OS-level consent prompts, such as
+    // pinning Firefox to the taskbar on Windows.
+    'browser.bypassAutoTriggerActions': true,
+    // Prevent Firefox from creating or overwriting Start Menu shortcuts,
+    // such as when the custom browser icon feature is enabled on Windows.
+    'browser.shell.customIcon.enabled': false,
+    // Prevent creating a Private Browsing Start Menu shortcut on Windows.
+    'browser.privateWindowSeparation.enabled': false,
 
     // Disable newtabpage
     'browser.startup.homepage': 'about:blank',
