@@ -29,6 +29,17 @@ describe('Evaluation specs', function () {
       }, BigInt(42));
       expect(result).toBe(BigInt(42));
     });
+    it('should transfer BigInt in objects', async () => {
+      const {page} = await getTestState();
+
+      const result = await page.evaluate(
+        a => {
+          return a;
+        },
+        {a: BigInt(42), nested: {b: BigInt(99)}},
+      );
+      expect(result).toEqual({a: BigInt(42), nested: {b: BigInt(99)}});
+    });
     it('should transfer NaN', async () => {
       const {page} = await getTestState();
 
