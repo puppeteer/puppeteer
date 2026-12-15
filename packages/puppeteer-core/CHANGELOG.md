@@ -1,5 +1,37 @@
 # Changelog
 
+## [26.2.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-core-v26.1.0...puppeteer-core-v26.2.0) (2026-12-15)
+
+
+### 🎉 Features
+
+* add experimental Target.load() method ([#15979](https://github.com/puppeteer/puppeteer/issues/15979)) ([babd98d](https://github.com/puppeteer/puppeteer/commit/babd98d452fa27a7ab5cdffce1d9cb5839c52118))
+* add the `::-p-text-normalized` selector ([#15973](https://github.com/puppeteer/puppeteer/issues/15973)) ([669b030](https://github.com/puppeteer/puppeteer/commit/669b0305bc65b2dbf34ed13c5294f2363239cb14))
+* roll to Chrome 160.0.8195.19 ([#15963](https://github.com/puppeteer/puppeteer/issues/15963)) ([3322457](https://github.com/puppeteer/puppeteer/commit/332245716d3d52bd3b4a089b7a8135e0205dd6e9))
+* **webmcp:** invoke tools by toolId ([#15815](https://github.com/puppeteer/puppeteer/issues/15815)) ([16f3637](https://github.com/puppeteer/puppeteer/commit/16f3637cf31d4da8159688d2174170a5cb3bc77e))
+
+
+### 🛠️ Fixes
+
+* **bidi:** serialize holes in sparse array arguments as undefined ([#15923](https://github.com/puppeteer/puppeteer/issues/15923)) ([2d611a8](https://github.com/puppeteer/puppeteer/commit/2d611a8c6ee54069ec4436e679a59a6833cf010b))
+* **bidi:** support BigInt inside plain objects in evaluate() ([#15926](https://github.com/puppeteer/puppeteer/issues/15926)) ([d3fb11d](https://github.com/puppeteer/puppeteer/commit/d3fb11d56c77bbd6ba38c73bde8060bda187cd39))
+* **coverage:** reset state, clean up listeners on errors, and ignore stale responses ([#15876](https://github.com/puppeteer/puppeteer/issues/15876)) ([cdb4bfb](https://github.com/puppeteer/puppeteer/commit/cdb4bfba19af4588c08caf73bc3ed07f313a16db))
+* do not interpret replacement patterns in interpolateFunction values ([#15962](https://github.com/puppeteer/puppeteer/issues/15962)) ([a8806a2](https://github.com/puppeteer/puppeteer/commit/a8806a29adf7c9d695a6311304de14f631683ce1))
+* **firefox:** remove the user.js Puppeteer created in a custom profile ([#15955](https://github.com/puppeteer/puppeteer/issues/15955)) ([ad142e7](https://github.com/puppeteer/puppeteer/commit/ad142e78456644c85c6c0376c2bc7b4c5d7c9348))
+* preserve sibling nodes in scoped accessibility snapshots ([#15884](https://github.com/puppeteer/puppeteer/issues/15884)) ([9715ddc](https://github.com/puppeteer/puppeteer/commit/9715ddc369090a7b86e5c6eb97548c254f62dc27))
+* reject clicks intercepted by an ancestor ([#15927](https://github.com/puppeteer/puppeteer/issues/15927)) ([fb7b0aa](https://github.com/puppeteer/puppeteer/commit/fb7b0aaa611cab0118ffbdf74050c6644048a714))
+* support SVG elements in ElementHandle.toElement() ([#15950](https://github.com/puppeteer/puppeteer/issues/15950)) ([e6b63b8](https://github.com/puppeteer/puppeteer/commit/e6b63b8331b3a552a34dedcc3d55d8d1b95d30b9))
+* use the main frame scroll offset for element screenshots in iframes ([#15970](https://github.com/puppeteer/puppeteer/issues/15970)) ([299132d](https://github.com/puppeteer/puppeteer/commit/299132d66813440090cdc55e64911385025dbdbb))
+* use the PDF option defaults for explicitly undefined values ([#15954](https://github.com/puppeteer/puppeteer/issues/15954)) ([a4da57f](https://github.com/puppeteer/puppeteer/commit/a4da57f32ccac6ac070fbfc54807ea76b8e2a8c8))
+* use the raced locators' timeout in Locator.race() ([#15947](https://github.com/puppeteer/puppeteer/issues/15947)) ([b8d96c2](https://github.com/puppeteer/puppeteer/commit/b8d96c28e04978211210f3b67181c0049046bc6b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @puppeteer/browsers bumped from 3.3.2 to 3.3.3
+
 ## [26.1.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-core-v26.0.0...puppeteer-core-v26.1.0) (2026-12-09)
 
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.3.3](https://github.com/puppeteer/puppeteer/compare/browsers-v3.3.2...browsers-v3.3.3) (2026-12-15)
+
+
+### 🛠️ Fixes
+
+* **browsers:** ignore downloaded archives when listing installed browsers ([#15975](https://github.com/puppeteer/puppeteer/issues/15975)) ([99922d6](https://github.com/puppeteer/puppeteer/commit/99922d68654f0c1e4d2dbb7d19d905dd18f9463e))
+* **browsers:** reject unknown CLI commands ([#15932](https://github.com/puppeteer/puppeteer/issues/15932)) ([6118676](https://github.com/puppeteer/puppeteer/commit/61186761ab0efa4150c9d9e6592604119db4bbca))
+
 ## [3.3.2](https://github.com/puppeteer/puppeteer/compare/browsers-v3.3.1...browsers-v3.3.2) (2026-12-09)
 
 
