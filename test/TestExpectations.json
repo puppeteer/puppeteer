@@ -119,6 +119,13 @@
     "comment": "Chrome drops Network.emulateNetworkConditionsByRule for shared workers attached before they start unless WorkerReadyForInspection() restores the storage partition before the command arrives, causing a race where requests usually bypass the blocklist/allowlist (FAIL) but occasionally get blocked (PASS). Fixed in Chromium 160 (160.0.8166.0) by https://chromium-review.googlesource.com/c/chromium/src/+/8770778. Remove once the pinned Chrome version includes the fix."
   },
   {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions WebRTC and WebTransport blocklist *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome"],
+    "expectations": ["FAIL"],
+    "comment": "Requires Chrome 161+ with blockP2P support in Network.emulateNetworkConditionsByRule. Remove once the pinned Chrome version includes it."
+  },
+  {
     "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions WebSocket * should fail WebSocket connections from a shared worker to *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome"],
@@ -540,6 +547,26 @@
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["webDriverBiDi"],
     "expectations": ["PASS"]
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions WebRTC and WebTransport allowlist should not send WebRTC TURN requests over TCP to hosts not in the allowlist",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome"],
+    "expectations": ["FAIL"],
+    "comment": "Requires Chrome 161+ with blockP2P support in Network.emulateNetworkConditionsByRule. Remove once the pinned Chrome version includes it."
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions WebRTC and WebTransport blocklist should not send WebTransport packets to hosts in the blocklist",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome"],
+    "expectations": ["PASS"]
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions WebRTC and WebTransport dynamic restrictions applies and clears WebRTC restrictions via restrictNetwork",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome"],
+    "expectations": ["FAIL"],
+    "comment": "Requires Chrome 161+ with blockP2P support in Network.emulateNetworkConditionsByRule. Remove once the pinned Chrome version includes it."
   },
   {
     "testIdPattern": "[cdp/network.test] network Page.setRequestInterception should work with internal redirects not paused by Fetch.requestPaused",
