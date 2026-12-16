@@ -5,16 +5,52 @@
  */
 import type {Protocol} from 'devtools-protocol';
 
+import type {CDPSession} from '../api/CDPSession.js';
 import type {Frame} from '../api/Frame.js';
-import {HTTPResponse, type RemoteAddress} from '../api/HTTPResponse.js';
+import {
+  handleError,
+  headersArray,
+  type ResponseForRequestInternal,
+  STATUS_TEXTS,
+} from '../api/HTTPRequest.js';
+import {
+  type ContinueResponseOverridesInternal,
+  HTTPResponse,
+  type RemoteAddress,
+} from '../api/HTTPResponse.js';
+import type {Logger} from '../common/Debug.js';
 import {ProtocolError} from '../common/Errors.js';
 import {SecurityDetails} from '../common/SecurityDetails.js';
 import {Deferred} from '../util/Deferred.js';
 import {stringToTypedArray} from '../util/encoding.js';
 import {normalizeHeaderValue} from '../util/httpUtils.js';
 
-import type {CdpHTTPRequest} from './HTTPRequest.js';
+import {type CdpHTTPRequest, toFulfillRequestParams} from './HTTPRequest.js';
 import {createResponseBodyStream} from './ResponseBodyStream.js';
+
+type ResponsePayload = Pick<
+  Protocol.Network.Response,
+  'status' | 'statusText' | 'headers'
+> &
+  Partial<
+    Pick<
+      Protocol.Network.Response,
+      | 'remoteIPAddress'
+      | 'remotePort'
+      | 'fromDiskCache'
+      | 'fromServiceWorker'
+      | 'securityDetails'
+      | 'timing'
+      | 'encodedDataLength'
+    >
+  >;
+
+interface PausedResponse {
+  interceptionId: string;
+  fetchClient: CDPSession;
+  logger: Logger;
+  event: Protocol.Fetch.RequestPausedEvent;
+}
 
 /**
  * @internal
@@ -23,24 +59,95 @@ export class CdpHTTPResponse extends HTTPResponse {
   #request: CdpHTTPRequest;
   #contentPromise: Promise<Uint8Array> | null = null;
   #bodyLoadedDeferred = Deferred.create<void, Error>();
-  #remoteAddress: RemoteAddress;
-  #status: number;
-  #statusText: string;
-  #fromDiskCache: boolean;
-  #fromServiceWorker: boolean;
+  #remoteAddress: RemoteAddress = {};
+  #status = 0;
+  #statusText = '';
+  #fromDiskCache = false;
+  #fromServiceWorker = false;
   #headers: Record<string, string> = {};
-  #securityDetails: SecurityDetails | null;
-  #timing: Protocol.Network.ResourceTiming | null;
+  #securityDetails: SecurityDetails | null = null;
+  #timing: Protocol.Network.ResourceTiming | null = null;
   #encodedDataLength = 0;
+  #paused?: PausedResponse;
+  #pausedContentPromise: Promise<Uint8Array> | null = null;
+  #modifiedByInterception = false;
+
+  /**
+   * True for a response created from `Fetch.requestPaused` that has not been
+   * updated from `Network.responseReceived` yet.
+   */
+  _awaitingNetworkResponse = false;
+
+  /**
+   * Creates a response for a request paused at the response stage.
+   */
+  static fromPausedResponse(
+    request: CdpHTTPRequest,
+    event: Protocol.Fetch.RequestPausedEvent,
+    fetchClient: CDPSession,
+    logger: Logger,
+  ): CdpHTTPResponse {
+    const headers: Record<string, string> = {};
+    for (const {name, value} of event.responseHeaders ?? []) {
+      headers[name] =
+        headers[name] === undefined ? value : `${headers[name]}\n${value}`;
+    }
+    const response = new CdpHTTPResponse(
+      request,
+      {
+        status: event.responseStatusCode ?? 0,
+        statusText:
+          event.responseStatusText ??
+          STATUS_TEXTS[event.responseStatusCode ?? 0] ??
+          '',
+        headers,
+      },
+      null,
+      true,
+    );
+    response.#paused = {
+      interceptionId: event.requestId,
+      fetchClient,
+      logger,
+      event,
+    };
+    response._awaitingNetworkResponse = true;
+    return response;
+  }
 
   constructor(
     request: CdpHTTPRequest,
-    responsePayload: Protocol.Network.Response,
+    responsePayload: ResponsePayload,
     extraInfo: Protocol.Network.ResponseReceivedExtraInfoEvent | null,
+    allowInterception = false,
   ) {
     super();
     this.#request = request;
+    this.interception.enabled = allowInterception;
+    this.#update(responsePayload, extraInfo);
+  }
 
+  /**
+   * Updates a response created from `Fetch.requestPaused` with the data of
+   * `Network.responseReceived`.
+   */
+  _update(
+    responsePayload: ResponsePayload,
+    extraInfo: Protocol.Network.ResponseReceivedExtraInfoEvent | null,
+  ): void {
+    this._awaitingNetworkResponse = false;
+    // The extra info has the response as received from the network, without
+    // the changes made by the interception.
+    this.#update(
+      responsePayload,
+      this.#modifiedByInterception ? null : extraInfo,
+    );
+  }
+
+  #update(
+    responsePayload: ResponsePayload,
+    extraInfo: Protocol.Network.ResponseReceivedExtraInfoEvent | null,
+  ): void {
     this.#remoteAddress = {
       ip: responsePayload.remoteIPAddress,
       port: responsePayload.remotePort,
@@ -53,6 +160,7 @@ export class CdpHTTPResponse extends HTTPResponse {
 
     this.#status = extraInfo ? extraInfo.statusCode : responsePayload.status;
     const headers = extraInfo ? extraInfo.headers : responsePayload.headers;
+    this.#headers = {};
     for (const [key, value] of Object.entries(headers)) {
       const headerName = key.toLowerCase();
       // See https://www.rfc-editor.org/rfc/rfc9110.html#name-field-order for
@@ -64,7 +172,7 @@ export class CdpHTTPResponse extends HTTPResponse {
       ? new SecurityDetails(responsePayload.securityDetails)
       : null;
     this.#timing = responsePayload.timing || null;
-    this._setEncodedDataLength(responsePayload.encodedDataLength);
+    this._setEncodedDataLength(responsePayload.encodedDataLength ?? -1);
   }
 
   #parseStatusTextFromExtraInfo(
@@ -136,7 +244,14 @@ export class CdpHTTPResponse extends HTTPResponse {
     return this.#encodedDataLength;
   }
 
+  #isPaused(): boolean {
+    return this.#paused !== undefined && !this.interception.handled;
+  }
+
   override content(): Promise<Uint8Array> {
+    if (this.#isPaused()) {
+      return this.#pausedContent();
+    }
     if (!this.#contentPromise) {
       this.#contentPromise = this.#bodyLoadedDeferred
         .valueOrThrow()
@@ -170,8 +285,20 @@ export class CdpHTTPResponse extends HTTPResponse {
     return this.#contentPromise;
   }
 
+  #pausedContent(): Promise<Uint8Array> {
+    if (!this.#pausedContentPromise) {
+      const {interceptionId, fetchClient} = this.#paused!;
+      this.#pausedContentPromise = fetchClient
+        .send('Fetch.getResponseBody', {requestId: interceptionId})
+        .then(response => {
+          return stringToTypedArray(response.body, response.base64Encoded);
+        });
+    }
+    return this.#pausedContentPromise;
+  }
+
   override async stream(): Promise<ReadableStream<Uint8Array>> {
-    if (this.#bodyLoadedDeferred.finished()) {
+    if (this.#bodyLoadedDeferred.finished() || this.#isPaused()) {
       return await this.#contentStream();
     }
     try {
@@ -216,5 +343,66 @@ export class CdpHTTPResponse extends HTTPResponse {
 
   override frame(): Frame | null {
     return this.#request.frame();
+  }
+
+  protected canBeIntercepted(): boolean {
+    return this.#paused !== undefined;
+  }
+
+  async _continue(overrides: ContinueResponseOverridesInternal): Promise<void> {
+    const {interceptionId, fetchClient, logger, event} = this.#paused!;
+    const {status, statusText, headers} = overrides;
+    this.interception.handled = true;
+    this.#modifiedByInterception =
+      status !== undefined || statusText !== undefined || headers !== undefined;
+    // Chrome only accepts the status and the headers together.
+    const params: Protocol.Fetch.ContinueResponseRequest = {
+      requestId: interceptionId,
+    };
+    if (this.#modifiedByInterception) {
+      params.responseCode = status ?? event.responseStatusCode;
+      params.responsePhrase =
+        statusText ??
+        (status !== undefined
+          ? (STATUS_TEXTS[status] ?? 'Unknown')
+          : event.responseStatusText);
+      params.responseHeaders = headers
+        ? headersArray(headers)
+        : event.responseHeaders;
+    }
+    await fetchClient.send('Fetch.continueResponse', params).catch(error => {
+      this.interception.handled = false;
+      return handleError(error, logger);
+    });
+  }
+
+  async _respond(response: Partial<ResponseForRequestInternal>): Promise<void> {
+    const {interceptionId, fetchClient, logger} = this.#paused!;
+    this.interception.handled = true;
+    this.#modifiedByInterception = true;
+    await fetchClient
+      .send(
+        'Fetch.fulfillRequest',
+        toFulfillRequestParams(interceptionId, response),
+      )
+      .catch(error => {
+        this.interception.handled = false;
+        return handleError(error, logger);
+      });
+  }
+
+  async _abort(
+    errorReason: Protocol.Network.ErrorReason | null,
+  ): Promise<void> {
+    const {interceptionId, fetchClient, logger} = this.#paused!;
+    this.interception.handled = true;
+    await fetchClient
+      .send('Fetch.failRequest', {
+        requestId: interceptionId,
+        errorReason: errorReason || 'Failed',
+      })
+      .catch(error => {
+        return handleError(error, logger);
+      });
   }
 }

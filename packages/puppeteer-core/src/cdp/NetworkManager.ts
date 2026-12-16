@@ -89,6 +89,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
   #attemptedAuthentications = new Set<string>();
   #userRequestInterceptionEnabled = false;
   #protocolRequestInterceptionEnabled?: boolean;
+  #userResponseInterceptionEnabled = false;
   #userCacheDisabled?: boolean;
   #emulatedNetworkConditions?: InternalNetworkConditions;
   #userAgent?: string;
@@ -402,6 +403,17 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     );
   }
 
+  async setResponseInterception(value: boolean): Promise<void> {
+    if (value === this.#userResponseInterceptionEnabled) {
+      return;
+    }
+    this.#userResponseInterceptionEnabled = value;
+    this.#protocolRequestInterceptionEnabled ??= false;
+    await this.#applyToAllClients(
+      this.#applyProtocolRequestInterception.bind(this),
+    );
+  }
+
   async #applyProtocolRequestInterception(client: CDPSession): Promise<void> {
     if (this.#protocolRequestInterceptionEnabled === undefined) {
       return;
@@ -409,13 +421,20 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     if (this.#userCacheDisabled === undefined) {
       this.#userCacheDisabled = false;
     }
+    const patterns: Protocol.Fetch.RequestPattern[] = [];
+    if (this.#protocolRequestInterceptionEnabled) {
+      patterns.push({urlPattern: '*'});
+    }
+    if (this.#userResponseInterceptionEnabled) {
+      patterns.push({urlPattern: '*', requestStage: 'Response'});
+    }
     try {
-      if (this.#protocolRequestInterceptionEnabled) {
+      if (patterns.length) {
         await Promise.all([
           this.#applyProtocolCacheDisabled(client),
           client.send('Fetch.enable', {
             handleAuthRequests: true,
-            patterns: [{urlPattern: '*'}],
+            patterns,
           }),
         ]);
       } else {
@@ -535,6 +554,13 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     event: Protocol.Fetch.RequestPausedEvent,
   ): void {
     if (
+      event.responseStatusCode !== undefined ||
+      event.responseErrorReason !== undefined
+    ) {
+      this.#onResponsePaused(client, event);
+      return;
+    }
+    if (
       !this.#userRequestInterceptionEnabled &&
       this.#protocolRequestInterceptionEnabled
     ) {
@@ -597,6 +623,41 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
       fetchRequestId,
       client,
     );
+  }
+
+  #onResponsePaused(
+    client: CDPSession,
+    event: Protocol.Fetch.RequestPausedEvent,
+  ): void {
+    const onError = (error: unknown) => {
+      this.#logger?.(DEBUG_PREFIXES.error)?.(error);
+    };
+    // Let network errors through right away so that `requestfailed` is
+    // emitted as usual. There is no response to show for them.
+    if (event.responseErrorReason !== undefined) {
+      void client
+        .send('Fetch.continueRequest', {requestId: event.requestId})
+        .catch(onError);
+      return;
+    }
+    const request = event.networkId
+      ? this.#networkEventManager.getRequest(event.networkId)
+      : undefined;
+    if (!this.#userResponseInterceptionEnabled || !request) {
+      void client
+        .send('Fetch.continueResponse', {requestId: event.requestId})
+        .catch(onError);
+      return;
+    }
+    const response = CdpHTTPResponse.fromPausedResponse(
+      request,
+      event,
+      client,
+      this.#logger,
+    );
+    request._response = response;
+    this.emit(NetworkManagerEvent.Response, response);
+    void response.finalizeInterceptions().catch(onError);
   }
 
   #isRestartedRequest(
@@ -824,14 +885,28 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     responsePayload: Protocol.Network.Response,
     extraInfo: Protocol.Network.ResponseReceivedExtraInfoEvent | null,
   ): void {
-    const response = new CdpHTTPResponse(request, responsePayload, extraInfo);
+    // A redirect paused at the response stage was already emitted.
+    const pausedResponse = request._response?._awaitingNetworkResponse
+      ? request._response
+      : null;
+    pausedResponse?._update(responsePayload, extraInfo);
+    const response =
+      pausedResponse ??
+      new CdpHTTPResponse(
+        request,
+        responsePayload,
+        extraInfo,
+        this.#userResponseInterceptionEnabled,
+      );
     request._response = response;
     request._redirectChain.push(request);
     response._resolveBody(
       new Error('Response body is unavailable for redirect responses'),
     );
     this.#forgetRequest(request, false);
-    this.emit(NetworkManagerEvent.Response, response);
+    if (!pausedResponse) {
+      this.emit(NetworkManagerEvent.Response, response);
+    }
     this.emit(NetworkManagerEvent.RequestFinished, request);
   }
 
@@ -867,10 +942,17 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
       extraInfo = null;
     }
 
+    // A response paused at the response stage was already emitted.
+    if (request._response?._awaitingNetworkResponse) {
+      request._response._update(responseReceived.response, extraInfo);
+      return;
+    }
+
     const response = new CdpHTTPResponse(
       request,
       responseReceived.response,
       extraInfo,
+      this.#userResponseInterceptionEnabled,
     );
     request._response = response;
     this.emit(NetworkManagerEvent.Response, response);

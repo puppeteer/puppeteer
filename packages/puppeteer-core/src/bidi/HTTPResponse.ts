@@ -7,12 +7,27 @@ import type {Protocol} from 'devtools-protocol';
 import type * as Bidi from 'webdriver-bidi-protocol';
 
 import type {Frame} from '../api/Frame.js';
-import {HTTPResponse, type RemoteAddress} from '../api/HTTPResponse.js';
+import {
+  handleError,
+  type ResponseForRequestInternal,
+  STATUS_TEXTS,
+} from '../api/HTTPRequest.js';
+import {
+  type ContinueResponseOverridesInternal,
+  HTTPResponse,
+  type RemoteAddress,
+} from '../api/HTTPResponse.js';
+import {DEBUG_PREFIXES, type Logger} from '../common/Debug.js';
 import {UnsupportedOperation} from '../common/Errors.js';
 import {SecurityDetails} from '../common/SecurityDetails.js';
 import {normalizeHeaderValue} from '../util/httpUtils.js';
 
-import type {BidiHTTPRequest} from './HTTPRequest.js';
+import type {Request} from './core/Request.js';
+import {
+  type BidiHTTPRequest,
+  getBidiHeaders,
+  toProvideResponseParams,
+} from './HTTPRequest.js';
 import {emitRequestServedFromCache, emitResponse} from './NetworkEvents.js';
 
 /**
@@ -26,6 +41,8 @@ export class BidiHTTPResponse extends HTTPResponse {
     data: Bidi.Network.ResponseData,
     request: BidiHTTPRequest,
     cdpSupported: boolean,
+    bidiRequest: Request,
+    logger: Logger,
   ): BidiHTTPResponse {
     const existingResponse = request.response();
     if (existingResponse) {
@@ -34,7 +51,13 @@ export class BidiHTTPResponse extends HTTPResponse {
       return existingResponse;
     }
 
-    const response = new BidiHTTPResponse(data, request, cdpSupported);
+    const response = new BidiHTTPResponse(
+      data,
+      request,
+      cdpSupported,
+      bidiRequest,
+      logger,
+    );
     response.#initialize();
     return response;
   }
@@ -43,16 +66,22 @@ export class BidiHTTPResponse extends HTTPResponse {
   #request: BidiHTTPRequest;
   #securityDetails?: SecurityDetails;
   #cdpSupported = false;
+  #bidiRequest: Request;
+  #logger: Logger;
 
   private constructor(
     data: Bidi.Network.ResponseData,
     request: BidiHTTPRequest,
     cdpSupported: boolean,
+    bidiRequest: Request,
+    logger: Logger,
   ) {
     super();
     this.#data = data;
     this.#request = request;
     this.#cdpSupported = cdpSupported;
+    this.#bidiRequest = bidiRequest;
+    this.#logger = logger;
 
     // @ts-expect-error non-standard property.
     const securityDetails = data['goog:securityDetails'];
@@ -75,7 +104,17 @@ export class BidiHTTPResponse extends HTTPResponse {
     if (this.#data.fromCache) {
       emitRequestServedFromCache(page, this.#request);
     }
+    this.interception.enabled = page.isResponseInterceptionEnabled;
+    const paused = this.interception.enabled && this.#bidiRequest.isBlocked;
+    if (paused) {
+      page._pausedResponses.add(this);
+    }
     emitResponse(page, this);
+    if (paused) {
+      void this.finalizeInterceptions().catch(error => {
+        this.#logger?.(DEBUG_PREFIXES.error)?.(error);
+      });
+    }
   }
 
   override remoteAddress(): RemoteAddress {
@@ -170,10 +209,60 @@ export class BidiHTTPResponse extends HTTPResponse {
   }
 
   async content(): Promise<Uint8Array> {
+    if (this.#bidiRequest.isBlocked && !this.interception.handled) {
+      throw new UnsupportedOperation(
+        'Reading the body of an intercepted response is not supported with WebDriver BiDi yet.',
+      );
+    }
     return await this.#request.getResponseContent();
   }
 
   override stream(): never {
     throw new UnsupportedOperation();
+  }
+
+  protected canBeIntercepted(): boolean {
+    return this.#bidiRequest.isBlocked;
+  }
+
+  async _continue(overrides: ContinueResponseOverridesInternal): Promise<void> {
+    this.#request.frame()?.page()._pausedResponses.delete(this);
+    const {status, statusText} = overrides;
+    const headers = getBidiHeaders(overrides.headers);
+    this.interception.handled = true;
+    await this.#bidiRequest
+      .continueResponse({
+        statusCode: status,
+        reasonPhrase:
+          statusText ??
+          (status !== undefined
+            ? (STATUS_TEXTS[status] ?? 'Unknown')
+            : undefined),
+        headers: overrides.headers ? headers : undefined,
+      })
+      .catch(error => {
+        this.interception.handled = false;
+        return handleError(error, this.#logger);
+      });
+  }
+
+  async _respond(response: Partial<ResponseForRequestInternal>): Promise<void> {
+    this.#request.frame()?.page()._pausedResponses.delete(this);
+    this.interception.handled = true;
+    await this.#bidiRequest
+      .provideResponse(toProvideResponseParams(response))
+      .catch(error => {
+        this.interception.handled = false;
+        return handleError(error, this.#logger);
+      });
+  }
+
+  async _abort(): Promise<void> {
+    this.#request.frame()?.page()._pausedResponses.delete(this);
+    this.interception.handled = true;
+    await this.#bidiRequest.failRequest().catch(error => {
+      this.interception.handled = false;
+      return handleError(error, this.#logger);
+    });
   }
 }

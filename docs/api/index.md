@@ -985,6 +985,15 @@ Generic browser options that can be passed when launching any browser or when co
 </td></tr>
 <tr><td>
 
+<span id="continueresponseoverrides">[ContinueResponseOverrides](./puppeteer.continueresponseoverrides.md)</span>
+
+</td><td>
+
+Overrides for an intercepted response that is continued.
+
+</td></tr>
+<tr><td>
+
 <span id="cookie">[Cookie](./puppeteer.cookie.md)</span>
 
 </td><td>
