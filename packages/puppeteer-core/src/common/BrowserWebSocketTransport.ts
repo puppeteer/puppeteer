@@ -15,13 +15,16 @@ export class BrowserWebSocketTransport implements ConnectionTransport {
     _headers: Record<string, string> | undefined,
     logger: Logger,
     // Accepted so this stays call-compatible with NodeWebSocketTransport, which
-    // BrowserConnector picks between at runtime. The keep-alive and handshake
-    // timeout options are Node-only: the browser WebSocket API exposes neither
-    // ping frames nor a handshake timeout.
+    // BrowserConnector picks between at runtime. These options are Node-only:
+    // the browser WebSocket API exposes neither ping frames, a handshake
+    // timeout, nor upgrade response headers.
     _options?: {
       keepAlive?: boolean;
       keepAliveIntervalMs?: number;
       handshakeTimeout?: number;
+      onResponseHeaders?: (
+        headers: Record<string, string | string[] | undefined>,
+      ) => void;
     },
   ): Promise<BrowserWebSocketTransport> {
     return new Promise((resolve, reject) => {
