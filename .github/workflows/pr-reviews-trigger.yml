@@ -1,0 +1,20 @@
+name: 'PR Reviews Trigger'
+
+# Declare default permissions as read only.
+permissions:
+  contents: read
+
+on:
+  pull_request_review:
+    types:
+      - submitted
+      - dismissed
+
+jobs:
+  trigger:
+    name: 'Trigger PR review check'
+    if: github.event.pull_request.state == 'open' && (github.event.action == 'dismissed' || github.event.review.state != 'commented')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify PR review check
+        run: echo "PR review event received."
