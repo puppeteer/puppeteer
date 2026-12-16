@@ -48,7 +48,9 @@ describe('Prerender', function () {
     const prerenderTarget = await prerenderTargetPromise;
 
     expect(prerenderTarget.type()).toBe('page');
-    expect(prerenderTarget.parent()).toBe(initialTarget.parent());
+    const tabTarget = initialTarget.parent()!;
+    expect(prerenderTarget.parent()).toBe(tabTarget);
+    expect(tabTarget.url()).toBe(server.PREFIX + '/prerender/index.html');
     expect(browser.targets()).toContain(prerenderTarget);
     await expect(prerenderTarget.page()).resolves.toBeNull();
     await expect(prerenderTarget.asPage()).rejects.toThrow(
@@ -68,6 +70,7 @@ describe('Prerender', function () {
 
     expect(prerenderTarget.subtype()).toBeUndefined();
     expect(page.target()).toBe(prerenderTarget);
+    expect(tabTarget.url()).toBe(server.PREFIX + '/prerender/target.html');
     await expect(prerenderTarget.page()).resolves.toBe(page);
     await expect(prerenderTarget.parent()!.page()).resolves.toBe(page);
     expect(browser.targets()).not.toContain(initialTarget);

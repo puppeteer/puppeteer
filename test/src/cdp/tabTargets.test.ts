@@ -62,4 +62,55 @@ describe('Tab targets', function () {
     expect(destroyedTargets).toContain(pageTarget);
     expect(destroyedTargets).toContain(tabTarget);
   });
+
+  it('should update tabTarget.url() when the page navigates', async () => {
+    const {page, server} = await getTestState();
+    const tabTarget = page.target().parent()!;
+
+    expect(tabTarget.url()).toBe(page.url());
+
+    await page.goto(server.EMPTY_PAGE);
+    expect(tabTarget.url()).toBe(server.EMPTY_PAGE);
+    expect(tabTarget.url()).toBe(page.url());
+
+    const crossProcessUrl = server.CROSS_PROCESS_PREFIX + '/empty.html';
+    await page.goto(crossProcessUrl);
+    expect(tabTarget.url()).toBe(crossProcessUrl);
+    expect(tabTarget.url()).toBe(page.url());
+  });
+
+  it('should return the live URL from tabTarget.url() for a new tab and popup', async () => {
+    const {page, browser, server} = await getTestState();
+
+    const newPage = await browser.newPage();
+    try {
+      const newTabTarget = newPage.target().parent()!;
+      expect(newTabTarget.url()).toBe('about:blank');
+
+      await newPage.goto(server.EMPTY_PAGE);
+      expect(newTabTarget.url()).toBe(server.EMPTY_PAGE);
+    } finally {
+      await newPage.close();
+    }
+
+    await page.goto(server.EMPTY_PAGE);
+    const popupUrl = server.CROSS_PROCESS_PREFIX + '/empty.html';
+    const [popupTarget] = await Promise.all([
+      browser.waitForTarget(target => {
+        return target.type() === 'page' && target.url() === popupUrl;
+      }),
+      page.evaluate((url: string) => {
+        window.open(url);
+      }, popupUrl),
+    ]);
+    const popupPage = (await popupTarget.page())!;
+    try {
+      const popupTabTarget = popupTarget.parent()!;
+      expect(popupTabTarget.type()).toBe('tab');
+      expect(popupTabTarget.url()).toBe(popupUrl);
+      expect(popupTabTarget.url()).toBe(popupPage.url());
+    } finally {
+      await popupPage.close();
+    }
+  });
 });

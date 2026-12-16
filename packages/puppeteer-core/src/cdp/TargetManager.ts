@@ -349,7 +349,7 @@ export class TargetManager
     if (!target) {
       return;
     }
-    const previousURL = target.url();
+    const previousURL = target._getTargetInfo().url;
     const previousSubtype = target._subtype();
     const wasInitialized =
       target._initializedDeferred.value() === InitializationStatus.SUCCESS;
@@ -367,7 +367,8 @@ export class TargetManager
 
     if (
       wasInitialized &&
-      (previousURL !== target.url() || previousSubtype !== target._subtype())
+      (previousURL !== target._getTargetInfo().url ||
+        previousSubtype !== target._subtype())
     ) {
       this.emit(TargetManagerEvent.TargetChanged, {
         target,
