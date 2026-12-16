@@ -142,4 +142,23 @@ Maximum size in bytes of a single message received from the browser. Messages ex
 `256 * 1024 * 1024`
 
 </td></tr>
+<tr><td>
+
+<span id="onresponseheaders">onResponseHeaders</span>
+
+</td><td>
+
+`optional`
+
+</td><td>
+
+(headers: Record&lt;string, string \| string\[\] \| undefined&gt;) =&gt; void
+
+</td><td>
+
+Called with the HTTP response headers from the WebSocket upgrade handshake (`101 Switching Protocols`) before the connection resolves. Header names are lowercased. Node.js only.
+
+</td><td>
+
+</td></tr>
 </tbody></table>

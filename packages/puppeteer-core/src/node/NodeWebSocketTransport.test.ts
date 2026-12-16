@@ -4,6 +4,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import {
+  createServer as createHttpServer,
+  type Server as HttpServer,
+} from 'node:http';
+import {
   createServer,
   type AddressInfo,
   type Server,
@@ -255,6 +259,116 @@ describe('NodeWebSocketTransport', () => {
         {handshakeTimeout: 5000},
       );
       handshakeTransport.close();
+    });
+  });
+
+  describe('onResponseHeaders', () => {
+    let authWss: WebSocketServer | undefined;
+    let httpServer: HttpServer | undefined;
+    let authTransport: NodeWebSocketTransport | undefined;
+
+    afterEach(() => {
+      authTransport?.close();
+      authTransport = undefined;
+      authWss?.close();
+      authWss = undefined;
+      httpServer?.close();
+      httpServer = undefined;
+    });
+
+    it('captures response headers from the 101 upgrade and passes token back on reconnect', async () => {
+      const receivedAuthTokens: Array<string | string[] | undefined> = [];
+      authWss = new WebSocketServer({port: 0});
+      authWss.on('headers', (headers, req) => {
+        receivedAuthTokens.push(req.headers['x-devtools-auth-token']);
+        if (!req.headers['x-devtools-auth-token']) {
+          headers.push('X-DevTools-Auth-Token: issued-token-123');
+        }
+      });
+      const port = (authWss.address() as AddressInfo).port;
+
+      let capturedToken: string | undefined;
+      authTransport = await NodeWebSocketTransport.create(
+        `ws://127.0.0.1:${port}`,
+        undefined,
+        () => {
+          return undefined;
+        },
+        {
+          onResponseHeaders: headers => {
+            const value = headers['x-devtools-auth-token'];
+            if (typeof value === 'string') {
+              capturedToken = value;
+            }
+          },
+        },
+      );
+      expect(capturedToken).toBe('issued-token-123');
+      authTransport.close();
+
+      let secondResponseToken: string | string[] | undefined;
+      authTransport = await NodeWebSocketTransport.create(
+        `ws://127.0.0.1:${port}`,
+        {'X-DevTools-Auth-Token': capturedToken!},
+        () => {
+          return undefined;
+        },
+        {
+          onResponseHeaders: headers => {
+            secondResponseToken = headers['x-devtools-auth-token'];
+          },
+        },
+      );
+      expect(secondResponseToken).toBeUndefined();
+      expect(receivedAuthTokens).toEqual([undefined, 'issued-token-123']);
+    });
+
+    it('does not invoke onResponseHeaders when the handshake is rejected with 403', async () => {
+      httpServer = createHttpServer();
+      httpServer.on('upgrade', (_req, socket) => {
+        socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n');
+      });
+      await new Promise<void>(resolve => {
+        httpServer!.listen(0, '127.0.0.1', resolve);
+      });
+      const port = (httpServer.address() as AddressInfo).port;
+
+      let called = false;
+      await expect(
+        NodeWebSocketTransport.create(
+          `ws://127.0.0.1:${port}`,
+          {'X-DevTools-Auth-Token': 'stale-token'},
+          () => {
+            return undefined;
+          },
+          {
+            onResponseHeaders: () => {
+              called = true;
+            },
+          },
+        ),
+      ).rejects.toMatchObject({
+        message: 'Unexpected server response: 403',
+      });
+      expect(called).toBe(false);
+    });
+
+    it('rejects and closes the socket if onResponseHeaders throws', async () => {
+      const boom = new Error('callback failed');
+      await expect(
+        NodeWebSocketTransport.create(
+          'ws://127.0.0.1:8080',
+          undefined,
+          () => {
+            return undefined;
+          },
+          {
+            onResponseHeaders: () => {
+              throw boom;
+            },
+          },
+        ),
+      ).rejects.toBe(boom);
     });
   });
 });

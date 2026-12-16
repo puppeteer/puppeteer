@@ -95,6 +95,15 @@ export interface WsOptions {
    * @defaultValue no timeout
    */
   handshakeTimeout?: number;
+
+  /**
+   * Called with the HTTP response headers from the WebSocket upgrade
+   * handshake (`101 Switching Protocols`) before the connection resolves.
+   * Header names are lowercased. Node.js only.
+   */
+  onResponseHeaders?: (
+    headers: Record<string, string | string[] | undefined>,
+  ) => void;
 }
 
 /**
