@@ -317,6 +317,23 @@ describe('Page', function () {
         }),
       ).toBe(true);
     });
+    it('should work when the popup is opened from an iframe', async () => {
+      const {page, server} = await getTestState();
+
+      await page.goto(server.EMPTY_PAGE);
+      const frame = await attachFrame(page, 'frame1', server.EMPTY_PAGE);
+      const [popup] = await Promise.all([
+        waitEvent<Page>(page, 'popup'),
+        frame.evaluate(() => {
+          return window.open('about:blank');
+        }),
+      ]);
+      expect(
+        await popup.evaluate(() => {
+          return !!window.opener;
+        }),
+      ).toBe(true);
+    });
     it('should work with noopener', async () => {
       const {page} = await getTestState();
 
