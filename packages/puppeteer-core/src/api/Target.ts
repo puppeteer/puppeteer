@@ -121,6 +121,19 @@ export abstract class Target {
    */
   abstract asPage(): Promise<Page>;
 
+  /**
+   * Returns the URL of the target.
+   *
+   * @remarks
+   *
+   * For a `"tab"` target with CDP, `url()` returns the URL of its primary child
+   * target and falls back to the tab target's own URL when no primary child has
+   * a URL (for example, when the tab is unloaded).
+   *
+   * During normal navigations, `targetchanged` fires on the `"page"` target and
+   * not on the `"tab"` target. Callers using {@link Browser.waitForTarget} to
+   * wait for a URL should therefore match the `"page"` target.
+   */
   abstract url(): string;
 
   /**

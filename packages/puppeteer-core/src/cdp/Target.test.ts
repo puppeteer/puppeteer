@@ -487,11 +487,72 @@ describe('CdpTarget', function () {
     ]);
     const activatedTarget = findTarget(h, 'page-prerender');
     expect(activatedTarget.subtype()).toBeUndefined();
+    expect(findTarget(h, 'tab-main').url()).toBe(
+      'https://example.com/prerender',
+    );
     expect(page.target()).toBe(activatedTarget);
     await expect(activatedTarget.page()).resolves.toBe(page);
     await expect(activatedTarget.asPage()).resolves.toBe(page);
     await expect(findTarget(h, 'tab-main').page()).resolves.toBe(page);
     await expect(h.browser.pages()).resolves.toEqual([page]);
+  });
+
+  it('should return the live URL of the primary child target for a tab target', async () => {
+    const h = createHarness();
+    await h.attach();
+    const tab = h.attachTabWithoutPage('main', {url: ''});
+    const page = h.attachChild(tab.tabSessionId, 'page-main', 'page', {
+      url: 'about:blank',
+    });
+    await h.flush();
+
+    const tabTarget = findTarget(h, 'tab-main');
+    expect(tabTarget.url()).toBe('about:blank');
+
+    // Chrome does not emit Target.targetInfoChanged for tab targets on normal
+    // navigations; only the primary page target updates.
+    page.update({url: 'https://example.com/navigated'});
+    await h.flush();
+    expect(tabTarget.url()).toBe('https://example.com/navigated');
+
+    // A prerender child must not override the primary child's URL.
+    h.attachChild(tab.tabSessionId, 'page-prerender', 'page', {
+      subtype: 'prerender',
+      url: 'https://example.com/prerender',
+    });
+    await h.flush();
+    expect(tabTarget.url()).toBe('https://example.com/navigated');
+  });
+
+  it('should fall back to the tab target URL when no primary child has a URL', async () => {
+    const h = createHarness();
+    await h.attach();
+    const tab = h.attachTabWithoutPage('main', {
+      url: 'https://example.com/tab',
+    });
+    await h.flush();
+
+    const tabTarget = findTarget(h, 'tab-main');
+    expect(tabTarget.url()).toBe('https://example.com/tab');
+
+    // A tab with only a prerender child still falls back to its own URL.
+    h.attachChild(tab.tabSessionId, 'page-prerender', 'page', {
+      subtype: 'prerender',
+      url: 'https://example.com/prerender',
+    });
+    await h.flush();
+    expect(tabTarget.url()).toBe('https://example.com/tab');
+
+    // A primary child with an empty URL also falls back to the tab's own URL.
+    const page = h.attachChild(tab.tabSessionId, 'page-main', 'page', {
+      url: '',
+    });
+    await h.flush();
+    expect(tabTarget.url()).toBe('https://example.com/tab');
+
+    page.update({url: 'https://example.com/live'});
+    await h.flush();
+    expect(tabTarget.url()).toBe('https://example.com/live');
   });
 
   it('should emit targetchanged for tab and page targets when the URL changes', async () => {

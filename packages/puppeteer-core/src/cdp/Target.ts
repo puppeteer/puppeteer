@@ -293,6 +293,9 @@ export class CdpTarget extends Target {
   }
 
   override url(): string {
+    if (this.type() === TargetType.TAB) {
+      return this._primaryChildTarget()?.url() || this.#targetInfo.url;
+    }
     return this.#targetInfo.url;
   }
 
