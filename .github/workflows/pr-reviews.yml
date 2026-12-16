@@ -1,0 +1,286 @@
+name: 'PR Reviews'
+
+# Declare default permissions as read only.
+permissions:
+  contents: read
+
+# This workflow never checks out or executes PR code; it only queries GitHub APIs
+# from the default branch to prevent workflow self-modification and fork token 403s.
+on: # zizmor: ignore[dangerous-triggers]
+  pull_request_target:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+  workflow_run:
+    workflows:
+      - 'PR Reviews Trigger'
+    types:
+      - completed
+
+concurrency:
+  group: pr-reviews-${{ github.event.pull_request.head.repo.full_name || github.event.workflow_run.head_repository.full_name || github.run_id }}-${{ github.event.pull_request.head.ref || github.event.workflow_run.head_branch || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  verify-reviews:
+    name: 'Verify PR reviews'
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Verify required approvals
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const {owner, repo} = context.repo;
+            const statusContext = '[Required] Verify PR reviews';
+            const writePermissions = new Set(['admin', 'write', 'maintain']);
+            const decisiveReviewStates = new Set([
+              'APPROVED',
+              'CHANGES_REQUESTED',
+              'DISMISSED',
+            ]);
+            const permissionCache = new Map();
+
+            async function setCommitStatus(sha, state, description) {
+              await github.rest.repos.createCommitStatus({
+                owner,
+                repo,
+                sha,
+                state,
+                context: statusContext,
+                description,
+                target_url: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
+              });
+            }
+
+            async function hasWriteAccess(username) {
+              if (!username) {
+                return false;
+              }
+              if (permissionCache.has(username)) {
+                return permissionCache.get(username);
+              }
+              try {
+                const {data} =
+                  await github.rest.repos.getCollaboratorPermissionLevel({
+                    owner,
+                    repo,
+                    username,
+                  });
+                const result = writePermissions.has(data.permission);
+                permissionCache.set(username, result);
+                return result;
+              } catch (error) {
+                if (error.status === 404) {
+                  permissionCache.set(username, false);
+                  return false;
+                }
+                throw error;
+              }
+            }
+
+            async function resolvePullRequestNumbers() {
+              if (context.eventName === 'pull_request_target') {
+                const pullNumber = context.payload.pull_request?.number;
+                return pullNumber ? [pullNumber] : [];
+              }
+
+              if (context.eventName === 'workflow_run') {
+                const workflowRun = context.payload.workflow_run;
+                if (!workflowRun) {
+                  return [];
+                }
+
+                // GitHub marks an all-skipped workflow_run as conclusion === 'success'.
+                const {data: jobsData} =
+                  await github.rest.actions.listJobsForWorkflowRun({
+                    owner,
+                    repo,
+                    run_id: workflowRun.id,
+                  });
+                if (
+                  jobsData.jobs.length > 0 &&
+                  jobsData.jobs.every(job => job.conclusion === 'skipped')
+                ) {
+                  core.info(
+                    `Triggering workflow run ${workflowRun.id} had all jobs skipped. Skipping.`,
+                  );
+                  return [];
+                }
+
+                const linkedNumbers = (workflowRun.pull_requests ?? [])
+                  .map(pr => pr?.number)
+                  .filter(Boolean);
+                if (linkedNumbers.length > 0) {
+                  return [...new Set(linkedNumbers)];
+                }
+
+                const headOwner = workflowRun.head_repository?.owner?.login;
+                const headBranch = workflowRun.head_branch;
+                const headSha = workflowRun.head_sha;
+                if (!headOwner || !headBranch) {
+                  return [];
+                }
+
+                const pulls = await github.paginate(github.rest.pulls.list, {
+                  owner,
+                  repo,
+                  state: 'open',
+                  head: `${headOwner}:${headBranch}`,
+                  per_page: 100,
+                });
+                const shaMatched = pulls.filter(pr => pr.head.sha === headSha);
+                const targets = shaMatched.length > 0 ? shaMatched : pulls;
+                return [...new Set(targets.map(pr => pr.number))];
+              }
+
+              return [];
+            }
+
+            async function verifyPullRequest(pullRequest) {
+              if (pullRequest.state !== 'open') {
+                core.info(
+                  `PR #${pullRequest.number} is ${pullRequest.state}. Skipping.`,
+                );
+                return;
+              }
+
+              const pullNumber = pullRequest.number;
+              const headSha = pullRequest.head.sha;
+              const author = pullRequest.user?.login;
+
+              const authorHasWriteAccess = await hasWriteAccess(author);
+              const requiredApprovals = authorHasWriteAccess ? 1 : 2;
+              core.info(
+                `PR #${pullNumber} (head ${headSha}) author @${author} ${authorHasWriteAccess ? 'has' : 'does not have'} write access. Required approvals: ${requiredApprovals}.`,
+              );
+
+              const [commits, reviews] = await Promise.all([
+                github.paginate(github.rest.pulls.listCommits, {
+                  owner,
+                  repo,
+                  pull_number: pullNumber,
+                  per_page: 100,
+                }),
+                github.paginate(github.rest.pulls.listReviews, {
+                  owner,
+                  repo,
+                  pull_number: pullNumber,
+                  per_page: 100,
+                }),
+              ]);
+
+              if (pullRequest.commits > commits.length) {
+                const description = `Cannot verify commit authors: PR has ${pullRequest.commits} commits (API limit is ${commits.length}).`;
+                core.info(description);
+                await setCommitStatus(headSha, 'failure', description);
+                return;
+              }
+
+              // Exclude PR opener and any commit authors/committers from approving.
+              const excludedApprovers = new Set();
+              if (author) {
+                excludedApprovers.add(author);
+              }
+              for (const commit of commits) {
+                if (commit.author?.login) {
+                  excludedApprovers.add(commit.author.login);
+                }
+                if (
+                  commit.committer?.login &&
+                  commit.committer.login !== 'web-flow'
+                ) {
+                  excludedApprovers.add(commit.committer.login);
+                }
+              }
+
+              // Sort submitted reviews chronologically by submitted_at (tie-break by id).
+              const submittedReviews = reviews
+                .filter(review => Boolean(review.submitted_at))
+                .sort((a, b) => {
+                  const timeDiff =
+                    Date.parse(a.submitted_at) - Date.parse(b.submitted_at);
+                  return timeDiff !== 0 ? timeDiff : a.id - b.id;
+                });
+
+              // Track the latest decisive review per reviewer.
+              // COMMENTED reviews do not clear a prior APPROVED or CHANGES_REQUESTED state.
+              const latestReviewByUser = new Map();
+              for (const review of submittedReviews) {
+                const reviewer = review.user?.login;
+                if (!reviewer || !decisiveReviewStates.has(review.state)) {
+                  continue;
+                }
+                latestReviewByUser.set(reviewer, {
+                  state: review.state,
+                  commitId: review.commit_id,
+                });
+              }
+
+              const validApprovers = [];
+              for (const [reviewer, review] of latestReviewByUser) {
+                if (review.state !== 'APPROVED') {
+                  continue;
+                }
+                if (excludedApprovers.has(reviewer)) {
+                  core.info(
+                    `Ignoring approval from @${reviewer}: user authored or committed code in this PR.`,
+                  );
+                  continue;
+                }
+                if (review.commitId !== headSha) {
+                  core.info(
+                    `Ignoring approval from @${reviewer}: approval is for ${review.commitId}, not head ${headSha}.`,
+                  );
+                  continue;
+                }
+                if (await hasWriteAccess(reviewer)) {
+                  validApprovers.push(reviewer);
+                } else {
+                  core.info(
+                    `Ignoring approval from @${reviewer}: user does not have write access.`,
+                  );
+                }
+              }
+
+              core.info(
+                `PR #${pullNumber}: found ${validApprovers.length} valid approval(s) from users with write access${validApprovers.length > 0 ? `: ${validApprovers.map(u => `@${u}`).join(', ')}` : ''}.`,
+              );
+
+              const passed = validApprovers.length >= requiredApprovals;
+              const description = passed
+                ? `Approved by ${validApprovers.length}/${requiredApprovals} required write-access reviewer(s).`
+                : `Requires ${requiredApprovals} write-access approval(s) on HEAD (${validApprovers.length} found).`;
+
+              await setCommitStatus(
+                headSha,
+                passed ? 'success' : 'failure',
+                description,
+              );
+            }
+
+            const pullNumbers = await resolvePullRequestNumbers();
+            if (pullNumbers.length === 0) {
+              core.info('No matching open pull requests found. Skipping.');
+              return;
+            }
+            const pullRequests = await Promise.all(
+              pullNumbers.map(async pullNumber => {
+                const {data} = await github.rest.pulls.get({
+                  owner,
+                  repo,
+                  pull_number: pullNumber,
+                });
+                return data;
+              }),
+            );
+            for (const pullRequest of pullRequests) {
+              await verifyPullRequest(pullRequest);
+            }
