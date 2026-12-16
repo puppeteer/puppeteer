@@ -51,7 +51,7 @@ A list of [URLPattern](https://urlpattern.spec.whatwg.org/) strings to allow. Mu
 
 **Remarks:**
 
-The allowlist does not apply to WebTransport and to TURN over TCP at this time. It blocks all WebRTC traffic over UDP. See [ConnectOptions.allowlist](./puppeteer.connectoptions.md#allowlist).
+URL patterns do not apply to WebRTC and P2P traffic. Setting an allowlist sets `blockP2P` (requires Chrome 161+) and blocks all WebRTC and P2P traffic. See [ConnectOptions.allowlist](./puppeteer.connectoptions.md#allowlist).
 
 </td><td>
 
@@ -74,7 +74,7 @@ A list of [URLPattern](https://urlpattern.spec.whatwg.org/) strings to block. Mu
 
 **Remarks:**
 
-The blocklist does not apply to WebTransport and WebRTC at this time. See [ConnectOptions.blocklist](./puppeteer.connectoptions.md#blocklist).
+URL patterns do not apply to WebRTC and P2P traffic. Setting a blocklist sets `blockP2P` (requires Chrome 161+) and blocks all WebRTC and P2P traffic. See [ConnectOptions.blocklist](./puppeteer.connectoptions.md#blocklist).
 
 </td><td>
 

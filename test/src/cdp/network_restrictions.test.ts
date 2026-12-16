@@ -1694,6 +1694,13 @@ describe('Network Restrictions', function () {
           );
         });
       }
+
+      it('should not connect WebRTC peers', async () => {
+        const {page, server} = state;
+        await page.goto(server.PREFIX + '/empty.html');
+
+        expect(await connectWebRtcPeers(page, NO_TRAFFIC_TIMEOUT)).toBe(false);
+      });
     });
 
     describe('allowlist', () => {
@@ -1734,6 +1741,28 @@ describe('Network Restrictions', function () {
         const {page, server} = await getTestState();
         await page.goto(server.PREFIX + '/empty.html');
 
+        expect(await connectWebRtcPeers(page)).toBe(true);
+      });
+    });
+
+    describe('dynamic restrictions', () => {
+      afterEach(async () => {
+        const {browser} = await getTestState({skipLaunch: true});
+        await browser?.restrictNetwork(null);
+      });
+
+      it('applies and clears WebRTC restrictions via restrictNetwork', async () => {
+        const {page, server, browser} = await getTestState();
+        await page.goto(server.PREFIX + '/empty.html');
+
+        expect(await connectWebRtcPeers(page)).toBe(true);
+
+        await browser.restrictNetwork({
+          blocklist: ['*://127.0.0.1:*/*'],
+        });
+        expect(await connectWebRtcPeers(page, NO_TRAFFIC_TIMEOUT)).toBe(false);
+
+        await browser.restrictNetwork(null);
         expect(await connectWebRtcPeers(page)).toBe(true);
       });
     });

@@ -574,8 +574,9 @@ export interface NetworkRestrictions {
    * Passing `[]` or omitting this option means no restriction.
    *
    * @remarks
-   * The blocklist does not apply to WebTransport and WebRTC at this time.
-   * See {@link ConnectOptions.blocklist}.
+   * URL patterns do not apply to WebRTC and P2P traffic. Setting a blocklist
+   * sets `blockP2P` (requires Chrome 161+) and blocks all WebRTC and P2P
+   * traffic. See {@link ConnectOptions.blocklist}.
    */
   blocklist?: string[];
   /**
@@ -584,9 +585,9 @@ export interface NetworkRestrictions {
    * Passing `[]` or omitting this option means no restriction.
    *
    * @remarks
-   * The allowlist does not apply to WebTransport and to TURN over TCP at
-   * this time. It blocks all WebRTC traffic over UDP.
-   * See {@link ConnectOptions.allowlist}.
+   * URL patterns do not apply to WebRTC and P2P traffic. Setting an allowlist
+   * sets `blockP2P` (requires Chrome 161+) and blocks all WebRTC and P2P
+   * traffic. See {@link ConnectOptions.allowlist}.
    */
   allowlist?: string[];
 }
@@ -803,7 +804,7 @@ export abstract class Browser extends EventEmitter<BrowserEvents> {
    * compared to launching the browser with network restrictions, where such targets
    * are detached immediately upon initial attach.
    *
-   * The restrictions have the same WebTransport and WebRTC limitations as
+   * The restrictions have the same WebRTC/P2P limitations as
    * {@link ConnectOptions.blocklist} and {@link ConnectOptions.allowlist}.
    *
    * @experimental

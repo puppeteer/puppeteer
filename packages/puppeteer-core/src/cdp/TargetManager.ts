@@ -807,10 +807,16 @@ export class TargetManager
       offline = true;
     }
 
+    const blockP2P = this.#hasNetworkRules();
+
     promises.push(
       session.send('Network.emulateNetworkConditionsByRule', {
         offline,
         matchedNetworkConditions,
+        // TODO: remove @ts-expect-error once devtools-protocol includes
+        // blockP2P on Network.emulateNetworkConditionsByRule.
+        // @ts-expect-error blockP2P is not in devtools-protocol yet.
+        blockP2P,
       }),
     );
     return Promise.all(promises).catch(error => {

@@ -123,7 +123,7 @@
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome"],
     "expectations": ["FAIL"],
-    "comment": "Chrome applies only the global rule (empty urlPattern) of Network.emulateNetworkConditionsByRule to p2p connections. The blocklist has no global rule, so the browser sends WebTransport packets and WebRTC STUN and TURN requests to hosts in the blocklist. WebTransport is already fixed in Chromium. Narrow this expectation to the WebRTC tests once the pinned Chrome version includes the fix."
+    "comment": "Requires Chrome 161+ with blockP2P support in Network.emulateNetworkConditionsByRule. Remove once the pinned Chrome version includes it."
   },
   {
     "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions WebSocket * should fail WebSocket connections from a shared worker to *",
@@ -553,13 +553,20 @@
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome"],
     "expectations": ["FAIL"],
-    "comment": "Chrome does not apply the global offline rule of Network.emulateNetworkConditionsByRule to TURN over TCP, so the browser opens TCP connections to TURN servers that are not in the allowlist."
+    "comment": "Requires Chrome 161+ with blockP2P support in Network.emulateNetworkConditionsByRule. Remove once the pinned Chrome version includes it."
   },
   {
     "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions WebRTC and WebTransport blocklist should not send WebTransport packets to hosts in the blocklist",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome"],
     "expectations": ["PASS"]
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions WebRTC and WebTransport dynamic restrictions applies and clears WebRTC restrictions via restrictNetwork",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome"],
+    "expectations": ["FAIL"],
+    "comment": "Requires Chrome 161+ with blockP2P support in Network.emulateNetworkConditionsByRule. Remove once the pinned Chrome version includes it."
   },
   {
     "testIdPattern": "[cdp/network.test] network Page.setRequestInterception should work with internal redirects not paused by Fetch.requestPaused",
