@@ -33,6 +33,19 @@ const CRF_VALUE = 30;
 const DEFAULT_FPS = 30;
 
 /**
+ * Returns the VP9 `-cpu-used` value: `cpuUsed` when given, otherwise half the
+ * CPU count, at most `8`.
+ *
+ * @internal
+ */
+export function getCpuUsed(
+  cpuUsed: number | undefined,
+  cpuCount: number = os.cpus().length,
+): number {
+  return cpuUsed ?? Math.min(cpuCount / 2, 8);
+}
+
+/**
  * Computes how many encoder frames to emit for a captured frame that spans
  * `[previousTimestamp, timestamp]`, so that the cumulative number of emitted
  * frames tracks a constant-`fps` grid anchored at `startTimestamp`.
@@ -74,6 +87,7 @@ export interface ScreenRecorderOptions {
   loop?: number;
   delay?: number;
   quality?: number;
+  cpuUsed?: number;
   colors?: number;
   scale?: number;
 }
@@ -109,6 +123,7 @@ export class ScreenRecorder extends PassThrough {
       loop,
       delay,
       quality,
+      cpuUsed,
       colors,
     }: ScreenRecorderOptions = {},
     logger?: Logger,
@@ -154,6 +169,7 @@ export class ScreenRecorder extends PassThrough {
       loop,
       delay,
       quality,
+      getCpuUsed(cpuUsed),
       colors,
     );
     const vf = formatArgs.indexOf('-vf');
@@ -265,6 +281,7 @@ export class ScreenRecorder extends PassThrough {
     loop: number,
     delay: number,
     quality: number,
+    cpuUsed: number,
     colors: number,
   ): string[] {
     const libvpx = [
@@ -276,7 +293,7 @@ export class ScreenRecorder extends PassThrough {
         '-deadline',
         'realtime',
         '-cpu-used',
-        `${Math.min(os.cpus().length / 2, 8)}`,
+        `${cpuUsed}`,
       ],
     ];
     switch (format) {

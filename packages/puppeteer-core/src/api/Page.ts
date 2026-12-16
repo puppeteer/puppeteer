@@ -451,6 +451,18 @@ export interface ScreencastOptions {
    */
   quality?: number;
   /**
+   * Specifies the VP9 encoder speed
+   * ({@link https://trac.ffmpeg.org/wiki/Encode/VP9 | `-cpu-used`}) as an
+   * integer between `0`–`8`, used for `webm` and `mp4`. Higher values encode
+   * faster at the cost of quality per bit.
+   *
+   * The encoder runs on a single thread, so raising this value is the main way
+   * to keep encoding in step with the recording on slower or smaller machines.
+   *
+   * @defaultValue Half the number of CPUs reported by `os.cpus()`, at most `8`.
+   */
+  cpuUsed?: number;
+  /**
    * Specifies the maximum number of
    * {@link https://ffmpeg.org/ffmpeg-filters.html#palettegen | palette}
    * colors to quantize, with GIF limited to `256`.
@@ -2799,6 +2811,14 @@ export abstract class Page extends EventEmitter<PageEvents> {
     }
     if (options.scale !== undefined && options.scale <= 0) {
       throw new Error(`\`scale\` must be greater than 0.`);
+    }
+    if (
+      options.cpuUsed !== undefined &&
+      (!Number.isInteger(options.cpuUsed) ||
+        options.cpuUsed < 0 ||
+        options.cpuUsed > 8)
+    ) {
+      throw new Error(`\`cpuUsed\` must be an integer between 0 and 8.`);
     }
 
     if (options.path && environment.value.path) {

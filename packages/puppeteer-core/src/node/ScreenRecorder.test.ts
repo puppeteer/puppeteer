@@ -8,9 +8,23 @@ import {describe, it} from 'node:test';
 
 import expect from 'expect';
 
-import {countFrames} from './ScreenRecorder.js';
+import {countFrames, getCpuUsed} from './ScreenRecorder.js';
 
 describe('ScreenRecorder', () => {
+  describe('getCpuUsed', () => {
+    it('uses the given value', () => {
+      expect(getCpuUsed(8, 4)).toBe(8);
+      expect(getCpuUsed(0, 16)).toBe(0);
+    });
+
+    it('falls back to half the CPU count, at most 8', () => {
+      expect(getCpuUsed(undefined, 4)).toBe(2);
+      expect(getCpuUsed(undefined, 12)).toBe(6);
+      expect(getCpuUsed(undefined, 16)).toBe(8);
+      expect(getCpuUsed(undefined, 64)).toBe(8);
+    });
+  });
+
   describe('countFrames', () => {
     const FPS = 30;
 

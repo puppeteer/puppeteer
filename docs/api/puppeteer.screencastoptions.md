@@ -56,6 +56,29 @@ Specifies the maximum number of [palette](https://ffmpeg.org/ffmpeg-filters.html
 </td></tr>
 <tr><td>
 
+<span id="cpuused">cpuUsed</span>
+
+</td><td>
+
+`optional`
+
+</td><td>
+
+number
+
+</td><td>
+
+Specifies the VP9 encoder speed ([`-cpu-used`](https://trac.ffmpeg.org/wiki/Encode/VP9)) as an integer between `0`–`8`, used for `webm` and `mp4`. Higher values encode faster at the cost of quality per bit.
+
+The encoder runs on a single thread, so raising this value is the main way to keep encoding in step with the recording on slower or smaller machines.
+
+</td><td>
+
+Half the number of CPUs reported by `os.cpus()`, at most `8`.
+
+</td></tr>
+<tr><td>
+
 <span id="crop">crop</span>
 
 </td><td>

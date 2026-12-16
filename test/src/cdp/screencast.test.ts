@@ -132,6 +132,12 @@ describe('Screencasts', function () {
       await expect(page.screencast({quality: 0})).rejects.toBeDefined();
       await expect(page.screencast({quality: -1})).rejects.toBeDefined();
 
+      for (const cpuUsed of [-1, 9, 1.5, NaN]) {
+        await expect(page.screencast({cpuUsed})).rejects.toThrow(
+          '`cpuUsed` must be an integer between 0 and 8.',
+        );
+      }
+
       await expect(page.screencast({colors: 0})).rejects.toBeDefined();
       await expect(page.screencast({colors: -1})).rejects.toBeDefined();
 
