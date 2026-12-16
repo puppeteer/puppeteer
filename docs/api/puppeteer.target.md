@@ -246,6 +246,14 @@ See [docs](https://developer.chrome.com/extensions/background_pages) for more in
 
 </td><td>
 
+Returns the URL of the target.
+
+**Remarks:**
+
+For a `"tab"` target with CDP, `url()` returns the URL of its primary child target and falls back to the tab target's own URL when no primary child has a URL (for example, when the tab is unloaded).
+
+During normal navigations, `targetchanged` fires on the `"page"` target and not on the `"tab"` target. Callers using [Browser.waitForTarget()](./puppeteer.browser.waitfortarget.md) to wait for a URL should therefore match the `"page"` target.
+
 </td></tr>
 <tr><td>
 
