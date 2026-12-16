@@ -9,34 +9,62 @@ import {
 } from 'puppeteer-core/lib/puppeteer/puppeteer-core-browser.js';
 
 globalThis.testConnect = async url => {
-  const tab = await chrome.tabs.create({
-    url,
+  // Register the listener before creating the tab so we do not miss the
+  // 'complete' event if the tab finishes loading before tabs.create resolves.
+  const completedTabIds = new Set();
+  let targetTabId;
+  let resolveLoaded;
+  const loaded = new Promise(resolve => {
+    resolveLoaded = resolve;
   });
 
-  // Wait for the new tab to load before connecting.
-  await new Promise(resolve => {
-    function listener(tabId, changeInfo) {
-      if (tabId === tab.id && changeInfo.status === 'complete') {
-        chrome.tabs.onUpdated.removeListener(listener);
-        resolve();
-      }
+  function listener(tabId, changeInfo) {
+    if (changeInfo.status !== 'complete') {
+      return;
     }
-    chrome.tabs.onUpdated.addListener(listener);
-  });
+    if (tabId === targetTabId) {
+      resolveLoaded();
+    } else {
+      completedTabIds.add(tabId);
+    }
+  }
+
+  chrome.tabs.onUpdated.addListener(listener);
+  let tab;
+  try {
+    tab = await chrome.tabs.create({
+      url,
+    });
+    targetTabId = tab.id;
+    if (
+      tab.status === 'complete' ||
+      completedTabIds.has(tab.id) ||
+      (await chrome.tabs.get(tab.id)).status === 'complete'
+    ) {
+      resolveLoaded();
+    }
+    await loaded;
+  } finally {
+    chrome.tabs.onUpdated.removeListener(listener);
+  }
 
   const browser = await connect({
     transport: await ExtensionTransport.connectTab(tab.id),
   });
-  const [page] = await browser.pages();
-  const title = await page.evaluate(() => {
-    return document.title;
-  });
-  const frame = await page.waitForFrame(frame => {
-    return frame.url().endsWith('iframe.html');
-  });
-  const frameTitle = await frame.evaluate(() => {
-    return document.title;
-  });
-  await page.waitForNetworkIdle();
-  return title + '|' + frameTitle;
+  try {
+    const [page] = await browser.pages();
+    const title = await page.evaluate(() => {
+      return document.title;
+    });
+    const frame = await page.waitForFrame(frame => {
+      return frame.url().endsWith('iframe.html');
+    });
+    const frameTitle = await frame.evaluate(() => {
+      return document.title;
+    });
+    await page.waitForNetworkIdle();
+    return title + '|' + frameTitle;
+  } finally {
+    await browser.disconnect();
+  }
 };
