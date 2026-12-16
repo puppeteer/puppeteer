@@ -414,6 +414,14 @@ export function parsePDFOptions(
     parsed.tagged = true;
   }
 
+  // Chrome uses its default template when an empty one is passed.
+  if (options.headerTemplate === '') {
+    parsed.headerTemplate = '<span></span>';
+  }
+  if (options.footerTemplate === '') {
+    parsed.footerTemplate = '<span></span>';
+  }
+
   return parsed;
 }
 

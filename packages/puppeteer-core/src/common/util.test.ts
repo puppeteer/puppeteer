@@ -67,6 +67,16 @@ describe('util', () => {
       expect(parsed.waitForFonts).toBe(true);
     });
 
+    it('does not send empty header and footer templates (#2027)', () => {
+      const parsed = parsePDFOptions({
+        displayHeaderFooter: true,
+        headerTemplate: '',
+        footerTemplate: '',
+      });
+      expect(parsed.headerTemplate).not.toBe('');
+      expect(parsed.footerTemplate).not.toBe('');
+    });
+
     it('uses default dimension in lengthUnit when only width or height is omitted', () => {
       expect(parsePDFOptions({width: '5in'})).toMatchObject({
         width: 5,
