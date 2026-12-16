@@ -107,6 +107,25 @@ describe('input tests', function () {
       ]);
       expect(chooser).toBeTruthy();
     });
+    it('should work when file input is in an iframe', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(
+        html`<iframe srcdoc="<input type='file' />"></iframe>`,
+      );
+      const frame = page.frames()[1]!;
+      await frame.waitForSelector('input');
+      const [chooser] = await Promise.all([
+        page.waitForFileChooser(),
+        frame.click('input'),
+      ]);
+      await chooser.accept([FILE_TO_UPLOAD]);
+      expect(
+        await frame.$eval('input', input => {
+          return input.files!.length;
+        }),
+      ).toBe(1);
+    });
     it('should work when file input is not attached to DOM', async () => {
       const {page} = await getTestState();
 

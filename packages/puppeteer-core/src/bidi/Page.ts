@@ -759,33 +759,36 @@ export class BidiPage extends Page {
       );
     }
 
-    this.#frame.browsingContext.once('filedialogopened', info => {
-      if (!info.element) {
-        return;
-      }
-      const chooser = new FileChooser(
-        BidiElementHandle.from<HTMLInputElement>(
-          {
-            sharedId: info.element.sharedId,
-            handle: info.element.handle,
-            type: 'node',
-          },
-          this.#frame.mainRealm(),
-        ),
-        info.multiple,
-      );
-      for (const deferred of this.#fileChooserDeferreds) {
-        deferred.resolve(chooser);
-        this.#fileChooserDeferreds.delete(deferred);
-      }
-    });
-
     try {
       return await deferred.valueOrThrow();
     } catch (error) {
       this.#fileChooserDeferreds.delete(deferred);
       throw error;
     }
+  }
+
+  /**
+   * @internal
+   */
+  _onFileDialogOpened(frame: BidiFrame, info: Bidi.Input.FileDialogInfo): void {
+    if (!info.element || !this.#fileChooserDeferreds.size) {
+      return;
+    }
+    const chooser = new FileChooser(
+      BidiElementHandle.from<HTMLInputElement>(
+        {
+          sharedId: info.element.sharedId,
+          handle: info.element.handle,
+          type: 'node',
+        },
+        frame.mainRealm(),
+      ),
+      info.multiple,
+    );
+    for (const deferred of this.#fileChooserDeferreds) {
+      deferred.resolve(chooser);
+    }
+    this.#fileChooserDeferreds.clear();
   }
 
   override workers(): BidiWebWorker[] {
