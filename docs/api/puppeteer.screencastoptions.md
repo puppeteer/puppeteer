@@ -68,7 +68,7 @@ number
 
 </td><td>
 
-Specifies the VP9 encoder speed ([`-cpu-used`](https://trac.ffmpeg.org/wiki/Encode/VP9)) as an integer between `0`–`8`, used for `webm` and `mp4`. Higher values encode faster at the cost of quality per bit.
+Specifies the VP9 encoder speed ([\`-cpu-used\`](https://trac.ffmpeg.org/wiki/Encode/VP9)) as an integer between `0`–`8`, used for `webm` and `mp4`. Higher values encode faster at the cost of quality per bit.
 
 The encoder runs on a single thread, so raising this value is the main way to keep encoding in step with the recording on slower or smaller machines.
 

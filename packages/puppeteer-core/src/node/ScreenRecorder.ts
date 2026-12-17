@@ -289,12 +289,7 @@ export class ScreenRecorder extends PassThrough {
       // Sets the quality. Lower the better.
       ['-crf', `${quality}`],
       // Sets the quality and how efficient the compression will be.
-      [
-        '-deadline',
-        'realtime',
-        '-cpu-used',
-        `${cpuUsed}`,
-      ],
+      ['-deadline', 'realtime', '-cpu-used', `${cpuUsed}`],
     ];
     switch (format) {
       case 'webm':
