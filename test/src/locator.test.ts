@@ -359,26 +359,36 @@ describe('Locator', function () {
 
       it('should include the error of the last attempt when timing out', async () => {
         const {page} = await getTestState();
-
-        await page.setViewport({width: 500, height: 500});
-        await page.setContent(html`
-          <button onclick="this.innerText = 'clicked';">test</button>
-          <div
-            id="overlay"
-            style="position: fixed; inset: 0;"
-          ></div>
-        `);
-        const error = await page
-          .locator('button')
-          .setTimeout(500)
-          .click()
-          .catch(error_ => {
+        const clock = sinon.useFakeTimers({
+          shouldClearNativeTimers: true,
+          shouldAdvanceTime: true,
+        });
+        try {
+          await page.setViewport({width: 500, height: 500});
+          await page.setContent(html`
+            <button onclick="this.innerText = 'clicked';">test</button>
+            <div
+              id="overlay"
+              style="position: fixed; inset: 0;"
+            ></div>
+          `);
+          const locator = page.locator('button').setTimeout(5000);
+          const secondAttempt = waitForSecondAttempt(locator);
+          const result = locator.click().catch(error_ => {
             return error_;
           });
-        expect(error).toBeInstanceOf(TimeoutError);
-        expect(error.message).toBe('Timed out after waiting 500ms');
-        expect(error.cause.message).toBe('Locator.click');
-        expect(error.cause.cause.message).toBe(coveredMessage);
+          // The error of an attempt is recorded before the next attempt
+          // starts, so the cause chain is complete from here on.
+          await secondAttempt;
+          clock.tick(5100);
+          const error = await result;
+          expect(error).toBeInstanceOf(TimeoutError);
+          expect(error.message).toBe('Timed out after waiting 5000ms');
+          expect(error.cause.message).toBe('Locator.click');
+          expect(error.cause.cause.message).toBe(coveredMessage);
+        } finally {
+          clock.restore();
+        }
       });
 
       it('should include the error of the last attempt when aborted', async () => {
