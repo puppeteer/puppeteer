@@ -29,6 +29,7 @@ import {
   retry,
   tap,
   throwIfEmpty,
+  timer,
 } from '../../../third_party/rxjs/rxjs.js';
 import {DEBUG_PREFIXES, type Logger} from '../../common/Debug.js';
 import type {EventType} from '../../common/EventEmitter.js';
@@ -115,6 +116,9 @@ export interface LocatorEvents extends Record<EventType, unknown> {
  * whole operation is retried. Various preconditions for a successful action are
  * checked automatically.
  *
+ * If the operation times out or is aborted, the error of the last failed
+ * attempt, if any, is included in the cause chain of the thrown error.
+ *
  * See {@link https://pptr.dev/guides/page-interactions#locators} for details.
  *
  * @public
@@ -191,7 +195,16 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
       }
       candidates.push(timeout(this._timeout, cause));
       return pipe(
-        retry({delay: RETRY_DELAY}),
+        retry({
+          delay: error => {
+            // The timeout and abort errors only tell when the locator gave
+            // up. Keep why the last attempt failed next to the call site.
+            if (cause) {
+              cause.cause = error;
+            }
+            return timer(RETRY_DELAY);
+          },
+        }),
         raceWith<T, never[]>(...candidates),
       );
     },
