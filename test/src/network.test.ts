@@ -361,6 +361,41 @@ describe('network', function () {
       );
     });
 
+    it('should link a request in a parent frame to a script of a child frame', async () => {
+      const {page, server} = await getTestState();
+
+      const requests = new Map<string, HTTPRequest>();
+      page.on('request', request => {
+        requests.set(request.url().split('/').pop()!, request);
+      });
+      const [request] = await Promise.all([
+        page.waitForRequest(server.PREFIX + '/initiator-chain/parent-api'),
+        page.goto(server.PREFIX + '/initiator-chain/child-fetch.html'),
+      ]);
+
+      expect(request.frame()).toBe(page.mainFrame());
+      expect(request.initiatorRequest()).toBe(requests.get('child-fetch.js'));
+      expect(request.initiatorRequest()!.frame()).not.toBe(page.mainFrame());
+    });
+
+    it('should link a main frame navigation to a script of a child frame', async () => {
+      const {page, server} = await getTestState();
+
+      const requests = new Map<string, HTTPRequest>();
+      page.on('request', request => {
+        requests.set(request.url().split('/').pop()!, request);
+      });
+      const [request] = await Promise.all([
+        page.waitForRequest(server.PREFIX + '/initiator-chain/top-next.html'),
+        page
+          .goto(server.PREFIX + '/initiator-chain/top-nav.html')
+          .catch(() => {}),
+      ]);
+
+      expect(request.isNavigationRequest()).toBe(true);
+      expect(request.initiatorRequest()).toBe(requests.get('top-nav.js'));
+    });
+
     it('should follow a fetch made by an injected script', async () => {
       const {page, server} = await getTestState();
 

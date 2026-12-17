@@ -831,29 +831,38 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
 
   /**
    * Looks for a request for the URL in the frame, then in its parent frames,
-   * so that a frame created by a script of its parent is linked to that
-   * script.
+   * then in the other frames of the page. A script of a parent frame can
+   * start a request in a child frame (creating an iframe, calling the
+   * child's `fetch`) and a script of a child frame can start one in a parent
+   * frame (navigating `top`, calling `parent.fetch`).
    */
   #findInitiatorRequest(
     frameId: string,
     frame: Frame | null,
     url: string,
   ): CdpHTTPRequest | null {
-    const request = this.#initiatorCandidates.get(frameId)?.get(url);
-    if (request) {
-      return request;
-    }
+    const searched = new Set<string>();
+    const search = (id: string) => {
+      searched.add(id);
+      return this.#initiatorCandidates.get(id)?.get(url);
+    };
+    let request = search(frameId);
     for (
       let parent = frame?.parentFrame();
-      parent;
+      !request && parent;
       parent = parent.parentFrame()
     ) {
-      const request = this.#initiatorCandidates.get(parent._id)?.get(url);
+      request = search(parent._id);
+    }
+    for (const id of this.#initiatorCandidates.keys()) {
       if (request) {
-        return request;
+        break;
+      }
+      if (!searched.has(id)) {
+        request = search(id);
       }
     }
-    return null;
+    return request ?? null;
   }
 
   /**
