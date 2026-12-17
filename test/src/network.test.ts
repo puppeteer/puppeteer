@@ -306,6 +306,91 @@ describe('network', function () {
     });
   });
 
+  describe('Request.initiatorChain', () => {
+    function chainUrls(request: HTTPRequest | undefined): string[] {
+      return request!.initiatorChain().map(r => {
+        return r.url();
+      });
+    }
+
+    it('should follow script and parser initiators', async () => {
+      const {page, server} = await getTestState();
+
+      const requests = new Map<string, HTTPRequest>();
+      page.on('request', request => {
+        requests.set(request.url().split('/').pop()!, request);
+      });
+      await page.goto(server.PREFIX + '/initiator.html');
+
+      expect(chainUrls(requests.get('initiator.html'))).toEqual([]);
+      expect(chainUrls(requests.get('initiator.js'))).toEqual([
+        server.PREFIX + '/initiator.html',
+      ]);
+      expect(chainUrls(requests.get('injectedfile.js'))).toEqual([
+        server.PREFIX + '/initiator.js',
+        server.PREFIX + '/initiator.html',
+      ]);
+      expect(chainUrls(requests.get('injectedstyle.css'))).toEqual([
+        server.PREFIX + '/initiator.js',
+        server.PREFIX + '/initiator.html',
+      ]);
+      expect(chainUrls(requests.get('script.js'))).toEqual([
+        server.PREFIX + '/frames/frame.html',
+        server.PREFIX + '/initiator.html',
+      ]);
+      expect(requests.get('injectedfile.js')!.initiatorChain()[0]).toBe(
+        requests.get('initiator.js'),
+      );
+    });
+
+    it('should follow a fetch made by an injected script', async () => {
+      const {page, server} = await getTestState();
+
+      const [request] = await Promise.all([
+        page.waitForRequest(server.PREFIX + '/initiator-chain/api'),
+        page.goto(server.PREFIX + '/initiator-chain/index.html'),
+      ]);
+
+      expect(chainUrls(request)).toEqual([
+        server.PREFIX + '/initiator-chain/b.js',
+        server.PREFIX + '/initiator-chain/a.js',
+        server.PREFIX + '/initiator-chain/index.html',
+      ]);
+    });
+
+    it('should work with request interception', async () => {
+      const {page, server} = await getTestState();
+
+      await page.setRequestInterception(true);
+      const requests = new Map<string, HTTPRequest>();
+      page.on('request', request => {
+        requests.set(request.url().split('/').pop()!, request);
+        void request.continue();
+      });
+      await page.goto(server.PREFIX + '/initiator.html');
+
+      expect(chainUrls(requests.get('injectedfile.js'))).toEqual([
+        server.PREFIX + '/initiator.js',
+        server.PREFIX + '/initiator.html',
+      ]);
+    });
+
+    it('should only match requests since the last navigation', async () => {
+      const {page, server} = await getTestState();
+
+      const requests = new Map<string, HTTPRequest>();
+      page.on('request', request => {
+        requests.set(request.url().split('/').pop()!, request);
+      });
+      await page.goto(server.PREFIX + '/initiator.html');
+      const response = await page.goto(server.PREFIX + '/initiator.html');
+
+      const chain = requests.get('injectedfile.js')!.initiatorChain();
+      expect(chain[0]).toBe(requests.get('initiator.js'));
+      expect(chain[1]).toBe(response!.request());
+    });
+  });
+
   describe('Response.fromCache', function () {
     it('should return |false| for non-cached content', async () => {
       const {page, server} = await getTestState();

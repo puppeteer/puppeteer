@@ -96,6 +96,12 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
   #platform?: string;
   #acceptLanguage?: string;
   #userAgentOverrideApplied = false;
+  /**
+   * Document, script and stylesheet requests since the last main frame
+   * navigation, by URL without fragment. The first request for a URL wins,
+   * as in the DevTools Network panel. Used to find a request's initiator.
+   */
+  #initiatorCandidates = new Map<string, CdpHTTPRequest>();
 
   readonly #handlers = [
     ['Fetch.requestPaused', this.#onRequestPaused],
@@ -765,6 +771,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     }
 
     request._fromMemoryCache = fromMemoryCache;
+    this.#trackInitiator(request, event, frame);
     this.#networkEventManager.storeRequest(event.requestId, request);
     this.emit(NetworkManagerEvent.Request, request);
     const interceptionsFinalized = request.finalizeInterceptions();
@@ -774,6 +781,31 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
       void interceptionsFinalized.finally(() => {
         this.#emitLoadingFailed(loadingFailed.client, loadingFailed.event);
       });
+    }
+  }
+
+  #trackInitiator(
+    request: CdpHTTPRequest,
+    event: Protocol.Network.RequestWillBeSentEvent,
+    frame: Frame | null,
+  ): void {
+    const initiatorUrl = initiatorUrlOf(event.initiator);
+    if (initiatorUrl) {
+      request._initiatorRequest =
+        this.#initiatorCandidates.get(initiatorUrl) ?? null;
+    }
+    if (request.isNavigationRequest() && frame && !frame.parentFrame()) {
+      this.#initiatorCandidates.clear();
+    }
+    if (
+      event.type === 'Document' ||
+      event.type === 'Script' ||
+      event.type === 'Stylesheet'
+    ) {
+      const url = withoutFragment(event.request.url);
+      if (!this.#initiatorCandidates.has(url)) {
+        this.#initiatorCandidates.set(url, request);
+      }
     }
   }
 
@@ -1051,4 +1083,38 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
       request.client = client;
     }
   }
+}
+
+/**
+ * The URL of the resource that started a request, picked as in the DevTools
+ * Network panel: the top frame of the initiator stack for script initiators,
+ * otherwise the initiator URL.
+ */
+function initiatorUrlOf(
+  initiator: Protocol.Network.Initiator | undefined,
+): string | undefined {
+  if (!initiator) {
+    return undefined;
+  }
+  switch (initiator.type) {
+    case 'script': {
+      for (let stack = initiator.stack; stack; stack = stack.parent) {
+        const [topFrame] = stack.callFrames;
+        if (topFrame) {
+          return topFrame.url ? withoutFragment(topFrame.url) : undefined;
+        }
+      }
+      return initiator.url ? withoutFragment(initiator.url) : undefined;
+    }
+    case 'parser':
+    case 'SignedExchange':
+      return initiator.url ? withoutFragment(initiator.url) : undefined;
+    default:
+      return undefined;
+  }
+}
+
+function withoutFragment(url: string): string {
+  const index = url.indexOf('#');
+  return index === -1 ? url : url.slice(0, index);
 }

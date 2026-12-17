@@ -222,6 +222,10 @@ export class BidiHTTPRequest extends HTTPRequest {
     return this.#redirectChain.slice();
   }
 
+  override initiatorChain(): never {
+    throw new UnsupportedOperation('Not available in WebDriver BiDi');
+  }
+
   override worker(): WebWorker | null {
     throw new UnsupportedOperation('Not available in WebDriver BiDi');
   }
