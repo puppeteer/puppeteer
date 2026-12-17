@@ -1876,11 +1876,11 @@
     ]
   },
   {
-    "testIdPattern": "[network.test] network Request.initiatorChain *",
+    "testIdPattern": "[network.test] network Request.initiatorRequest *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["webDriverBiDi"],
     "expectations": ["FAIL"],
-    "comment": "HTTPRequest.initiatorChain is not available in WebDriver BiDi yet"
+    "comment": "HTTPRequest.initiatorRequest is not available in WebDriver BiDi yet"
   },
   {
     "testIdPattern": "[network.test] network Request.initiator should return the initiator",

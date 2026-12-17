@@ -14,7 +14,7 @@ import type {HTTPRequest} from 'puppeteer-core/internal/api/HTTPRequest.js';
 import type {HTTPResponse} from 'puppeteer-core/internal/api/HTTPResponse.js';
 
 import {getTestState, launch, setupTestBrowserHooks} from './mocha-utils.js';
-import {attachFrame, isFavicon, waitEvent} from './utils.js';
+import {attachFrame, isFavicon, navigateFrame, waitEvent} from './utils.js';
 
 describe('network', function () {
   setupTestBrowserHooks();
@@ -306,11 +306,17 @@ describe('network', function () {
     });
   });
 
-  describe('Request.initiatorChain', () => {
+  describe('Request.initiatorRequest', () => {
     function chainUrls(request: HTTPRequest | undefined): string[] {
-      return request!.initiatorChain().map(r => {
-        return r.url();
-      });
+      const urls = [];
+      for (
+        let initiator = request!.initiatorRequest();
+        initiator;
+        initiator = initiator.initiatorRequest()
+      ) {
+        urls.push(initiator.url());
+      }
+      return urls;
     }
 
     it('should follow script and parser initiators', async () => {
@@ -322,24 +328,36 @@ describe('network', function () {
       });
       await page.goto(server.PREFIX + '/initiator.html');
 
-      expect(chainUrls(requests.get('initiator.html'))).toEqual([]);
-      expect(chainUrls(requests.get('initiator.js'))).toEqual([
-        server.PREFIX + '/initiator.html',
-      ]);
+      expect(requests.get('initiator.html')!.initiatorRequest()).toBe(null);
+      expect(requests.get('initiator.js')!.initiatorRequest()).toBe(
+        requests.get('initiator.html'),
+      );
+      expect(requests.get('injectedfile.js')!.initiatorRequest()).toBe(
+        requests.get('initiator.js'),
+      );
+      expect(requests.get('injectedstyle.css')!.initiatorRequest()).toBe(
+        requests.get('initiator.js'),
+      );
       expect(chainUrls(requests.get('injectedfile.js'))).toEqual([
         server.PREFIX + '/initiator.js',
         server.PREFIX + '/initiator.html',
       ]);
-      expect(chainUrls(requests.get('injectedstyle.css'))).toEqual([
-        server.PREFIX + '/initiator.js',
-        server.PREFIX + '/initiator.html',
-      ]);
-      expect(chainUrls(requests.get('script.js'))).toEqual([
-        server.PREFIX + '/frames/frame.html',
-        server.PREFIX + '/initiator.html',
-      ]);
-      expect(requests.get('injectedfile.js')!.initiatorChain()[0]).toBe(
-        requests.get('initiator.js'),
+    });
+
+    it('should link a frame to the parent document that created it', async () => {
+      const {page, server} = await getTestState();
+
+      const requests = new Map<string, HTTPRequest>();
+      page.on('request', request => {
+        requests.set(request.url().split('/').pop()!, request);
+      });
+      await page.goto(server.PREFIX + '/initiator.html');
+
+      expect(requests.get('frame.html')!.initiatorRequest()).toBe(
+        requests.get('initiator.html'),
+      );
+      expect(requests.get('script.js')!.initiatorRequest()).toBe(
+        requests.get('frame.html'),
       );
     });
 
@@ -385,9 +403,72 @@ describe('network', function () {
       await page.goto(server.PREFIX + '/initiator.html');
       const response = await page.goto(server.PREFIX + '/initiator.html');
 
-      const chain = requests.get('injectedfile.js')!.initiatorChain();
-      expect(chain[0]).toBe(requests.get('initiator.js'));
-      expect(chain[1]).toBe(response!.request());
+      const initiator = requests.get('injectedfile.js')!.initiatorRequest();
+      expect(initiator).toBe(requests.get('initiator.js'));
+      expect(initiator!.initiatorRequest()).toBe(response!.request());
+    });
+
+    it('should match a script URL in the frame that loaded it', async () => {
+      const {page, server} = await getTestState();
+
+      await page.setCacheEnabled(false);
+      const requests: HTTPRequest[] = [];
+      page.on('request', request => {
+        requests.push(request);
+      });
+      await Promise.all([
+        page.waitForRequest(server.PREFIX + '/initiator-chain/api?from=main'),
+        page.waitForRequest(server.PREFIX + '/initiator-chain/api?from=frame'),
+        page.goto(server.PREFIX + '/initiator-chain/shared.html'),
+      ]);
+
+      const shared = requests.filter(request => {
+        return request.url().endsWith('/shared.js');
+      });
+      expect(shared).toHaveLength(2);
+      const [mainScript, frameScript] = shared;
+      expect(mainScript!.frame()).toBe(page.mainFrame());
+      expect(frameScript!.frame()).not.toBe(page.mainFrame());
+      const byUrl = (suffix: string) => {
+        return requests.find(request => {
+          return request.url().endsWith(suffix);
+        })!;
+      };
+      expect(byUrl('api?from=main').initiatorRequest()).toBe(mainScript);
+      expect(byUrl('api?from=frame').initiatorRequest()).toBe(frameScript);
+    });
+
+    it('should only match requests since the last frame navigation', async () => {
+      const {page, server} = await getTestState();
+
+      await page.setCacheEnabled(false);
+      const requests: HTTPRequest[] = [];
+      page.on('request', request => {
+        requests.push(request);
+      });
+      await Promise.all([
+        page.waitForRequest(server.PREFIX + '/initiator-chain/api?from=frame'),
+        page.goto(server.PREFIX + '/initiator-chain/shared.html'),
+      ]);
+      await Promise.all([
+        page.waitForRequest(server.PREFIX + '/initiator-chain/api?from=frame'),
+        navigateFrame(page, 'frame1', './shared-frame.html'),
+      ]);
+
+      const inFrame = (suffix: string) => {
+        return requests.filter(request => {
+          return (
+            request.url().endsWith(suffix) &&
+            request.frame() !== page.mainFrame()
+          );
+        });
+      };
+      const scripts = inFrame('/shared.js');
+      const fetches = inFrame('api?from=frame');
+      expect(scripts).toHaveLength(2);
+      expect(fetches).toHaveLength(2);
+      expect(fetches[0]!.initiatorRequest()).toBe(scripts[0]);
+      expect(fetches[1]!.initiatorRequest()).toBe(scripts[1]);
     });
   });
 

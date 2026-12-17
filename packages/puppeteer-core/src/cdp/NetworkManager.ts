@@ -97,11 +97,13 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
   #acceptLanguage?: string;
   #userAgentOverrideApplied = false;
   /**
-   * Document, script and stylesheet requests since the last main frame
-   * navigation, by URL without fragment. The first request for a URL wins,
-   * as in the DevTools Network panel. Used to find a request's initiator.
+   * Document, script and stylesheet requests of the current document of each
+   * frame, by frame id and then by URL without fragment. The first request
+   * for a URL wins, as in the DevTools Network panel. Used to find a
+   * request's initiator. A frame's entry is dropped when the frame navigates
+   * or detaches.
    */
-  #initiatorCandidates = new Map<string, CdpHTTPRequest>();
+  #initiatorCandidates = new Map<string, Map<string, CdpHTTPRequest>>();
 
   readonly #handlers = [
     ['Fetch.requestPaused', this.#onRequestPaused],
@@ -789,24 +791,76 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     event: Protocol.Network.RequestWillBeSentEvent,
     frame: Frame | null,
   ): void {
+    const frameId = event.frameId;
+    if (!frameId) {
+      return;
+    }
     const initiatorUrl = initiatorUrlOf(event.initiator);
     if (initiatorUrl) {
-      request._initiatorRequest =
-        this.#initiatorCandidates.get(initiatorUrl) ?? null;
+      request._initiatorRequest = this.#findInitiatorRequest(
+        frameId,
+        frame,
+        initiatorUrl,
+      );
     }
-    if (request.isNavigationRequest() && frame && !frame.parentFrame()) {
-      this.#initiatorCandidates.clear();
+    // Resolve the initiator first: a navigation is often started by a script
+    // of the document that it replaces.
+    if (request.isNavigationRequest()) {
+      if (frame && !frame.parentFrame()) {
+        this.#initiatorCandidates.clear();
+      } else {
+        this.#initiatorCandidates.delete(frameId);
+      }
     }
     if (
       event.type === 'Document' ||
       event.type === 'Script' ||
       event.type === 'Stylesheet'
     ) {
+      let candidates = this.#initiatorCandidates.get(frameId);
+      if (!candidates) {
+        candidates = new Map();
+        this.#initiatorCandidates.set(frameId, candidates);
+      }
       const url = withoutFragment(event.request.url);
-      if (!this.#initiatorCandidates.has(url)) {
-        this.#initiatorCandidates.set(url, request);
+      if (!candidates.has(url)) {
+        candidates.set(url, request);
       }
     }
+  }
+
+  /**
+   * Looks for a request for the URL in the frame, then in its parent frames,
+   * so that a frame created by a script of its parent is linked to that
+   * script.
+   */
+  #findInitiatorRequest(
+    frameId: string,
+    frame: Frame | null,
+    url: string,
+  ): CdpHTTPRequest | null {
+    const request = this.#initiatorCandidates.get(frameId)?.get(url);
+    if (request) {
+      return request;
+    }
+    for (
+      let parent = frame?.parentFrame();
+      parent;
+      parent = parent.parentFrame()
+    ) {
+      const request = this.#initiatorCandidates.get(parent._id)?.get(url);
+      if (request) {
+        return request;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Forgets the requests of a detached frame.
+   */
+  frameDetached(frameId: string): void {
+    this.#initiatorCandidates.delete(frameId);
   }
 
   #onRequestWillBeSentExtraInfo(

@@ -254,16 +254,8 @@ export class CdpHTTPRequest extends HTTPRequest {
     return this._redirectChain.slice();
   }
 
-  override initiatorChain(): HTTPRequest[] {
-    const chain: HTTPRequest[] = [];
-    const seen = new Set<HTTPRequest>([this]);
-    let request = this._initiatorRequest;
-    while (request && !seen.has(request)) {
-      seen.add(request);
-      chain.push(request);
-      request = request._initiatorRequest;
-    }
-    return chain;
+  override initiatorRequest(): HTTPRequest | null {
+    return this._initiatorRequest;
   }
 
   override failure(): {errorText: string} | null {

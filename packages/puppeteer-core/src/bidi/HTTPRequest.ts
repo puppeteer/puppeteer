@@ -222,7 +222,7 @@ export class BidiHTTPRequest extends HTTPRequest {
     return this.#redirectChain.slice();
   }
 
-  override initiatorChain(): never {
+  override initiatorRequest(): never {
     throw new UnsupportedOperation('Not available in WebDriver BiDi');
   }
 
