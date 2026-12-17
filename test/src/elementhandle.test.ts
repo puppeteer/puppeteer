@@ -366,6 +366,36 @@ describe('ElementHandle specs', function () {
         }),
       ).toBe(true);
     });
+    it('should click an element that is wider than its scroll container', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <div
+          style="width: 150px; height: 200px; position: relative; overflow: auto"
+        >
+          <div
+            style="margin: 30px; width: 600px; height: 75px; position: relative"
+          ></div>
+          <div
+            id="target"
+            style="margin: 30px; width: 600px; height: 75px; position: relative"
+          ></div>
+        </div>
+      `);
+      await page.evaluate(() => {
+        (globalThis as any).clicked = [];
+        document.addEventListener('click', event => {
+          (globalThis as any).clicked.push((event.target as Element).id);
+        });
+      });
+      using target = (await page.$('#target'))!;
+      await target.click();
+      expect(
+        await page.evaluate(() => {
+          return (globalThis as any).clicked;
+        }),
+      ).toEqual(['target']);
+    });
     it('should not work for TextNodes', async () => {
       const {page, server} = await getTestState();
 
@@ -724,6 +754,84 @@ describe('ElementHandle specs', function () {
 
       using handle2 = await frame2.locator('button').waitHandle();
       await expect(handle2.clickablePoint()).rejects.toBeInstanceOf(Error);
+    });
+
+    it('should clip the click box to scroll containers', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <style>
+          body {
+            margin: 0;
+          }
+        </style>
+        <div
+          style="width: 150px; height: 200px; border: 5px solid; overflow: hidden"
+        >
+          <div
+            id="wide"
+            style="width: 600px; height: 75px"
+          ></div>
+        </div>
+      `);
+      using wide = (await page.$('#wide'))!;
+      expect(await wide.clickablePoint()).toEqual({
+        x: 5 + 150 / 2, // border + middle of the visible part
+        y: 5 + 75 / 2, // border + middle point offset
+      });
+    });
+
+    it('should clip absolutely positioned elements to the scroll container that contains them', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <style>
+          body {
+            margin: 0;
+          }
+        </style>
+        <div
+          style="width: 100px; height: 100px; position: relative; overflow: hidden"
+        >
+          <div
+            id="wide"
+            style="position: absolute; left: 50px; top: 0; width: 200px; height: 20px"
+          ></div>
+        </div>
+      `);
+      using wide = (await page.$('#wide'))!;
+      expect(await wide.clickablePoint()).toEqual({
+        x: 50 + 50 / 2, // left + middle of the visible part
+        y: 20 / 2,
+      });
+    });
+
+    it('should not clip positioned elements to scroll containers that do not contain them', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <style>
+          body {
+            margin: 0;
+          }
+        </style>
+        <div style="width: 50px; height: 50px; overflow: hidden">
+          <div
+            id="absolute"
+            style="position: absolute; left: 100px; top: 100px; width: 20px; height: 20px"
+          ></div>
+        </div>
+        <div style="width: 50px; height: 50px; overflow: auto">
+          <div
+            id="fixed"
+            style="position: fixed; left: 200px; top: 100px; width: 20px; height: 20px"
+          ></div>
+        </div>
+      `);
+      using absolute = (await page.$('#absolute'))!;
+      expect(await absolute.clickablePoint()).toEqual({x: 110, y: 110});
+      using fixed = (await page.$('#fixed'))!;
+      expect(await fixed.clickablePoint()).toEqual({x: 210, y: 110});
     });
 
     it('should work for iframes', async () => {

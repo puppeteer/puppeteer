@@ -1272,17 +1272,106 @@ export abstract class ElementHandle<
           height: number;
           coveredBy: string | null;
         }> = [];
+        // The part of the viewport that the overflow of the ancestors of the
+        // element does not clip away, for example a scroll container that is
+        // narrower than the element. Only ancestors in the containing block
+        // chain clip, so absolutely and fixed positioned elements escape the
+        // ones that do not contain them.
+        let clipLeft = 0;
+        let clipTop = 0;
+        let clipRight = viewportWidth;
+        let clipBottom = viewportHeight;
+        const flatTreeParent = (node: Node): Element | null => {
+          const parent =
+            (node instanceof Element ? node.assignedSlot : null) ??
+            node.parentNode;
+          if (parent instanceof ShadowRoot) {
+            return parent.host;
+          }
+          return parent instanceof Element ? parent : null;
+        };
+        const htmlStyle = window.getComputedStyle(document.documentElement);
+        // The overflow of the body goes to the viewport if the root element
+        // has none of its own.
+        const bodyOverflowGoesToViewport =
+          htmlStyle.overflowX === 'visible' &&
+          htmlStyle.overflowY === 'visible';
+        let position = window.getComputedStyle(element).position;
+        for (
+          let ancestor = flatTreeParent(element);
+          ancestor && ancestor !== document.documentElement;
+          ancestor = flatTreeParent(ancestor)
+        ) {
+          const style = window.getComputedStyle(ancestor);
+          const containsFixed =
+            style.transform !== 'none' ||
+            style.perspective !== 'none' ||
+            style.filter !== 'none' ||
+            /paint|layout|strict|content/.test(style.contain);
+          if (
+            (position === 'fixed' && !containsFixed) ||
+            (position === 'absolute' &&
+              !containsFixed &&
+              style.position === 'static')
+          ) {
+            continue;
+          }
+          position = style.position;
+          const clipsX = style.overflowX !== 'visible';
+          const clipsY = style.overflowY !== 'visible';
+          if (
+            (!clipsX && !clipsY) ||
+            style.display === 'contents' ||
+            style.display === 'inline' ||
+            (ancestor === document.body && bodyOverflowGoesToViewport) ||
+            // Only these have a CSS box with client metrics.
+            !(
+              ancestor instanceof HTMLElement ||
+              (ancestor instanceof SVGSVGElement && !ancestor.ownerSVGElement)
+            )
+          ) {
+            continue;
+          }
+          // The padding box, without borders and scrollbars. The scale keeps
+          // it right for ancestors with a scale transform.
+          const rect = ancestor.getBoundingClientRect();
+          const scaleX =
+            ancestor instanceof HTMLElement && ancestor.offsetWidth
+              ? rect.width / ancestor.offsetWidth
+              : 1;
+          const scaleY =
+            ancestor instanceof HTMLElement && ancestor.offsetHeight
+              ? rect.height / ancestor.offsetHeight
+              : 1;
+          if (clipsX) {
+            const left = rect.left + ancestor.clientLeft * scaleX;
+            clipLeft = Math.max(clipLeft, left);
+            clipRight = Math.min(
+              clipRight,
+              left + ancestor.clientWidth * scaleX,
+            );
+          }
+          if (clipsY) {
+            const top = rect.top + ancestor.clientTop * scaleY;
+            clipTop = Math.max(clipTop, top);
+            clipBottom = Math.min(
+              clipBottom,
+              top + ancestor.clientHeight * scaleY,
+            );
+          }
+        }
         for (const rect of element.getClientRects()) {
-          // Clip the rect to the viewport of the frame of the element. The
-          // click point and the covered check are computed from this box.
-          const x = Math.max(rect.x, 0);
-          const y = Math.max(rect.y, 0);
+          // Clip the rect to the viewport of the frame of the element and to
+          // the overflow of its ancestors. The click point and the covered
+          // check are computed from this box.
+          const x = Math.max(rect.x, clipLeft);
+          const y = Math.max(rect.y, clipTop);
           const width = Math.max(
-            Math.min(rect.x + rect.width, viewportWidth) - x,
+            Math.min(rect.x + rect.width, clipRight) - x,
             0,
           );
           const height = Math.max(
-            Math.min(rect.y + rect.height, viewportHeight) - y,
+            Math.min(rect.y + rect.height, clipBottom) - y,
             0,
           );
           const box: (typeof boxes)[number] = {
