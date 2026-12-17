@@ -125,20 +125,46 @@ jobs:
                 const headOwner = workflowRun.head_repository?.owner?.login;
                 const headBranch = workflowRun.head_branch;
                 const headSha = workflowRun.head_sha;
-                if (!headOwner || !headBranch) {
-                  return [];
+
+                let pulls = [];
+                if (headOwner && headBranch) {
+                  pulls = await github.paginate(github.rest.pulls.list, {
+                    owner,
+                    repo,
+                    state: 'open',
+                    head: `${headOwner}:${headBranch}`,
+                    per_page: 100,
+                  });
+                  const shaMatched = pulls.filter(
+                    pr => pr.head.sha === headSha,
+                  );
+                  if (shaMatched.length > 0) {
+                    return [...new Set(shaMatched.map(pr => pr.number))];
+                  }
                 }
 
-                const pulls = await github.paginate(github.rest.pulls.list, {
-                  owner,
-                  repo,
-                  state: 'open',
-                  head: `${headOwner}:${headBranch}`,
-                  per_page: 100,
-                });
-                const shaMatched = pulls.filter(pr => pr.head.sha === headSha);
-                const targets = shaMatched.length > 0 ? shaMatched : pulls;
-                return [...new Set(targets.map(pr => pr.number))];
+                // For pull_request_review runs on fork PRs, GitHub leaves
+                // workflow_run.pull_requests empty and sets head_repository to
+                // the base repository instead of the fork.
+                if (headSha) {
+                  const openPulls = await github.paginate(
+                    github.rest.pulls.list,
+                    {
+                      owner,
+                      repo,
+                      state: 'open',
+                      per_page: 100,
+                    },
+                  );
+                  const openShaMatched = openPulls.filter(
+                    pr => pr.head.sha === headSha,
+                  );
+                  if (openShaMatched.length > 0) {
+                    return [...new Set(openShaMatched.map(pr => pr.number))];
+                  }
+                }
+
+                return [...new Set(pulls.map(pr => pr.number))];
               }
 
               return [];
