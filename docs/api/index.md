@@ -185,6 +185,15 @@ The constructor for this class is marked as internal. Third-party code should no
 </td></tr>
 <tr><td>
 
+<span id="elementcoverederror">[ElementCoveredError](./puppeteer.elementcoverederror.md)</span>
+
+</td><td>
+
+ElementCoveredError is thrown when [ElementHandle.click()](./puppeteer.elementhandle.click.md) finds that another element covers the click point, even after the element has been scrolled to the center of the viewport.
+
+</td></tr>
+<tr><td>
+
 <span id="elementhandle">[ElementHandle](./puppeteer.elementhandle.md)</span>
 
 </td><td>
