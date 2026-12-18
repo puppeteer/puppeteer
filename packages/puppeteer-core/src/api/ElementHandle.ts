@@ -1242,24 +1242,46 @@ export abstract class ElementHandle<
         // clip away. The browser computes it for an IntersectionObserver,
         // following the containing block chain. A hidden page, for example a
         // background tab, gets no rendering updates, so an observer would never
-        // report there: the box is then only clipped to the viewport.
-        const visibleRect =
-          document.visibilityState === 'hidden'
-            ? null
-            : await new Promise<DOMRectReadOnly>(resolve => {
-                const observer = new IntersectionObserver(entries => {
-                  resolve(entries[0]!.intersectionRect);
-                  observer.disconnect();
-                });
-                observer.observe(element);
-              });
+        // report there, also when the page is hidden while waiting for it: the
+        // box is then only clipped to the viewport.
+        const visibleRect = await new Promise<DOMRectReadOnly | null>(
+          resolve => {
+            if (document.visibilityState === 'hidden') {
+              resolve(null);
+              return;
+            }
+            const done = (rect: DOMRectReadOnly | null) => {
+              observer.disconnect();
+              document.removeEventListener(
+                'visibilitychange',
+                onVisibilityChange,
+              );
+              resolve(rect);
+            };
+            const onVisibilityChange = () => {
+              if (document.visibilityState === 'hidden') {
+                done(null);
+              }
+            };
+            const observer = new IntersectionObserver(entries => {
+              done(entries[0]!.intersectionRect);
+            });
+            document.addEventListener('visibilitychange', onVisibilityChange);
+            observer.observe(element);
+          },
+        );
         const visibleLeft = visibleRect?.left ?? -Infinity;
         const visibleTop = visibleRect?.top ?? -Infinity;
         const visibleRight = visibleRect?.right ?? Infinity;
         const visibleBottom = visibleRect?.bottom ?? Infinity;
         const root = element.getRootNode();
-        const viewportWidth = document.documentElement.clientWidth;
-        const viewportHeight = document.documentElement.clientHeight;
+        // In quirks mode the body, not the root element, reports the size of
+        // the viewport.
+        const viewport =
+          (document.compatMode === 'BackCompat' ? document.body : null) ??
+          document.documentElement;
+        const viewportWidth = viewport.clientWidth;
+        const viewportHeight = viewport.clientHeight;
         // Walks the flat tree, i.e. through slots and shadow hosts.
         const isFlatTreeAncestor = (ancestor: Node, node: Node): boolean => {
           let current: Node | null = node;
@@ -1717,28 +1739,68 @@ export abstract class ElementHandle<
     return await ((target ?? this) as ElementHandle<Element>).evaluate(
       async (element, threshold) => {
         // A hidden page, for example a background tab, gets no rendering
-        // updates, so an observer would never report there. Compare the
-        // bounding box with the viewport instead.
-        if (document.visibilityState === 'hidden') {
-          const rect = element.getBoundingClientRect();
-          const width =
-            Math.min(rect.right, document.documentElement.clientWidth) -
-            Math.max(rect.left, 0);
-          const height =
-            Math.min(rect.bottom, document.documentElement.clientHeight) -
-            Math.max(rect.top, 0);
-          const area = rect.width * rect.height;
-          const ratio =
-            width > 0 && height > 0 && area > 0 ? (width * height) / area : 0;
-          return threshold === 1 ? ratio === 1 : ratio > threshold;
-        }
-        const visibleRatio = await new Promise<number>(resolve => {
-          const observer = new IntersectionObserver(entries => {
-            resolve(entries[0]!.intersectionRatio);
+        // updates, so an observer would never report there, also when the
+        // page is hidden while waiting for it. The bounding box is then
+        // compared with the viewport instead.
+        const observedRatio = await new Promise<number | null>(resolve => {
+          if (document.visibilityState === 'hidden') {
+            resolve(null);
+            return;
+          }
+          const done = (ratio: number | null) => {
             observer.disconnect();
+            document.removeEventListener(
+              'visibilitychange',
+              onVisibilityChange,
+            );
+            resolve(ratio);
+          };
+          const onVisibilityChange = () => {
+            if (document.visibilityState === 'hidden') {
+              done(null);
+            }
+          };
+          const observer = new IntersectionObserver(entries => {
+            done(entries[0]!.intersectionRatio);
           });
+          document.addEventListener('visibilitychange', onVisibilityChange);
           observer.observe(element);
         });
+        const visibleRatio =
+          observedRatio ??
+          (() => {
+            // In quirks mode the body, not the root element, reports the
+            // size of the viewport.
+            const viewport =
+              (document.compatMode === 'BackCompat' ? document.body : null) ??
+              document.documentElement;
+            const viewportWidth = viewport.clientWidth;
+            const viewportHeight = viewport.clientHeight;
+            const rect = element.getBoundingClientRect();
+            const area = rect.width * rect.height;
+            // An element that is not rendered has an empty box at 0,0.
+            if (area <= 0) {
+              return 0;
+            }
+            // Checked directly, as the ratio of the areas below can come out
+            // just under 1 for subpixel sizes.
+            if (
+              rect.left >= 0 &&
+              rect.top >= 0 &&
+              rect.right <= viewportWidth &&
+              rect.bottom <= viewportHeight
+            ) {
+              return 1;
+            }
+            const width =
+              Math.min(rect.right, viewportWidth) - Math.max(rect.left, 0);
+            const height =
+              Math.min(rect.bottom, viewportHeight) - Math.max(rect.top, 0);
+            if (width <= 0 || height <= 0) {
+              return 0;
+            }
+            return Math.min((width * height) / area, 1);
+          })();
         return threshold === 1 ? visibleRatio === 1 : visibleRatio > threshold;
       },
       options.threshold ?? 0,
