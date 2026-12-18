@@ -163,6 +163,14 @@ class MockTransport implements ConnectionTransport {
    * Called before the response to a command is sent.
    */
   onCommand?: (msg: SentMessage) => void;
+  /**
+   * Frame returned by `Page.getFrameTree`.
+   */
+  frame: Record<string, unknown> = DEFAULT_FRAME;
+  /**
+   * Lifecycle events emitted when `Page.setLifecycleEventsEnabled` is called.
+   */
+  initialLifecycleEvents: string[] = ['init', 'DOMContentLoaded', 'load'];
 
   send(message: string): void {
     const msg = JSON.parse(message) as SentMessage;
@@ -188,9 +196,25 @@ class MockTransport implements ConnectionTransport {
       this.onCommand?.(msg);
       let result: Record<string, unknown> = {};
       if (msg.method === 'Page.getFrameTree') {
-        result = {frameTree: {frame: DEFAULT_FRAME}};
+        result = {frameTree: {frame: this.frame}};
       } else if (msg.method === 'Runtime.createIsolatedWorld') {
         result = {executionContextId: 1};
+      } else if (
+        msg.method === 'Page.setLifecycleEventsEnabled' &&
+        (msg.params as {enabled?: boolean} | undefined)?.enabled
+      ) {
+        for (const name of this.initialLifecycleEvents) {
+          this.emitEvent(
+            'Page.lifecycleEvent',
+            {
+              frameId: this.frame['id'],
+              loaderId: this.frame['loaderId'],
+              name,
+              timestamp: 1,
+            },
+            msg.sessionId,
+          );
+        }
       }
       this.onmessage?.(
         JSON.stringify({id: msg.id, sessionId: msg.sessionId, result}),
@@ -1067,6 +1091,174 @@ describe('CdpTarget', function () {
       expect(page1.target()).toBe(findTarget(h, 'page-main'));
       expect(h.browser.listenerCount('targetcreated')).toBe(0);
       expect(h.browser.listenerCount('targetchanged')).toBe(0);
+    });
+
+    async function setupDeferredLoad(options?: {
+      frame?: Record<string, unknown>;
+      initialLifecycleEvents?: string[];
+      tabUrl?: string;
+      pageUrl?: string;
+    }) {
+      const h = createHarness();
+      if (options?.frame) {
+        h.transport.frame = options.frame;
+      }
+      if (options?.initialLifecycleEvents) {
+        h.transport.initialLifecycleEvents = options.initialLifecycleEvents;
+      }
+      await h.attach();
+      const tab = h.attachTabWithoutPage('main', {
+        subtype: 'unloaded',
+        ...(options?.tabUrl ? {url: options.tabUrl} : {}),
+      });
+      await h.flush();
+
+      let child: ReturnType<typeof h.attachChild> | undefined;
+      h.transport.onCommand = msg => {
+        if (msg.method === 'Target.loadTarget' && !child) {
+          child = h.attachChild(
+            tab.tabSessionId,
+            'page-main',
+            'page',
+            options?.pageUrl ? {url: options.pageUrl} : undefined,
+          );
+          tab.update({subtype: undefined});
+        }
+      };
+
+      return {
+        h,
+        tab,
+        tabTarget: findTarget(h, 'tab-main'),
+        getChild: () => {
+          return child!;
+        },
+        emitLifecycle: (loaderId: string, ...names: string[]) => {
+          for (const name of names) {
+            h.transport.emitEvent(
+              'Page.lifecycleEvent',
+              {frameId: DEFAULT_FRAME.id, loaderId, name, timestamp: 2},
+              child!.sessionId,
+            );
+          }
+        },
+      };
+    }
+
+    it('should wait for the restored navigation from the initial empty document', async () => {
+      // Chrome emits commit/DOMContentLoaded/load without 'init' on the
+      // initial empty document while the restored URL is still in flight.
+      const {h, tabTarget, getChild, emitLifecycle} = await setupDeferredLoad({
+        frame: {
+          ...DEFAULT_FRAME,
+          loaderId: '',
+          url: 'https://example.com/restored',
+        },
+        initialLifecycleEvents: [
+          'commit',
+          'DOMContentLoaded',
+          'load',
+          'networkAlmostIdle',
+          'networkIdle',
+        ],
+        tabUrl: 'https://example.com/restored',
+        pageUrl: 'https://example.com/restored',
+      });
+
+      let resolved = false;
+      const loadPromise = tabTarget.load().then(page => {
+        resolved = true;
+        return page;
+      });
+      await h.flush();
+      expect(resolved).toBe(false);
+
+      h.transport.emitEvent(
+        'Page.frameNavigated',
+        {
+          frame: {
+            ...DEFAULT_FRAME,
+            loaderId: 'loader-restored',
+            url: 'https://example.com/restored',
+          },
+          type: 'Navigation',
+        },
+        getChild().sessionId,
+      );
+      emitLifecycle('loader-restored', 'init', 'DOMContentLoaded');
+      await h.flush();
+      expect(resolved).toBe(false);
+
+      emitLifecycle('loader-restored', 'load');
+      const page = await loadPromise;
+      expect(page.url()).toBe('https://example.com/restored');
+      expect(h.browser.listenerCount('targetcreated')).toBe(0);
+      expect(h.browser.listenerCount('targetchanged')).toBe(0);
+    });
+
+    it('should respect waitUntil options when loading an unloaded tab', async () => {
+      const {h, tabTarget, emitLifecycle} = await setupDeferredLoad({
+        initialLifecycleEvents: ['init'],
+      });
+
+      let dclResolved = false;
+      let idleResolved = false;
+      const dclPromise = tabTarget
+        .load({waitUntil: 'domcontentloaded'})
+        .then(page => {
+          dclResolved = true;
+          return page;
+        });
+      const idlePromise = tabTarget
+        .load({waitUntil: ['domcontentloaded', 'networkidle0']})
+        .then(page => {
+          idleResolved = true;
+          return page;
+        });
+      await h.flush();
+      expect(dclResolved).toBe(false);
+      expect(idleResolved).toBe(false);
+
+      emitLifecycle(DEFAULT_FRAME.loaderId, 'DOMContentLoaded');
+      await dclPromise;
+      expect(dclResolved).toBe(true);
+      expect(idleResolved).toBe(false);
+
+      emitLifecycle(DEFAULT_FRAME.loaderId, 'networkIdle');
+      const page = await idlePromise;
+      expect(idleResolved).toBe(true);
+      expect(page.target()).toBe(findTarget(h, 'page-main'));
+    });
+
+    it('should reject load() on timeout, abort, or target close while waiting for lifecycle', async () => {
+      {
+        const {tabTarget} = await setupDeferredLoad({
+          initialLifecycleEvents: ['init'],
+        });
+        await expect(tabTarget.load({timeout: 20})).rejects.toThrow(
+          TimeoutError,
+        );
+      }
+      {
+        const {h, tabTarget} = await setupDeferredLoad({
+          initialLifecycleEvents: ['init'],
+        });
+        const controller = new AbortController();
+        const loadPromise = tabTarget.load({signal: controller.signal});
+        await h.flush();
+        controller.abort(new Error('Aborted during navigation'));
+        await expect(loadPromise).rejects.toThrow('Aborted during navigation');
+      }
+      {
+        const {h, tab, tabTarget, getChild} = await setupDeferredLoad({
+          initialLifecycleEvents: ['init'],
+        });
+        const loadPromise = tabTarget.load();
+        await h.flush();
+        getChild().detach();
+        tab.close();
+        await expect(loadPromise).rejects.toThrow(TargetCloseError);
+      }
     });
   });
 });

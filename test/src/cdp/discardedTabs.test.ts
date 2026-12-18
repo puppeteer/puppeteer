@@ -7,6 +7,7 @@
 import path from 'node:path';
 
 import expect from 'expect';
+import {TimeoutError} from 'puppeteer';
 import type {Browser} from 'puppeteer-core/internal/api/Browser.js';
 import type {Page} from 'puppeteer-core/internal/api/Page.js';
 import type {Target} from 'puppeteer-core/internal/api/Target.js';
@@ -202,5 +203,177 @@ describe('Discarded tabs', function () {
         return document.visibilityState;
       }),
     ).toBe('hidden');
+  });
+
+  function holdSecondRequest(
+    route: string,
+    body: string,
+    contentType = 'text/html',
+    onHold?: (release: () => void) => void,
+  ): () => void {
+    let count = 0;
+    let release: (() => void) | undefined;
+    state.server.setRoute(route, (_req, res) => {
+      const send = () => {
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(body);
+      };
+      if (++count === 1) {
+        send();
+      } else {
+        release = send;
+        onHold?.(send);
+      }
+    });
+    return () => {
+      release?.();
+    };
+  }
+
+  it('should wait for the restored navigation to finish before resolving load()', async () => {
+    holdSecondRequest(
+      '/slow-restore.html',
+      '<title>Restored</title><script>window.__restored = true;</script><img src="/slow-restore.png">',
+      'text/html',
+      release => {
+        setTimeout(release, 150);
+      },
+    );
+    holdSecondRequest('/slow-restore.png', '', 'image/png', release => {
+      setTimeout(release, 100);
+    });
+
+    const url = `${state.server.PREFIX}/slow-restore.html`;
+    const {tabTarget} = await openBackgroundTab(url);
+    await discard(tabTarget, url);
+
+    const newPage = await tabTarget.load();
+    openPages.push(newPage);
+
+    expect(newPage.url()).toBe(url);
+    expect(
+      await newPage.evaluate(() => {
+        return {
+          title: document.title,
+          restored: (window as {__restored?: boolean}).__restored,
+          readyState: document.readyState,
+        };
+      }),
+    ).toEqual({
+      title: 'Restored',
+      restored: true,
+      readyState: 'complete',
+    });
+  });
+
+  it('should not hang when loading a fast cached discarded tab', async () => {
+    state.server.setRoute('/cached-restore.html', (_req, res) => {
+      res.setHeader('Content-Type', 'text/html');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.end('<title>Cached</title>');
+    });
+
+    const url = `${state.server.PREFIX}/cached-restore.html`;
+    const {tabTarget} = await openBackgroundTab(url);
+    await discard(tabTarget, url);
+
+    const newPage = await tabTarget.load();
+    openPages.push(newPage);
+
+    expect(newPage.url()).toBe(url);
+    expect(
+      await newPage.evaluate(() => {
+        return document.title;
+      }),
+    ).toBe('Cached');
+  });
+
+  it('should resolve load() immediately for an already-loaded tab', async () => {
+    const {browser, server} = state;
+    const page = await newPage(browser, server.EMPTY_PAGE);
+    const tabTarget = page.target().parent()!;
+
+    const loadedPage = await tabTarget.load();
+    expect(loadedPage).toBe(page);
+    expect(loadedPage.url()).toBe(server.EMPTY_PAGE);
+  });
+
+  it('should respect waitUntil option in load()', async () => {
+    state.server.setRoute('/wait-until-restore.html', (_req, res) => {
+      res.setHeader('Content-Type', 'text/html');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end('<title>DCL</title><img src="/wait-until-restore.png">');
+    });
+    const releaseImg = holdSecondRequest(
+      '/wait-until-restore.png',
+      '',
+      'image/png',
+    );
+
+    const url = `${state.server.PREFIX}/wait-until-restore.html`;
+    const {tabTarget} = await openBackgroundTab(url);
+    await discard(tabTarget, url);
+
+    try {
+      const newPage = await tabTarget.load({waitUntil: 'domcontentloaded'});
+      openPages.push(newPage);
+
+      expect(newPage.url()).toBe(url);
+      expect(
+        await newPage.evaluate(() => {
+          return document.title;
+        }),
+      ).toBe('DCL');
+    } finally {
+      releaseImg();
+    }
+  });
+
+  it('should respect timeout and signal options in load()', async () => {
+    const releaseTimeout = holdSecondRequest(
+      '/timeout-restore.html',
+      '<title>Timeout</title>',
+    );
+    const timeoutUrl = `${state.server.PREFIX}/timeout-restore.html`;
+    const {tabTarget: timeoutTab} = await openBackgroundTab(timeoutUrl);
+    await discard(timeoutTab, timeoutUrl);
+
+    try {
+      await expect(timeoutTab.load({timeout: 100})).rejects.toThrow(
+        TimeoutError,
+      );
+    } finally {
+      releaseTimeout();
+      const page = await timeoutTab.page();
+      if (page) {
+        openPages.push(page);
+      }
+    }
+
+    const controller = new AbortController();
+    const releaseAbort = holdSecondRequest(
+      '/abort-restore.html',
+      '<title>Abort</title>',
+      'text/html',
+      () => {
+        controller.abort();
+      },
+    );
+    const abortUrl = `${state.server.PREFIX}/abort-restore.html`;
+    const {tabTarget: abortTab} = await openBackgroundTab(abortUrl);
+    await discard(abortTab, abortUrl);
+
+    try {
+      await expect(abortTab.load({signal: controller.signal})).rejects.toThrow(
+        /abort/i,
+      );
+    } finally {
+      releaseAbort();
+      const page = await abortTab.page();
+      if (page) {
+        openPages.push(page);
+      }
+    }
   });
 });
