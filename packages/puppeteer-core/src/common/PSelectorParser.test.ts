@@ -133,10 +133,35 @@ describe('PSelectorParser', () => {
           '#a\\.b\\>c',
           '.a\\>\\>\\>b',
           '.日本語#über',
+          '.\\31 23',
         ];
         for (const input of cases) {
           expectPureCss(input);
         }
+        expectPureCss(
+          '::part(foo)::before:hover',
+          '::part(foo)::before:hover',
+          true,
+        );
+      });
+
+      it('parses column combinator || and relative selectors', () => {
+        const cases: Array<[input: string, expected: string]> = [
+          ['col.selected || td', 'col.selected||td'],
+          ['> div', '>div'],
+          ['+ span', '+span'],
+          ['~ p', '~p'],
+        ];
+        for (const [input, expected] of cases) {
+          expectPureCss(input, expected);
+        }
+      });
+
+      it('discards CSS comments without treating comment content as syntax', () => {
+        expectParsed('/* only comment */', [], {isPureCSS: true});
+        expectPureCss('div/*comment*/.foo', 'div.foo');
+        expectPureCss('div /* comment */ .foo', 'div .foo');
+        expectPureCss('div /* >>> ::-p-aria(x) :hover , */ > span', 'div>span');
       });
     });
 
@@ -215,7 +240,7 @@ describe('PSelectorParser', () => {
         expectParsed('div span >>>> p ~ a', [[['div span'], '>>>>', ['p~a']]]);
       });
 
-      // Characterization tests: these pin current parsel-js tokenization
+      // Characterization tests: these pin legacy parsel-js tokenization
       // quirks rather than intended behavior. Future parser changes may reject
       // or parse these invalid sequences differently.
       it('handles leading, trailing, standalone, and consecutive deep combinators', () => {
@@ -373,14 +398,38 @@ describe('PSelectorParser', () => {
       });
 
       it('does not interpret commas, combinators, pseudo-classes, or aria inside arguments', () => {
-        const cases: Array<[input: string, value: string]> = [
-          ['::-p-text(a, b)', 'a, b'],
-          ['::-p-text(a >>> b)', 'a >>> b'],
-          ['::-p-text(:hover)', ':hover'],
-          ['::-p-text(::-p-aria(Submit))', '::-p-aria(Submit)'],
+        const cases: Array<[input: string, name: string, value: string]> = [
+          ['::-p-text(a, b)', 'text', 'a, b'],
+          ['::-p-text(a >>> b)', 'text', 'a >>> b'],
+          ['::-p-text(:hover)', 'text', ':hover'],
+          ['::-p-text(::-p-aria(Submit))', 'text', '::-p-aria(Submit)'],
+          ['::-p-xpath(//div/*)', 'xpath', '//div/*'],
         ];
-        for (const [input, value] of cases) {
-          expectPValue(input, 'text', value);
+        for (const [input, name, value] of cases) {
+          expectPValue(input, name, value);
+        }
+      });
+
+      it('handles unquoted apostrophes across selector lists', () => {
+        expectParsed("::-p-text(Don't click), ::-p-text(It's fine)", [
+          [[{name: 'text', value: "Don't click"}]],
+          [[{name: 'text', value: "It's fine"}]],
+        ]);
+      });
+
+      it('preserves line breaks inside P-pseudo-element arguments (#15982)', () => {
+        for (const sep of ['\n', '\r', '\r\n', '\u2028', '\u2029']) {
+          const text = `Order${sep}confirmed`;
+          expectPValue(`::-p-text(${text})`, 'text', text);
+          expectPValue(`::-p-text("${text}")`, 'text', text);
+          expectPValue(`::-p-text('${text}')`, 'text', text);
+          expectPValue(
+            `::-p-xpath(//p${sep}[@id="a"])`,
+            'xpath',
+            `//p${sep}[@id="a"]`,
+          );
+          expectPValue(`::-p-aria(${text})`, 'aria', text);
+          expectPValue(`::-p-custom(${text})`, 'custom', text);
         }
       });
     });
@@ -411,7 +460,7 @@ describe('PSelectorParser', () => {
         );
       });
 
-      // Characterization test: pins current parsel-js behavior for empty
+      // Characterization test: pins legacy parsel-js behavior for empty
       // comma-separated branches rather than intended behavior. Future parser
       // changes may reject these invalid sequences.
       it('handles leading, trailing, standalone, and consecutive commas', () => {
@@ -461,12 +510,18 @@ describe('PSelectorParser', () => {
         }
       });
 
-      // Characterization test: pins current parsel-js behavior when a
-      // pseudo-element argument is unclosed or contains a newline rather than
-      // intended behavior. Future parser changes may throw or preserve it.
-      it('drops argument when P-pseudo-element parenthesis is unclosed or contains a newline', () => {
-        expectPValue('::-p-text(unclosed', 'text', '');
-        expectPValue('::-p-text(line1\nline2)', 'text', '');
+      it('throws on unclosed parentheses or unterminated attribute strings', () => {
+        const cases = [
+          '::-p-text(unclosed',
+          ':is(div',
+          'div[data-x="unclosed]',
+          'div[data-x="line1\nline2"]',
+        ];
+        for (const input of cases) {
+          expect(() => {
+            return parsePSelectors(input);
+          }).toThrow();
+        }
       });
     });
   });

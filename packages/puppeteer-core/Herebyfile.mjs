@@ -122,16 +122,6 @@ export const buildTask = task({
             'utf-8',
           );
           break;
-        case 'parsel-js':
-          license = await readFile(
-            path.join(
-              path.dirname(require.resolve('parsel-js')),
-              '..',
-              'LICENSE',
-            ),
-            'utf-8',
-          );
-          break;
         case 'urlpattern-polyfill':
           license = await readFile(
             path.join(

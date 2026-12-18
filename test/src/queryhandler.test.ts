@@ -514,6 +514,8 @@ describe('Query handler tests', function () {
       };
 
       expect(await ids('::-p-text(Order confirmed)')).toEqual([]);
+      expect(await ids('::-p-text(Order\n    confirmed)')).toEqual(['a']);
+      expect(await ids('::-p-text(No such\ntext)')).toEqual([]);
       expect(await ids('::-p-text-normalized(Order confirmed)')).toEqual(['a']);
       expect(await ids('::-p-text-normalized(Multi spaced words)')).toEqual([
         'b',
