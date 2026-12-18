@@ -10,8 +10,8 @@ import {Deferred} from '../util/Deferred.js';
 /**
  * A stopped poller is single-use and does not restart.
  *
- * Its result rejects with the error if the predicate throws the first time it
- * runs. A throw on a later run counts as a falsy result, and polling goes on.
+ * As soon as the predicate throws, on its first run or a later one, the result
+ * rejects with the error and polling stops.
  *
  * @internal
  */
@@ -22,11 +22,12 @@ export interface Poller<T> {
 }
 
 /**
- * Runs the predicate for the first time. If it throws, the result rejects with
- * the error at once, rather than the poller stopping unnoticed (`start` is not
- * awaited) and leaving the wait to time out.
+ * Runs the predicate once. If it throws, the result rejects with the error and
+ * the poller stops, so the wait fails at once: nothing awaits `start` or a later
+ * poll, so the error would otherwise go unnoticed until the wait timed out.
  */
-async function pollFirst<T>(
+async function runPredicate<T>(
+  poller: Poller<T>,
   fn: () => Promise<T>,
   deferred: Deferred<T>,
 ): Promise<T | undefined> {
@@ -34,18 +35,7 @@ async function pollFirst<T>(
     return await fn();
   } catch (error) {
     deferred.reject(error as Error);
-    return undefined;
-  }
-}
-
-/**
- * Runs the predicate again while polling. A throw now counts as a falsy result,
- * so a passing state of the page does not end the polling.
- */
-async function pollAgain<T>(fn: () => Promise<T>): Promise<T | undefined> {
-  try {
-    return await fn();
-  } catch {
+    await poller.stop();
     return undefined;
   }
 }
@@ -105,8 +95,8 @@ export class MutationPoller<T> implements Poller<T> {
       return;
     }
     const deferred = (this.#deferred = Deferred.create<T>());
-    const result = await pollFirst(this.#fn, deferred);
-    if (this.#stopped || deferred.finished()) {
+    const result = await runPredicate(this, this.#fn, deferred);
+    if (this.#stopped) {
       return;
     }
     if (result) {
@@ -117,7 +107,7 @@ export class MutationPoller<T> implements Poller<T> {
     this.#observedRoots = new WeakSet();
     this.#observer = new MutationObserver(async mutations => {
       this.#observeAddedShadowRoots(mutations);
-      const result = await pollAgain(this.#fn);
+      const result = await runPredicate(this, this.#fn, deferred);
       if (!result) {
         return;
       }
@@ -211,8 +201,8 @@ export class RAFPoller<T> implements Poller<T> {
       return;
     }
     const deferred = (this.#deferred = Deferred.create<T>());
-    const result = await pollFirst(this.#fn, deferred);
-    if (this.#stopped || deferred.finished()) {
+    const result = await runPredicate(this, this.#fn, deferred);
+    if (this.#stopped) {
       return;
     }
     if (result) {
@@ -224,7 +214,7 @@ export class RAFPoller<T> implements Poller<T> {
       if (deferred.finished()) {
         return;
       }
-      const result = await pollAgain(this.#fn);
+      const result = await runPredicate(this, this.#fn, deferred);
       if (!result) {
         window.requestAnimationFrame(poll);
         return;
@@ -272,8 +262,8 @@ export class IntervalPoller<T> implements Poller<T> {
       return;
     }
     const deferred = (this.#deferred = Deferred.create<T>());
-    const result = await pollFirst(this.#fn, deferred);
-    if (this.#stopped || deferred.finished()) {
+    const result = await runPredicate(this, this.#fn, deferred);
+    if (this.#stopped) {
       return;
     }
     if (result) {
@@ -282,7 +272,7 @@ export class IntervalPoller<T> implements Poller<T> {
     }
 
     this.#interval = setInterval(async () => {
-      const result = await pollAgain(this.#fn);
+      const result = await runPredicate(this, this.#fn, deferred);
       if (!result) {
         return;
       }
