@@ -439,37 +439,45 @@ describe('Target', function () {
   });
 
   it('should capture initial popup requests from targetcreated', async function () {
-    const {browser, page, server} = await getTestState();
-    if (browser.protocol !== 'cdp') {
+    const {browser: defaultBrowser} = await getTestState();
+    if (defaultBrowser.protocol !== 'cdp') {
       this.skip();
     }
-    const redirect = server.PREFIX + '/popup-redirect';
-    server.setRedirect('/popup-redirect', '/empty.html');
-    const opener = page.target();
-    const popupRequest = waitEvent<typeof opener>(
-      browser,
-      'targetcreated',
-      target => {
-        return target.type() === 'page' && target.opener() === opener;
-      },
-    ).then(async target => {
-      const popup = await target.page();
-      if (!popup) {
-        throw new Error('Expected a popup page');
-      }
-      return await popup.waitForRequest(server.EMPTY_PAGE);
-    });
+    const {browser, page, server, close} = await launch(
+      {forcePopupPages: true},
+      {createContext: true},
+    );
+    try {
+      const redirect = server.PREFIX + '/popup-redirect';
+      server.setRedirect('/popup-redirect', '/empty.html');
+      const opener = page.target();
+      const popupRequest = waitEvent<typeof opener>(
+        browser,
+        'targetcreated',
+        target => {
+          return target.type() === 'page' && target.opener() === opener;
+        },
+      ).then(async target => {
+        const popup = await target.page();
+        if (!popup) {
+          throw new Error('Expected a popup page');
+        }
+        return await popup.waitForRequest(server.EMPTY_PAGE, {timeout: 5000});
+      });
 
-    await page.evaluate(url => {
-      window.open(url);
-    }, redirect);
+      await page.evaluate(url => {
+        window.open(url);
+      }, redirect);
 
-    const request = await popupRequest;
-    expect(
-      request.redirectChain().map(redirect => {
-        return redirect.url();
-      }),
-    ).toEqual([redirect]);
+      const request = await popupRequest;
+      expect(
+        request.redirectChain().map(redirect => {
+          return redirect.url();
+        }),
+      ).toEqual([redirect]);
+    } finally {
+      await close();
+    }
   });
 
   describe('Target.close', () => {
@@ -701,6 +709,7 @@ describe('Target', function () {
         server,
         close,
       } = await launch({
+        forcePopupPages: true,
         protocolTimeout: 3000,
         targetFilter(target) {
           if (

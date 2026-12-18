@@ -21,7 +21,7 @@ import {DisposableStack} from '../util/disposable.js';
 
 import {CdpCDPSession} from './CdpSession.js';
 import type {Connection} from './Connection.js';
-import {CdpTarget, InitializationStatus} from './Target.js';
+import {type CdpTarget, InitializationStatus, PageTarget} from './Target.js';
 import type {TargetManagerEvents} from './TargetManageEvents.js';
 import {TargetManagerEvent} from './TargetManageEvents.js';
 
@@ -113,9 +113,9 @@ export class TargetManager
   #initialAttachDone = false;
   #popupGates = new Map<
     string,
-    {ready: Deferred<void>; wait: Promise<void>; resumed: Promise<void>}
+    {ready: Deferred<void>; resumed: Promise<void>}
   >();
-  readonly #networkEnabled: boolean;
+  readonly #forcePopupPages: boolean;
   #blocklist: Array<{pattern: URLPattern; rule: string}> = [];
   #allowlist: Array<{pattern: URLPattern; rule: string}> = [];
   /**
@@ -138,7 +138,7 @@ export class TargetManager
     blocklist?: string[],
     allowlist?: string[],
     logger?: Logger,
-    networkEnabled = true,
+    forcePopupPages = false,
   ) {
     super(undefined, logger);
     if (blocklist?.length && allowlist?.length) {
@@ -146,7 +146,7 @@ export class TargetManager
     }
 
     this.#connection = connection;
-    this.#networkEnabled = networkEnabled;
+    this.#forcePopupPages = forcePopupPages;
     this.#targetFilterCallback = targetFilterCallback;
     this.#targetFactory = targetFactory;
     this.#waitForInitiallyDiscoveredTargets = waitForInitiallyDiscoveredTargets;
@@ -194,7 +194,7 @@ export class TargetManager
   #pausePopup(targetId: string, session: CdpCDPSession) {
     const ready = Deferred.create<void>({
       timeout: 1000,
-      message: 'Timed out preparing popup network capture',
+      message: 'Timed out creating popup page',
     });
     const wait = ready.valueOrThrow().catch(error => {
       this.#logger?.(DEBUG_PREFIXES.error)?.(error);
@@ -211,32 +211,8 @@ export class TargetManager
       .finally(() => {
         this.#popupGates.delete(targetId);
       });
-    this.#popupGates.set(targetId, {ready, wait, resumed});
+    this.#popupGates.set(targetId, {ready, resumed});
     return {ready, resumed};
-  }
-
-  async #preparePopup(target: CdpTarget, ready: Deferred<void>): Promise<void> {
-    try {
-      const opener = target.opener();
-      const openerTarget = opener instanceof CdpTarget ? opener : undefined;
-      openerTarget?._adoptExistingPage();
-      if (
-        (target.browser().listenerCount('targetcreated') ||
-          target.browserContext().listenerCount('targetcreated') ||
-          (await openerTarget?.pagePromise)?.listenerCount('popup')) &&
-        !ready.finished()
-      ) {
-        await target.page();
-      }
-    } catch (error) {
-      this.#logger?.(DEBUG_PREFIXES.error)?.(error);
-    } finally {
-      ready.resolve();
-    }
-  }
-
-  popupNetworkGate(targetId: string): Promise<void> | undefined {
-    return this.#popupGates.get(targetId)?.wait;
   }
 
   releasePopupGate(targetId: string): Promise<void> | undefined {
@@ -546,7 +522,9 @@ export class TargetManager
     // navigation even when the tab attachment reports the debugger wait.
     const popupGate =
       !isExistingTarget &&
-      this.#networkEnabled &&
+      this.#forcePopupPages &&
+      this.#initialAttachDone &&
+      target instanceof PageTarget &&
       targetInfo.type === 'page' &&
       targetInfo.openerId &&
       targetInfo.canAccessOpener &&
@@ -577,16 +555,14 @@ export class TargetManager
       session.setTarget(target);
       this.#attachedTargetsBySessionId.set(session.id(), target);
     } else {
-      target._initialize();
+      if (!popupGate || popupGate.ready.finished()) {
+        target._initialize();
+      }
       this.#attachedTargetsByTargetId.set(targetInfo.targetId, target);
       this.#attachedTargetsBySessionId.set(session.id(), target);
     }
 
     parentTarget?._addChildTarget(target);
-
-    if (popupGate && !popupGate.ready.finished()) {
-      void this.#preparePopup(target, popupGate.ready);
-    }
 
     parentSession.emit(CDPSessionEvent.Ready, session);
 
@@ -598,6 +574,21 @@ export class TargetManager
     }
 
     this.#networkConditionsSessions.set(session, targetInfo);
+
+    if (
+      popupGate &&
+      target instanceof PageTarget &&
+      !popupGate.ready.finished()
+    ) {
+      void target
+        ._initializePopup(popupGate.resumed)
+        .catch(error => {
+          this.#logger?.(DEBUG_PREFIXES.error)?.(error);
+        })
+        .finally(() => {
+          popupGate.ready.resolve();
+        });
+    }
 
     // The browser might be shutting down here, so we
     // ignore potential errors.

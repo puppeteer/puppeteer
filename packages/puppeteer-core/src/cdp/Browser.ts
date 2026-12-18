@@ -89,6 +89,7 @@ export class CdpBrowser extends BrowserBase {
     blocklist: string[] | undefined = undefined,
     allowlist: string[] | undefined = undefined,
     logger: Logger,
+    forcePopupPages = false,
   ): Promise<CdpBrowser> {
     const browser = new CdpBrowser(
       connection,
@@ -105,6 +106,7 @@ export class CdpBrowser extends BrowserBase {
       blocklist,
       allowlist,
       logger,
+      forcePopupPages,
     );
 
     if (acceptInsecureCerts) {
@@ -155,6 +157,7 @@ export class CdpBrowser extends BrowserBase {
     blocklist: string[] | undefined = undefined,
     allowlist: string[] | undefined = undefined,
     logger: Logger,
+    forcePopupPages = false,
   ) {
     super(logger);
     this.#networkEnabled = networkEnabled;
@@ -184,7 +187,7 @@ export class CdpBrowser extends BrowserBase {
       blocklist,
       allowlist,
       logger,
-      networkEnabled,
+      forcePopupPages,
     );
     this.#defaultContext = new CdpBrowserContext(
       this.#connection,

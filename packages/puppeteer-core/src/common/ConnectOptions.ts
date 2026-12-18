@@ -169,6 +169,22 @@ export interface ConnectOptions {
   handleDevToolsAsPage?: boolean;
 
   /**
+   * Creates popup pages eagerly when they attach, before resuming navigation.
+   * Supported only in Chrome with CDP.
+   *
+   * @remarks
+   * With this option enabled, `targetcreated` and `popup` can fire before the
+   * initial navigation, when the URL may still be empty or `about:blank`.
+   * Register request listeners from those events to observe the initial
+   * navigation. This does not apply to popups without opener access, such as
+   * `noopener` popups.
+   *
+   * @public
+   * @defaultValue `false`
+   */
+  forcePopupPages?: boolean;
+
+  /**
    * @defaultValue Determined at run time:
    *
    * - Launching Chrome - 'cdp'.
