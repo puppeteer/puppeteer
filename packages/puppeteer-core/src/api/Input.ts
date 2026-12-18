@@ -6,7 +6,7 @@
 
 import type {Protocol} from 'devtools-protocol';
 
-import {TouchError} from '../common/Errors.js';
+import {TouchError, UnsupportedOperation} from '../common/Errors.js';
 import type {KeyInput} from '../common/USKeyboardLayout.js';
 import {createIncrementalIdGenerator} from '../util/incremental-id-generator.js';
 
@@ -277,6 +277,30 @@ export const MouseButton = Object.freeze({
 export type MouseButton = (typeof MouseButton)[keyof typeof MouseButton];
 
 /**
+ * Records pointer actions for {@link Mouse.compoundAction}.
+ * @public
+ */
+export interface MouseAction {
+  /**
+   * Records a movement to the given viewport coordinates.
+   * @public
+   */
+  move(x: number, y: number): void;
+
+  /**
+   * Records a mouse button press. Defaults to the left button.
+   * @public
+   */
+  down(options?: Readonly<MouseOptions>): void;
+
+  /**
+   * Records a mouse button release. Defaults to the left button.
+   * @public
+   */
+  up(options?: Readonly<MouseOptions>): void;
+}
+
+/**
  * The Mouse class operates in main-frame CSS pixels
  * relative to the top-left corner of the viewport.
  *
@@ -300,8 +324,8 @@ export type MouseButton = (typeof MouseButton)[keyof typeof MouseButton];
  * This means that it does not fully replicate the functionality of what a normal user
  * would be able to do with their mouse.
  *
- * For example, dragging and selecting text is not possible using `page.mouse`.
- * Instead, you can use the {@link https://developer.mozilla.org/en-US/docs/Web/API/DocumentOrShadowRoot/getSelection | `DocumentOrShadowRoot.getSelection()`} functionality implemented in the platform.
+ * To select a specific range programmatically, use
+ * {@link https://developer.mozilla.org/en-US/docs/Web/API/DocumentOrShadowRoot/getSelection | `DocumentOrShadowRoot.getSelection()`}.
  *
  * @example
  * For example, if you want to select all content between nodes:
@@ -386,6 +410,41 @@ export abstract class Mouse {
    * @param options - Options to configure behavior.
    */
   abstract up(options?: Readonly<MouseOptions>): Promise<void>;
+
+  /**
+   * Sends a sequence of pointer actions as a single WebDriver BiDi command.
+   *
+   * @param callback - Records the actions in the order they should be performed.
+   * @throws {@link UnsupportedOperation} when using Chrome DevTools Protocol.
+   *
+   * @remarks
+   * The actions are sent after the callback completes successfully.
+   * Buttons pressed at the end of the sequence stay pressed for later mouse calls.
+   *
+   * @example
+   * Double-click and hold the left button, then move before releasing it.
+   *
+   * ```ts
+   * await page.mouse.compoundAction(mouse => {
+   *   mouse.move(50, 50);
+   *   mouse.down();
+   *   mouse.up();
+   *   mouse.down();
+   * });
+   * await page.mouse.move(100, 50);
+   * await page.mouse.up();
+   * ```
+   *
+   * @public
+   */
+  async compoundAction(
+    callback: (mouse: MouseAction) => void | Promise<void>,
+  ): Promise<void> {
+    void callback;
+    throw new UnsupportedOperation(
+      'Mouse.compoundAction() requires WebDriver BiDi.',
+    );
+  }
 
   /**
    * Shortcut for `mouse.move`, `mouse.down` and `mouse.up`.
