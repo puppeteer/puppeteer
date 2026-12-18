@@ -1233,10 +1233,21 @@ export abstract class ElementHandle<
     // is also clipped by the parent frames, which is not known here.
     const shouldCheckCovered = checkCovered && !this.frame.parentFrame();
     const boxes = await this.evaluate(
-      (element, offset, checkCovered) => {
+      async (element, offset, checkCovered) => {
         if (!(element instanceof Element)) {
           return null;
         }
+        // The part of the element that the overflow of its ancestors, for
+        // example a scroll container narrower than the element, does not
+        // clip away. The browser computes it for an IntersectionObserver,
+        // following the containing block chain.
+        const visibleRect = await new Promise<DOMRectReadOnly>(resolve => {
+          const observer = new IntersectionObserver(entries => {
+            resolve(entries[0]!.intersectionRect);
+            observer.disconnect();
+          });
+          observer.observe(element);
+        });
         const root = element.getRootNode();
         const viewportWidth = document.documentElement.clientWidth;
         const viewportHeight = document.documentElement.clientHeight;
@@ -1273,16 +1284,25 @@ export abstract class ElementHandle<
           coveredBy: string | null;
         }> = [];
         for (const rect of element.getClientRects()) {
-          // Clip the rect to the viewport of the frame of the element. The
-          // click point and the covered check are computed from this box.
-          const x = Math.max(rect.x, 0);
-          const y = Math.max(rect.y, 0);
+          // Clip the rect to the viewport of the frame of the element and to
+          // the visible part of the element. The click point and the covered
+          // check are computed from this box.
+          const x = Math.max(rect.x, visibleRect.x, 0);
+          const y = Math.max(rect.y, visibleRect.y, 0);
           const width = Math.max(
-            Math.min(rect.x + rect.width, viewportWidth) - x,
+            Math.min(
+              rect.x + rect.width,
+              visibleRect.x + visibleRect.width,
+              viewportWidth,
+            ) - x,
             0,
           );
           const height = Math.max(
-            Math.min(rect.y + rect.height, viewportHeight) - y,
+            Math.min(
+              rect.y + rect.height,
+              visibleRect.y + visibleRect.height,
+              viewportHeight,
+            ) - y,
             0,
           );
           const box: (typeof boxes)[number] = {
