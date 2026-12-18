@@ -917,6 +917,10 @@ export abstract class Page extends EventEmitter<PageEvents> {
   _tabId = '';
 
   #requestHandlers = new WeakMap<Handler<HTTPRequest>, Handler<HTTPRequest>>();
+  #responseHandlers = new WeakMap<
+    Handler<HTTPResponse>,
+    Handler<HTTPResponse>
+  >();
 
   #inflight$ = new ReplaySubject<number>(1);
 
@@ -1001,6 +1005,32 @@ export abstract class Page extends EventEmitter<PageEvents> {
       eventData: K extends '*' ? PageEvents[keyof PageEvents] : never,
     ) => void,
   ): this {
+    if (type === PageEvent.Response) {
+      let wrapper = this.#responseHandlers.get(
+        handler as Handler<HTTPResponse>,
+      );
+      if (wrapper === undefined) {
+        wrapper = (event: HTTPResponse) => {
+          if (!event._isPaused()) {
+            return handler(
+              event as EventsWithWildcard<PageEvents>[K],
+              undefined as never,
+            );
+          }
+          event.enqueueInterceptAction(() => {
+            return handler(
+              event as EventsWithWildcard<PageEvents>[K],
+              undefined as never,
+            );
+          });
+        };
+        this.#responseHandlers.set(handler as Handler<HTTPResponse>, wrapper);
+      }
+      return super.on(
+        type,
+        wrapper as (event: EventsWithWildcard<PageEvents>[K]) => void,
+      );
+    }
     if (type !== PageEvent.Request) {
       return super.on(type, handler);
     }
@@ -1060,6 +1090,21 @@ export abstract class Page extends EventEmitter<PageEvents> {
         // The wrapper is no longer registered, so drop the stale entry and
         // fall back to `handler`, which matches listeners added with `once`.
         this.#requestHandlers.delete(requestHandler);
+      }
+    }
+    if (type === PageEvent.Response && handler !== undefined) {
+      const responseHandler = handler as Handler<HTTPResponse>;
+      const wrapper = this.#responseHandlers.get(responseHandler);
+      if (wrapper !== undefined) {
+        const listenerCount = this.listenerCount(type);
+        super.off(
+          type,
+          wrapper as (event: EventsWithWildcard<PageEvents>[K]) => void,
+        );
+        if (this.listenerCount(type) < listenerCount) {
+          return this;
+        }
+        this.#responseHandlers.delete(responseHandler);
       }
     }
     return super.off(type, handler);
@@ -1236,6 +1281,51 @@ export abstract class Page extends EventEmitter<PageEvents> {
    * @param value - Whether to enable request interception.
    */
   abstract setRequestInterception(value: boolean): Promise<void>;
+
+  /**
+   * Activating response interception enables {@link HTTPResponse.abort},
+   * {@link HTTPResponse.continue} and {@link HTTPResponse.respond} methods.
+   * This provides the capability to read and modify responses before the page
+   * receives them.
+   *
+   * Once response interception is enabled, every response emitted with the
+   * {@link PageEvent.Response | response} event will stall unless it's
+   * continued, responded or aborted. Responses served from the memory cache,
+   * and failed requests, are not intercepted.
+   *
+   * Response interception is independent of request interception, and the two
+   * can be enabled together.
+   *
+   * @example
+   *
+   * ```ts
+   * await page.setResponseInterception(true);
+   * page.on('response', async response => {
+   *   if (response.url().endsWith('/api/data')) {
+   *     const body = await response.text();
+   *     await response.respond({
+   *       status: response.status(),
+   *       headers: response.headers(),
+   *       body: body.replace('foo', 'bar'),
+   *     });
+   *     return;
+   *   }
+   *   await response.continue();
+   * });
+   * ```
+   *
+   * @remarks
+   *
+   * While a response is intercepted, {@link HTTPResponse.timing},
+   * {@link HTTPResponse.remoteAddress} and {@link HTTPResponse.securityDetails}
+   * are not available yet. They are filled in after the response is continued.
+   *
+   * With WebDriver BiDi, reading the body of an intercepted response
+   * (for example, with {@link HTTPResponse.content}) is not supported yet.
+   *
+   * @param value - Whether to enable response interception.
+   */
+  abstract setResponseInterception(value: boolean): Promise<void>;
 
   /**
    * Toggles ignoring of service worker for each request.

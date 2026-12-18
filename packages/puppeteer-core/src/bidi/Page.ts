@@ -810,6 +810,34 @@ export class BidiPage extends Page {
     );
   }
 
+  #responseInterception?: string;
+  get isResponseInterceptionEnabled(): boolean {
+    return Boolean(this.#responseInterception);
+  }
+
+  /**
+   * @internal
+   */
+  _pausedResponses = new Set<BidiHTTPResponse>();
+
+  override async setResponseInterception(enable: boolean): Promise<void> {
+    this.#responseInterception = await this.#toggleInterception(
+      [Bidi.Network.InterceptPhase.ResponseStarted],
+      this.#responseInterception,
+      enable,
+    );
+    if (!enable) {
+      // Removing the intercept does not release the responses it paused.
+      const paused = [...this._pausedResponses];
+      this._pausedResponses.clear();
+      await Promise.all(
+        paused.map(response => {
+          return response._continue({});
+        }),
+      );
+    }
+  }
+
   /**
    * @internal
    */

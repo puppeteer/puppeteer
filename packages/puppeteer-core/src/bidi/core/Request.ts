@@ -264,6 +264,19 @@ export class Request extends EventEmitter<{
     });
   }
 
+  async continueResponse({
+    statusCode,
+    reasonPhrase,
+    headers,
+  }: Omit<Bidi.Network.ContinueResponseParameters, 'request'>): Promise<void> {
+    await this.#session.send('network.continueResponse', {
+      request: this.id,
+      statusCode,
+      reasonPhrase,
+      headers,
+    });
+  }
+
   async failRequest(): Promise<void> {
     await this.#session.send('network.failRequest', {
       request: this.id,

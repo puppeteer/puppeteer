@@ -8,6 +8,7 @@ import {describe, it} from 'node:test';
 import expect from 'expect';
 import type * as Bidi from 'webdriver-bidi-protocol';
 
+import type {Request} from './core/Request.js';
 import type {BidiHTTPRequest} from './HTTPRequest.js';
 import {BidiHTTPResponse} from './HTTPResponse.js';
 
@@ -37,7 +38,15 @@ describe('BidiHTTPResponse', () => {
       ],
     } as unknown as Bidi.Network.ResponseData;
 
-    const response = BidiHTTPResponse.from(data, request, false);
+    const response = BidiHTTPResponse.from(
+      data,
+      request,
+      false,
+      {} as Request,
+      () => {
+        return undefined;
+      },
+    );
     expect(response.headers()['set-cookie']).toBe('a=b\n c=d');
   });
 
@@ -62,7 +71,15 @@ describe('BidiHTTPResponse', () => {
       ],
     } as unknown as Bidi.Network.ResponseData;
 
-    const response = BidiHTTPResponse.from(data, request, false);
+    const response = BidiHTTPResponse.from(
+      data,
+      request,
+      false,
+      {} as Request,
+      () => {
+        return undefined;
+      },
+    );
     expect(response.headers()['cache-control']).toBe('no-cache, no-store');
   });
 
@@ -84,7 +101,15 @@ describe('BidiHTTPResponse', () => {
       headers: [],
     } as unknown as Bidi.Network.ResponseData;
 
-    const response = BidiHTTPResponse.from(data, request, false);
+    const response = BidiHTTPResponse.from(
+      data,
+      request,
+      false,
+      {} as Request,
+      () => {
+        return undefined;
+      },
+    );
     expect(response.remoteAddress()).toEqual({ip: '', port: -1});
     expect(response.remoteAddress()).toEqual({ip: '', port: -1});
   });
