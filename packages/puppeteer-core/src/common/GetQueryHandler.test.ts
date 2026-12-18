@@ -137,6 +137,23 @@ describe('getQueryHandlerAndSelector', () => {
         polling: PollingOptions.MUTATION,
         QueryHandler: CSSQueryHandler,
       });
+      expect(getQueryHandlerAndSelector('::-p-text(unclosed')).toEqual({
+        updatedSelector: '::-p-text(unclosed',
+        polling: PollingOptions.MUTATION,
+        QueryHandler: CSSQueryHandler,
+      });
+    });
+
+    it('preserves line breaks in P-selector arguments', () => {
+      expect(getQueryHandlerAndSelector('::-p-text(Order\nconfirmed)')).toEqual(
+        {
+          updatedSelector: JSON.stringify([
+            [[{name: 'text', value: 'Order\nconfirmed'}]],
+          ]),
+          polling: PollingOptions.MUTATION,
+          QueryHandler: PQueryHandler,
+        },
+      );
     });
   });
 
