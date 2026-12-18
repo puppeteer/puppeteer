@@ -4,7 +4,7 @@ sidebar_label: Target.load
 
 # Target.load() method
 
-Loads an unloaded `"tab"` target without focusing the tab, and returns its [Page](./puppeteer.page.md).
+Loads an unloaded `"tab"` target without focusing the tab, waits for its initial navigation to finish, and returns its [Page](./puppeteer.page.md).
 
 ### Signature
 
@@ -50,7 +50,7 @@ Promise&lt;[Page](./puppeteer.page.md)&gt;
 
 ## Remarks
 
-If the tab already has a primary page target (for example, it is already loaded or crashed), returns its [Page](./puppeteer.page.md) without reloading.
+If the tab already has a primary page target (for example, it is already loaded or crashed), returns its [Page](./puppeteer.page.md) without reloading or waiting for a navigation.
 
 Throws if the target is not of type `"tab"` or is already closed. Rejects if the tab closes or the browser disconnects while loading, if the load times out, or if `signal` aborts.
 
