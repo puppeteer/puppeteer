@@ -345,7 +345,7 @@ describe('Locator', function () {
         'Node is covered by <div#overlay> at the click point';
       // The locator emits an action event before every attempt, so the second
       // one means that a covered attempt failed and was retried.
-      const waitForSecondAttempt = (locator: Locator<HTMLButtonElement>) => {
+      const waitForSecondAttempt = <T>(locator: Locator<T>) => {
         return new Promise<void>(resolve => {
           let attempts = 0;
           locator.on(LocatorEvent.Action, () => {
@@ -416,6 +416,70 @@ describe('Locator', function () {
         expect(error).toBe(abortController.signal.reason);
         expect(error.cause.message).toBe('Locator.click');
         expect(error.cause.cause.message).toBe(coveredMessage);
+      });
+
+      it('should keep the handle of ElementHandle.asLocator between attempts', async () => {
+        const {page} = await getTestState();
+
+        await page.setViewport({width: 500, height: 500});
+        await page.setContent(html`
+          <button onclick="this.innerText = 'clicked';">test</button>
+          <div
+            id="overlay"
+            style="position: fixed; inset: 0;"
+          ></div>
+        `);
+        using button = (await page.$('button'))!;
+        const locator = button.asLocator();
+        const retried = waitForSecondAttempt(locator);
+        const result = locator.click();
+        await retried;
+        await page.evaluate(() => {
+          document.querySelector('#overlay')!.remove();
+        });
+        await result;
+        expect(button.disposed).toBe(false);
+        expect(
+          await button.evaluate(el => {
+            return el.innerText;
+          }),
+        ).toBe('clicked');
+      });
+
+      it('should include the error of the last attempt for ElementHandle.asLocator', async () => {
+        const {page} = await getTestState();
+
+        await page.setViewport({width: 500, height: 500});
+        await page.setContent(html`
+          <button onclick="this.innerText = 'clicked';">test</button>
+          <div
+            id="overlay"
+            style="position: fixed; inset: 0;"
+          ></div>
+        `);
+        using button = (await page.$('button'))!;
+        const abortController = new AbortController();
+        const locator = button.asLocator();
+        let attempts = 0;
+        const thirdAttempt = new Promise<void>(resolve => {
+          locator.on(LocatorEvent.Action, () => {
+            if (++attempts === 3) {
+              resolve();
+            }
+          });
+        });
+        const result = locator
+          .click({signal: abortController.signal})
+          .catch(error_ => {
+            return error_;
+          });
+        await thirdAttempt;
+        abortController.abort();
+        const error = await result;
+        expect(error).toBe(abortController.signal.reason);
+        expect(error.cause.message).toBe('Locator.click');
+        expect(error.cause.cause.message).toBe(coveredMessage);
+        expect(button.disposed).toBe(false);
       });
     });
 

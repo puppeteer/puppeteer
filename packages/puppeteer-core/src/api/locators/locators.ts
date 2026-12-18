@@ -111,6 +111,13 @@ export interface LocatorEvents extends Record<EventType, unknown> {
 }
 
 /**
+ * Handles passed to {@link NodeLocator.createFromHandle}. They belong to the
+ * caller, so a failed attempt must not dispose them: the next attempt uses the
+ * same handle.
+ */
+const callerOwnedHandles = new WeakSet<object>();
+
+/**
  * Locators describe a strategy of locating objects and performing an action on
  * them. If the action fails because the object is not ready for the action, the
  * whole operation is retried. Various preconditions for a successful action are
@@ -132,6 +139,15 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
   constructor(logger: Logger) {
     super(undefined, logger);
     this.#logger = logger;
+  }
+
+  #disposeIfOwned(handle: HandleFor<unknown>): void {
+    if (callerOwnedHandles.has(handle)) {
+      return;
+    }
+    void handle.dispose().catch(error => {
+      this.#logger?.(DEBUG_PREFIXES.error)?.(error);
+    });
   }
 
   /**
@@ -435,9 +451,7 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
       mergeMap(handle => {
         return from(handle.click(options)).pipe(
           catchError(err => {
-            void handle.dispose().catch(error => {
-              this.#logger?.(DEBUG_PREFIXES.error)?.(error);
-            });
+            this.#disposeIfOwned(handle);
             throw err;
           }),
         );
@@ -677,9 +691,7 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
           )
           .pipe(
             catchError(err => {
-              void handle.dispose().catch(error => {
-                this.#logger?.(DEBUG_PREFIXES.error)?.(error);
-              });
+              this.#disposeIfOwned(handle);
               throw err;
             }),
           );
@@ -708,9 +720,7 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
       mergeMap(handle => {
         return from(handle.hover()).pipe(
           catchError(err => {
-            void handle.dispose().catch(error => {
-              this.#logger?.(DEBUG_PREFIXES.error)?.(error);
-            });
+            this.#disposeIfOwned(handle);
             throw err;
           }),
         );
@@ -752,9 +762,7 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
           ),
         ).pipe(
           catchError(err => {
-            void handle.dispose().catch(error => {
-              this.#logger?.(DEBUG_PREFIXES.error)?.(error);
-            });
+            this.#disposeIfOwned(handle);
             throw err;
           }),
         );
@@ -1156,6 +1164,7 @@ export class NodeLocator<T extends Node> extends Locator<T> {
     pageOrFrame: Page | Frame,
     handle: ElementHandle<T>,
   ): Locator<T> {
+    callerOwnedHandles.add(handle);
     return new NodeLocator<T>(pageOrFrame, handle).setTimeout(
       'getDefaultTimeout' in pageOrFrame
         ? pageOrFrame.getDefaultTimeout()
