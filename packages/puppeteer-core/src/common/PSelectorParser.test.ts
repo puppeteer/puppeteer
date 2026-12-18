@@ -311,6 +311,69 @@ describe('PSelectorParser', () => {
           false,
           false,
         ]);
+        expect(parsePSelectors('.\\31 23')).toEqual([
+          [[['.\\31 23']]],
+          true,
+          false,
+          false,
+        ]);
+        expect(parsePSelectors('::part(foo)::before:hover')).toEqual([
+          [[['::part(foo)::before:hover']]],
+          true,
+          true,
+          false,
+        ]);
+      });
+
+      it('parses column combinator || and relative selectors', () => {
+        expect(parsePSelectors('col.selected || td')).toEqual([
+          [[['col.selected||td']]],
+          true,
+          false,
+          false,
+        ]);
+        expect(parsePSelectors('> div')).toEqual([
+          [[['>div']]],
+          true,
+          false,
+          false,
+        ]);
+        expect(parsePSelectors('+ span')).toEqual([
+          [[['+span']]],
+          true,
+          false,
+          false,
+        ]);
+        expect(parsePSelectors('~ p')).toEqual([
+          [[['~p']]],
+          true,
+          false,
+          false,
+        ]);
+      });
+
+      it('discards CSS comments without treating comment content as syntax', () => {
+        expect(parsePSelectors('/* only comment */')).toEqual([
+          [],
+          true,
+          false,
+          false,
+        ]);
+        expect(parsePSelectors('div/*comment*/.foo')).toEqual([
+          [[['div.foo']]],
+          true,
+          false,
+          false,
+        ]);
+        expect(parsePSelectors('div /* comment */ .foo')).toEqual([
+          [[['div .foo']]],
+          true,
+          false,
+          false,
+        ]);
+        expect(
+          parsePSelectors('div /* >>> ::-p-aria(x) :hover , */ > span'),
+        ).toEqual([[[['div>span']]], true, false, false]);
       });
     });
 
@@ -854,6 +917,68 @@ describe('PSelectorParser', () => {
           false,
           false,
         ]);
+        expect(parsePSelectors('::-p-xpath(//div/*)')).toEqual([
+          [[[{name: 'xpath', value: '//div/*'}]]],
+          false,
+          false,
+          false,
+        ]);
+      });
+
+      it('handles unquoted apostrophes across selector lists', () => {
+        expect(
+          parsePSelectors("::-p-text(Don't click), ::-p-text(It's fine)"),
+        ).toEqual([
+          [
+            [[{name: 'text', value: "Don't click"}]],
+            [[{name: 'text', value: "It's fine"}]],
+          ],
+          false,
+          false,
+          false,
+        ]);
+      });
+
+      it('preserves line breaks inside P-pseudo-element arguments (#15982)', () => {
+        for (const sep of ['\n', '\r', '\r\n', '\u2028', '\u2029']) {
+          const text = `Order${sep}confirmed`;
+          expect(parsePSelectors(`::-p-text(${text})`)).toEqual([
+            [[[{name: 'text', value: text}]]],
+            false,
+            false,
+            false,
+          ]);
+          expect(parsePSelectors(`::-p-text("${text}")`)).toEqual([
+            [[[{name: 'text', value: text}]]],
+            false,
+            false,
+            false,
+          ]);
+          expect(parsePSelectors(`::-p-text('${text}')`)).toEqual([
+            [[[{name: 'text', value: text}]]],
+            false,
+            false,
+            false,
+          ]);
+          expect(parsePSelectors(`::-p-xpath(//p${sep}[@id="a"])`)).toEqual([
+            [[[{name: 'xpath', value: `//p${sep}[@id="a"]`}]]],
+            false,
+            false,
+            false,
+          ]);
+          expect(parsePSelectors(`::-p-aria(${text})`)).toEqual([
+            [[[{name: 'aria', value: text}]]],
+            false,
+            false,
+            true,
+          ]);
+          expect(parsePSelectors(`::-p-custom(${text})`)).toEqual([
+            [[[{name: 'custom', value: text}]]],
+            false,
+            false,
+            false,
+          ]);
+        }
       });
     });
 
@@ -977,19 +1102,19 @@ describe('PSelectorParser', () => {
         }).toThrow();
       });
 
-      it('drops argument when P-pseudo-element parenthesis is unclosed or contains a newline', () => {
-        expect(parsePSelectors('::-p-text(unclosed')).toEqual([
-          [[[{name: 'text', value: ''}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text(line1\nline2)')).toEqual([
-          [[[{name: 'text', value: ''}]]],
-          false,
-          false,
-          false,
-        ]);
+      it('throws on unclosed parentheses or unterminated attribute strings', () => {
+        expect(() => {
+          return parsePSelectors('::-p-text(unclosed');
+        }).toThrow();
+        expect(() => {
+          return parsePSelectors(':is(div');
+        }).toThrow();
+        expect(() => {
+          return parsePSelectors('div[data-x="unclosed]');
+        }).toThrow();
+        expect(() => {
+          return parsePSelectors('div[data-x="line1\nline2"]');
+        }).toThrow();
       });
     });
   });
