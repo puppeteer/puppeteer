@@ -19,5 +19,12 @@
     "parameters": ["firefox", "webDriverBiDi"],
     "expectations": ["FAIL"],
     "comment": "See https://github.com/w3c/webdriver-bidi/issues/1097"
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions Speculation Rules prefetch *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "cdp"],
+    "expectations": ["PASS"],
+    "comment": "Fixed in Chromium 161 (161.0.8219.0) by https://chromium-review.googlesource.com/c/chromium/src/+/8963778."
   }
 ]

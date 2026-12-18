@@ -381,6 +381,47 @@ function webSocketUrl(server: TestServer, path: string): string {
   return server.PREFIX.replace(/^http/, 'ws') + path;
 }
 
+/**
+ * Triggers a Speculation Rules prefetch for `url` and waits for the
+ * `Preload.prefetchStatusUpdated` CDP event to reach a terminal status
+ * (`Ready` or `Failure`).
+ */
+async function runPrefetch(
+  page: Page,
+  url: string,
+): Promise<{status: string; prefetchStatus: string}> {
+  const client = await page.createCDPSession();
+  try {
+    await client.send('Preload.enable');
+    const statusPromise = new Promise<{status: string; prefetchStatus: string}>(
+      resolve => {
+        client.on('Preload.prefetchStatusUpdated', event => {
+          if (
+            event.prefetchUrl === url &&
+            (event.status === 'Ready' || event.status === 'Failure')
+          ) {
+            resolve({
+              status: event.status,
+              prefetchStatus: event.prefetchStatus,
+            });
+          }
+        });
+      },
+    );
+    await page.evaluate(prefetchUrl => {
+      const script = document.createElement('script');
+      script.type = 'speculationrules';
+      script.textContent = JSON.stringify({
+        prefetch: [{source: 'list', urls: [prefetchUrl]}],
+      });
+      document.head.appendChild(script);
+    }, url);
+    return await statusPromise;
+  } finally {
+    await client.detach();
+  }
+}
+
 describe('Network Restrictions', function () {
   setupTestBrowserHooks();
 
@@ -1764,6 +1805,175 @@ describe('Network Restrictions', function () {
 
         await browser.restrictNetwork(null);
         expect(await connectWebRtcPeers(page)).toBe(true);
+      });
+    });
+  });
+
+  describe('Speculation Rules prefetch', () => {
+    describe('blocklist', () => {
+      const state = setupSeparateTestBrowserHooks({
+        blocklist: ['*://*:*/title.html*'],
+      });
+
+      it('should block matching same-site and cross-site prefetches while allowing non-matching ones', async () => {
+        const {page, server} = state;
+        await page.goto(server.PREFIX + '/empty.html');
+
+        expect(
+          await runPrefetch(page, server.PREFIX + '/title.html?blocked-same'),
+        ).toEqual({
+          status: 'Failure',
+          prefetchStatus: 'PrefetchFailedNetError',
+        });
+        expect(
+          await runPrefetch(page, server.PREFIX + '/grid.html?allowed-same'),
+        ).toMatchObject({
+          status: 'Ready',
+        });
+        expect(
+          await runPrefetch(
+            page,
+            server.CROSS_PROCESS_PREFIX + '/title.html?blocked-cross',
+          ),
+        ).toEqual({
+          status: 'Failure',
+          prefetchStatus: 'PrefetchFailedNetError',
+        });
+        expect(
+          await runPrefetch(
+            page,
+            server.CROSS_PROCESS_PREFIX + '/grid.html?allowed-cross',
+          ),
+        ).toMatchObject({
+          status: 'Ready',
+        });
+      });
+
+      it('should block prefetches that redirect to a URL in the blocklist', async () => {
+        const {page, server} = state;
+        await page.goto(server.PREFIX + '/empty.html');
+        server.setRedirect(
+          '/prefetch-redirect',
+          server.PREFIX + '/title.html?blocked-redirect',
+        );
+
+        expect(
+          await runPrefetch(page, server.PREFIX + '/prefetch-redirect'),
+        ).toEqual({
+          status: 'Failure',
+          prefetchStatus: 'PrefetchFailedNetError',
+        });
+      });
+    });
+
+    describe('allowlist', () => {
+      const state = setupSeparateTestBrowserHooks({
+        allowlist: ['*://*:*/empty.html', '*://*:*/grid.html*'],
+      });
+
+      it('should only allow prefetches matching the allowlist', async () => {
+        const {page, server} = state;
+        await page.goto(server.PREFIX + '/empty.html');
+
+        expect(
+          await runPrefetch(
+            page,
+            server.PREFIX + '/grid.html?allowlisted-same',
+          ),
+        ).toMatchObject({
+          status: 'Ready',
+        });
+        expect(
+          await runPrefetch(
+            page,
+            server.CROSS_PROCESS_PREFIX + '/grid.html?allowlisted-cross',
+          ),
+        ).toMatchObject({
+          status: 'Ready',
+        });
+        expect(
+          await runPrefetch(page, server.PREFIX + '/title.html?denied-same'),
+        ).toEqual({
+          status: 'Failure',
+          prefetchStatus: 'PrefetchFailedNetError',
+        });
+        expect(
+          await runPrefetch(
+            page,
+            server.CROSS_PROCESS_PREFIX + '/title.html?denied-cross',
+          ),
+        ).toEqual({
+          status: 'Failure',
+          prefetchStatus: 'PrefetchFailedNetError',
+        });
+      });
+    });
+
+    describe('no restrictions', () => {
+      it('should allow same-site and cross-site prefetches', async () => {
+        const {page, server} = await getTestState();
+        await page.goto(server.PREFIX + '/empty.html');
+
+        expect(
+          await runPrefetch(
+            page,
+            server.PREFIX + '/title.html?no-restrictions-same',
+          ),
+        ).toMatchObject({
+          status: 'Ready',
+        });
+        expect(
+          await runPrefetch(
+            page,
+            server.CROSS_PROCESS_PREFIX + '/title.html?no-restrictions-cross',
+          ),
+        ).toMatchObject({
+          status: 'Ready',
+        });
+      });
+    });
+
+    describe('dynamic restrictions', () => {
+      afterEach(async () => {
+        const {browser} = await getTestState({skipLaunch: true});
+        await browser?.restrictNetwork(null);
+      });
+
+      it('applies and clears restrictions on prefetches', async () => {
+        const {page, server, browser} = await getTestState();
+        await page.goto(server.PREFIX + '/empty.html');
+
+        expect(
+          await runPrefetch(page, server.PREFIX + '/title.html?dynamic-1'),
+        ).toMatchObject({
+          status: 'Ready',
+        });
+
+        await browser.restrictNetwork({
+          blocklist: ['*://*:*/title.html*'],
+        });
+        expect(
+          await runPrefetch(page, server.PREFIX + '/title.html?dynamic-2'),
+        ).toEqual({
+          status: 'Failure',
+          prefetchStatus: 'PrefetchFailedNetError',
+        });
+        expect(
+          await runPrefetch(
+            page,
+            server.CROSS_PROCESS_PREFIX + '/title.html?dynamic-3',
+          ),
+        ).toEqual({
+          status: 'Failure',
+          prefetchStatus: 'PrefetchFailedNetError',
+        });
+
+        await browser.restrictNetwork(null);
+        expect(
+          await runPrefetch(page, server.PREFIX + '/title.html?dynamic-4'),
+        ).toMatchObject({
+          status: 'Ready',
+        });
       });
     });
   });

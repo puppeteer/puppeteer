@@ -549,6 +549,27 @@
     "expectations": ["PASS"]
   },
   {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions Speculation Rules prefetch allowlist *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["cdp", "chrome"],
+    "expectations": ["FAIL"],
+    "comment": "Chrome did not propagate devtools_throttling_profile_id to Speculation Rules prefetch URLLoaderFactoryParams, so prefetch requests bypassed Network.emulateNetworkConditionsByRule rules. Fixed in Chromium 161 (161.0.8219.0) by https://chromium-review.googlesource.com/c/chromium/src/+/8963778. Remove once the pinned Chrome version includes the fix."
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions Speculation Rules prefetch blocklist *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["cdp", "chrome"],
+    "expectations": ["FAIL"],
+    "comment": "Chrome did not propagate devtools_throttling_profile_id to Speculation Rules prefetch URLLoaderFactoryParams, so prefetch requests bypassed Network.emulateNetworkConditionsByRule rules. Fixed in Chromium 161 (161.0.8219.0) by https://chromium-review.googlesource.com/c/chromium/src/+/8963778. Remove once the pinned Chrome version includes the fix."
+  },
+  {
+    "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions Speculation Rules prefetch dynamic restrictions *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["cdp", "chrome"],
+    "expectations": ["FAIL"],
+    "comment": "Chrome did not propagate devtools_throttling_profile_id to Speculation Rules prefetch URLLoaderFactoryParams, so prefetch requests bypassed Network.emulateNetworkConditionsByRule rules. Fixed in Chromium 161 (161.0.8219.0) by https://chromium-review.googlesource.com/c/chromium/src/+/8963778. Remove once the pinned Chrome version includes the fix."
+  },
+  {
     "testIdPattern": "[cdp/network_restrictions.test] Network Restrictions WebRTC and WebTransport allowlist should not send WebRTC TURN requests over TCP to hosts not in the allowlist",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome"],
