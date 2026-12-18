@@ -2804,7 +2804,7 @@ export abstract class Page extends EventEmitter<PageEvents> {
     if (options.path && environment.value.path) {
       await environment.value.mkdir(
         environment.value.path.dirname(options.path),
-        {recursive: options.overwrite ?? true},
+        {recursive: true},
       );
     }
 
@@ -2902,7 +2902,7 @@ export abstract class Page extends EventEmitter<PageEvents> {
     if (options.path && environment.value.path) {
       await environment.value.mkdir(
         environment.value.path.dirname(options.path),
-        {recursive: options.overwrite ?? true},
+        {recursive: true},
       );
     }
 

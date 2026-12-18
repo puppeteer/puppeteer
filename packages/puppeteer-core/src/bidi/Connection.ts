@@ -22,7 +22,7 @@ import type {
   Connection,
 } from './core/Connection.js';
 
-export type CdpEvent = ChromiumBidi.Cdp.Event;
+export type CdpEvent = ChromiumBidi.ChromiumBidi.CdpEvent;
 
 /**
  * @internal
@@ -30,15 +30,15 @@ export type CdpEvent = ChromiumBidi.Cdp.Event;
 export interface Commands extends BidiCommands {
   'goog:cdp.sendCommand': {
     params: ChromiumBidi.Cdp.SendCommandParameters;
-    returnType: ChromiumBidi.Cdp.SendCommandResult;
+    returnType: ChromiumBidi.GoogCdp.SendCommandResult;
   };
   'goog:cdp.getSession': {
-    params: ChromiumBidi.Cdp.GetSessionParameters;
-    returnType: ChromiumBidi.Cdp.GetSessionResult;
+    params: ChromiumBidi.GoogCdp.GetSessionParameters;
+    returnType: ChromiumBidi.GoogCdp.GetSessionResult;
   };
   'goog:cdp.resolveRealm': {
-    params: ChromiumBidi.Cdp.ResolveRealmParameters;
-    returnType: ChromiumBidi.Cdp.ResolveRealmResult;
+    params: ChromiumBidi.GoogCdp.ResolveRealmParameters;
+    returnType: ChromiumBidi.GoogCdp.ResolveRealmResult;
   };
 }
 

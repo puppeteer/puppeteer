@@ -1275,8 +1275,6 @@ export abstract class ElementHandle<
         const visibleRight = visibleRect?.right ?? Infinity;
         const visibleBottom = visibleRect?.bottom ?? Infinity;
         const root = element.getRootNode();
-        // In quirks mode the body, not the root element, reports the size of
-        // the viewport.
         const viewport =
           (document.compatMode === 'BackCompat' ? document.body : null) ??
           document.documentElement;
@@ -1437,9 +1435,12 @@ export abstract class ElementHandle<
     const {documentWidth, documentHeight} = await this.frame
       .isolatedRealm()
       .evaluate(() => {
+        const viewport =
+          (document.compatMode === 'BackCompat' ? document.body : null) ??
+          document.documentElement;
         return {
-          documentWidth: document.documentElement.clientWidth,
-          documentHeight: document.documentElement.clientHeight,
+          documentWidth: viewport.clientWidth,
+          documentHeight: viewport.clientHeight,
         };
       });
     for (const box of boxes) {
