@@ -411,7 +411,7 @@ describe('ElementHandle specs', function () {
         return error_;
       });
       expect(error.message).atLeastOneToContain([
-        'Node is either not clickable or not an Element',
+        'Node is either not clickable or not an Element: the element has no layout box',
         'no such element',
       ]);
     });
@@ -430,6 +430,38 @@ describe('ElementHandle specs', function () {
         'Node is either not clickable or not an Element',
         'no such element',
       ]);
+    });
+    it('should throw for zero-size elements', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(
+        html`<button
+          style="width: 0; height: 0; padding: 0; border: 0"
+        ></button>`,
+      );
+      using button = (await page.$('button'))!;
+      const error = await button.click().catch(error_ => {
+        return error_;
+      });
+      expect(error.message).toContain(
+        'Node is either not clickable or not an Element: the element is smaller than 1px (0x0)',
+      );
+    });
+    it('should throw for elements outside the viewport', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(
+        html`<button style="position: fixed; left: -500px; top: 0">
+          button
+        </button>`,
+      );
+      using button = (await page.$('button'))!;
+      const error = await button.click().catch(error_ => {
+        return error_;
+      });
+      expect(error.message).toContain(
+        'Node is either not clickable or not an Element: the element is outside the viewport',
+      );
     });
     it('should throw for <br> elements', async () => {
       const {page} = await getTestState();
