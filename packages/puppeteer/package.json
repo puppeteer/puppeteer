@@ -1,6 +1,6 @@
 {
   "name": "puppeteer",
-  "version": "26.3.0",
+  "version": "26.4.0",
   "description": "A high-level API to control headless Chrome over the DevTools Protocol",
   "keywords": [
     "puppeteer",
@@ -137,7 +137,7 @@
     "chromium-bidi": "160.0.8195-19",
     "devtools-protocol": "0.0.1756183",
     "lilconfig": "^3.1.5",
-    "puppeteer-core": "26.3.0",
+    "puppeteer-core": "26.4.0",
     "typed-query-selector": "^2.12.4"
   },
   "devDependencies": {

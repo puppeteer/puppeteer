@@ -1,5 +1,21 @@
 # Changelog
 
+## [26.4.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-core-v26.3.0...puppeteer-core-v26.4.0) (2026-12-18)
+
+
+### 🎉 Features
+
+* **coverage:** add an option to skip retrieving script sources ([#15953](https://github.com/puppeteer/puppeteer/issues/15953)) ([c4511b2](https://github.com/puppeteer/puppeteer/commit/c4511b2c7ac3e483a3890411e7646cb6cbf1bf21))
+
+
+### 🛠️ Fixes
+
+* allow overwrite: false in page.record() and page.screencast() ([#15914](https://github.com/puppeteer/puppeteer/issues/15914)) ([8b83d9f](https://github.com/puppeteer/puppeteer/commit/8b83d9f841d21cbc4ac8ade56b6d83022d63b650))
+* **cdp:** retain disallowed service workers on connect with network restrictions ([#15912](https://github.com/puppeteer/puppeteer/issues/15912)) ([a1509b4](https://github.com/puppeteer/puppeteer/commit/a1509b40efd08acdebfade77f76180c1695ad6e2))
+* **cdp:** throw when mouse.drag() is called without drag interception ([#15938](https://github.com/puppeteer/puppeteer/issues/15938)) ([23abb78](https://github.com/puppeteer/puppeteer/commit/23abb7866dd83161229ad5128db2ac5be28fa778))
+* remove once() listeners before invoking and return their result ([#15890](https://github.com/puppeteer/puppeteer/issues/15890)) ([1e7cc76](https://github.com/puppeteer/puppeteer/commit/1e7cc7604c7741ddb066ed9891f8ee920d0ac042))
+* use the viewport size of quirks mode documents for clickable boxes ([#15980](https://github.com/puppeteer/puppeteer/issues/15980)) ([a99e07d](https://github.com/puppeteer/puppeteer/commit/a99e07d08d128fb94999903217df4742d22af71e))
+
 ## [26.3.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-core-v26.2.0...puppeteer-core-v26.3.0) (2026-12-17)
 
 
