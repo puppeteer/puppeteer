@@ -17,6 +17,7 @@ import type {HTTPRequest} from 'puppeteer-core/internal/api/HTTPRequest.js';
 import type {JSHandle} from 'puppeteer-core/internal/api/JSHandle.js';
 import type {Metrics, Page} from 'puppeteer-core/internal/api/Page.js';
 import type {Target} from 'puppeteer-core/internal/api/Target.js';
+import {CdpCDPSession} from 'puppeteer-core/internal/cdp/CdpSession.js';
 import type {CdpPage} from 'puppeteer-core/internal/cdp/Page.js';
 import type {RemoteException} from 'puppeteer-core/internal/common/RemoteException.js';
 import {Deferred} from 'puppeteer-core/internal/util/Deferred.js';
@@ -24,6 +25,7 @@ import sinon from 'sinon';
 
 import {
   getTestState,
+  launch,
   setupSeparateTestBrowserHooks,
   setupTestBrowserHooks,
 } from './mocha-utils.js';
@@ -297,6 +299,113 @@ describe('Page', function () {
   });
 
   describe('Page.Events.Popup', function () {
+    it('should capture the initial popup navigation redirect chain', async function () {
+      const {browser} = await getTestState();
+      if (browser.protocol !== 'cdp') {
+        this.skip();
+      }
+      const {page, server, close} = await launch(
+        {forcePopupPages: true},
+        {createContext: true},
+      );
+      try {
+        const redirect = server.PREFIX + '/popup-redirect';
+        const landing = server.EMPTY_PAGE;
+        server.setRedirect('/popup-redirect', '/empty.html');
+
+        const requests: HTTPRequest[] = [];
+        const loaded = Deferred.create<HTTPRequest>({
+          timeout: 5000,
+          message: 'The popup landing request did not finish',
+        });
+        page.once('popup', popup => {
+          if (!popup) {
+            loaded.reject(new Error('Expected a popup page'));
+            return;
+          }
+          popup.on('request', request => {
+            if (request.isNavigationRequest()) {
+              requests.push(request);
+            }
+          });
+          popup.on('requestfinished', request => {
+            if (request.url() === landing) {
+              loaded.resolve(request);
+            }
+          });
+        });
+        await page.evaluate(url => {
+          window.open(url);
+        }, redirect);
+
+        const request = await loaded.valueOrThrow();
+        expect(
+          requests.map(request => {
+            return request.url();
+          }),
+        ).toEqual([redirect, landing]);
+        expect(
+          requests.map(request => {
+            return request.response()?.status();
+          }),
+        ).toEqual([302, 200]);
+        expect(request.redirectChain()).toEqual([requests[0]]);
+      } finally {
+        await close();
+      }
+    });
+
+    for (const networkSetup of ['times out', 'fails'] as const) {
+      it(`should report an eager popup when Network setup ${networkSetup}`, async function () {
+        const {browser: defaultBrowser} = await getTestState();
+        if (defaultBrowser.protocol !== 'cdp') {
+          this.skip();
+        }
+        const {browser, page, server, close} = await launch(
+          {forcePopupPages: true},
+          {createContext: true},
+        );
+        const send = sinon.stub(CdpCDPSession.prototype, 'send').callThrough();
+        const network = send.withArgs('Network.enable');
+        if (networkSetup === 'times out') {
+          network.returns(new Promise(() => {}));
+        } else {
+          network.rejects(new Error('Network setup failed'));
+        }
+        try {
+          const targetCreated = waitEvent<Target>(
+            browser,
+            'targetcreated',
+            target => {
+              return target.opener() === page.target();
+            },
+          );
+          const popupOpened = waitEvent<Page | null>(page, 'popup');
+          await page.evaluate(url => {
+            window.open(url);
+          }, server.EMPTY_PAGE);
+
+          const [target, popup] = await Promise.all([
+            targetCreated,
+            popupOpened,
+          ]);
+          assert(popup);
+          expect(await target.page()).toBe(popup);
+          await popup.waitForFunction(
+            url => {
+              return location.href === url;
+            },
+            {},
+            server.EMPTY_PAGE,
+          );
+          expect(network.calledOnce).toBe(true);
+        } finally {
+          send.restore();
+          await close();
+        }
+      });
+    }
+
     it('should work', async () => {
       const {page} = await getTestState();
 

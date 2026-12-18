@@ -133,9 +133,24 @@ export class CdpPage extends Page {
     target: CdpTarget,
     defaultViewport: Viewport | null,
     logger: Logger,
+    resumed?: Promise<void>,
   ): Promise<CdpPage> {
     const page = new CdpPage(client, target, logger);
-    await page.#initialize();
+    if (resumed) {
+      // Keep the page usable if Network setup cannot finish before resume.
+      const network = page.#frameManager.networkManager.addClient(client);
+      await Promise.all([
+        page.#initialize(),
+        Deferred.race([
+          network.catch(error => {
+            logger?.(DEBUG_PREFIXES.error)?.(error);
+          }),
+          resumed,
+        ]),
+      ]);
+    } else {
+      await page.#initialize();
+    }
     if (defaultViewport) {
       try {
         await page.setViewport(defaultViewport);
@@ -1577,6 +1592,12 @@ export class CdpPage extends Page {
       'Connection closed. Most likely the page has been closed.',
     );
     const runBeforeUnload = !!options.runBeforeUnload;
+    const resumed = this.#targetManager.releasePopupGate(
+      this.#primaryTarget._targetId,
+    );
+    if (resumed) {
+      await resumed;
+    }
     if (runBeforeUnload) {
       await this.#primaryTargetClient.send('Page.close');
     } else {

@@ -445,6 +445,7 @@ export class CdpTarget extends Target {
  */
 export class PageTarget extends CdpTarget {
   #defaultViewport?: Viewport;
+  #deferInitialization = false;
 
   constructor(
     targetInfo: Protocol.Target.TargetInfo,
@@ -472,26 +473,9 @@ export class PageTarget extends CdpTarget {
     void this._initializedDeferred
       .valueOrThrow()
       .then(async result => {
-        if (result === InitializationStatus.ABORTED) {
-          return;
+        if (result === InitializationStatus.SUCCESS) {
+          await this.#emitPopup();
         }
-        const opener = this.opener();
-        if (!(opener instanceof PageTarget)) {
-          return;
-        }
-        opener._adoptExistingPage();
-        if (!opener || !opener.pagePromise || this.type() !== 'page') {
-          return true;
-        }
-        const openerPage = await opener.pagePromise;
-        if (!openerPage.listenerCount(PageEvent.Popup)) {
-          return true;
-        }
-        const popupPage = await this.page();
-        if (popupPage) {
-          openerPage.emit(PageEvent.Popup, popupPage);
-        }
-        return true;
       })
       .catch(error => {
         this.logger?.(DEBUG_PREFIXES.error)?.(error);
@@ -499,7 +483,60 @@ export class PageTarget extends CdpTarget {
     this._checkIfInitialized();
   }
 
-  override async page(): Promise<Page | null> {
+  async _initializePopup(resumed: Promise<void>): Promise<void> {
+    this.#deferInitialization = true;
+    try {
+      await Deferred.race<Page | null | void>([
+        this.#getPage(resumed),
+        resumed,
+      ]);
+    } catch (error) {
+      this.logger?.(DEBUG_PREFIXES.error)?.(error);
+    } finally {
+      this.#deferInitialization = false;
+    }
+    if (this._isClosing() || this._initializedDeferred.finished()) {
+      return;
+    }
+    this._initializedDeferred.resolve(InitializationStatus.SUCCESS);
+    await this.#emitPopup(true);
+  }
+
+  async #emitPopup(eager = false): Promise<void> {
+    if (this.type() !== 'page') {
+      return;
+    }
+    const opener = this.opener();
+    if (!(opener instanceof PageTarget)) {
+      return;
+    }
+    opener._adoptExistingPage();
+    const openerPage = await opener.pagePromise;
+    if (!openerPage?.listenerCount(PageEvent.Popup)) {
+      return;
+    }
+    const popup = eager
+      ? await Deferred.race([
+          this.page(),
+          Deferred.create<Page | null>({
+            timeout: 1000,
+            message: 'Timed out waiting for popup page after resume',
+          }),
+        ]).catch(error => {
+          this.logger?.(DEBUG_PREFIXES.error)?.(error);
+          return null;
+        })
+      : await this.page();
+    if (eager ? !this._isClosedDeferred.finished() : popup) {
+      openerPage.emit(PageEvent.Popup, popup);
+    }
+  }
+
+  override page(): Promise<Page | null> {
+    return this.#getPage();
+  }
+
+  async #getPage(resume?: Promise<void>): Promise<Page | null> {
     if (this._subtype() === 'prerender') {
       return null;
     }
@@ -516,6 +553,7 @@ export class PageTarget extends CdpTarget {
           this,
           this.#defaultViewport ?? null,
           this.logger,
+          resume,
         );
       });
     }
@@ -523,7 +561,7 @@ export class PageTarget extends CdpTarget {
   }
 
   override _checkIfInitialized(): void {
-    if (this._initializedDeferred.resolved()) {
+    if (this.#deferInitialization || this._initializedDeferred.resolved()) {
       return;
     }
     if (this._getTargetInfo().url !== '') {
