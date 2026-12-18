@@ -396,6 +396,25 @@ describe('network', function () {
       expect(request.initiatorRequest()).toBe(requests.get('top-nav.js'));
     });
 
+    it('should not keep earlier documents of a self-navigating frame', async () => {
+      const {page, server} = await getTestState();
+
+      await page.setCacheEnabled(false);
+      const [request] = await Promise.all([
+        page.waitForRequest(
+          server.PREFIX + '/initiator-chain/self-nav.html?n=5',
+        ),
+        page.goto(server.PREFIX + '/initiator-chain/self-nav.html'),
+      ]);
+
+      // The last navigation links to the script of the previous document and
+      // that script to its document, which no longer links any further back.
+      expect(chainUrls(request)).toEqual([
+        server.PREFIX + '/initiator-chain/self-nav.js',
+        server.PREFIX + '/initiator-chain/self-nav.html?n=4',
+      ]);
+    });
+
     it('should follow a fetch made by an injected script', async () => {
       const {page, server} = await getTestState();
 

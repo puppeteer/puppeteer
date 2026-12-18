@@ -807,9 +807,11 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     // of the document that it replaces.
     if (request.isNavigationRequest()) {
       if (frame && !frame.parentFrame()) {
-        this.#initiatorCandidates.clear();
+        for (const id of [...this.#initiatorCandidates.keys()]) {
+          this.#dropInitiatorCandidates(id);
+        }
       } else {
-        this.#initiatorCandidates.delete(frameId);
+        this.#dropInitiatorCandidates(frameId);
       }
     }
     if (
@@ -866,10 +868,30 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
   }
 
   /**
+   * Forgets the requests of the current document of a frame. The request
+   * for that document also forgets its own initiator: the next document is
+   * often started by a script of this one, so without this a frame that
+   * navigates itself repeatedly would keep every earlier document, and their
+   * scripts and responses, reachable through the initiator links.
+   */
+  #dropInitiatorCandidates(frameId: string): void {
+    const candidates = this.#initiatorCandidates.get(frameId);
+    if (!candidates) {
+      return;
+    }
+    this.#initiatorCandidates.delete(frameId);
+    for (const request of candidates.values()) {
+      if (request.resourceType() === 'document') {
+        request._initiatorRequest = null;
+      }
+    }
+  }
+
+  /**
    * Forgets the requests of a detached frame.
    */
   frameDetached(frameId: string): void {
-    this.#initiatorCandidates.delete(frameId);
+    this.#dropInitiatorCandidates(frameId);
   }
 
   #onRequestWillBeSentExtraInfo(
