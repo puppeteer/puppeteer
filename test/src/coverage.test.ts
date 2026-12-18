@@ -182,6 +182,37 @@ describe('Coverage specs', function () {
         expect(coverage[0]!.rawScriptCoverage).toBeTruthy();
       });
     });
+    describe('includeScriptSource', function () {
+      it('should include script sources by default', async () => {
+        const {page, server} = await getTestState();
+        await page.coverage.startJSCoverage();
+        await page.goto(server.PREFIX + '/jscoverage/simple.html', {
+          waitUntil: 'load',
+        });
+        const coverage = await page.coverage.stopJSCoverage();
+        expect(coverage).toHaveLength(1);
+        expect(coverage[0]!.text).toContain('function foo()');
+      });
+      it('should not retrieve script sources when disabled', async () => {
+        const {page, server} = await getTestState();
+        await page.coverage.startJSCoverage({
+          includeScriptSource: false,
+          includeRawScriptCoverage: true,
+        });
+        await page.goto(server.PREFIX + '/jscoverage/simple.html', {
+          waitUntil: 'load',
+        });
+        const coverage = await page.coverage.stopJSCoverage();
+        expect(coverage).toHaveLength(1);
+        expect(coverage[0]!.url).toContain('/jscoverage/simple.html');
+        expect(coverage[0]!.text).toBe('');
+        expect(coverage[0]!.ranges).toEqual([
+          {start: 0, end: 17},
+          {start: 35, end: 61},
+        ]);
+        expect(coverage[0]!.rawScriptCoverage).toBeTruthy();
+      });
+    });
   });
 
   describe('CSSCoverage', function () {

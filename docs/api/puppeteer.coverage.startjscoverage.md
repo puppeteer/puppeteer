@@ -37,7 +37,7 @@ options
 
 </td><td>
 
-_(Optional)_ Set of configurable options for coverage defaults to `resetOnNavigation : true, reportAnonymousScripts : false,` `includeRawScriptCoverage : false, useBlockCoverage : true`
+_(Optional)_ Set of configurable options for coverage defaults to `resetOnNavigation : true, reportAnonymousScripts : false,` `includeRawScriptCoverage : false, useBlockCoverage : true,` `includeScriptSource : true`
 
 </td></tr>
 </tbody></table>
