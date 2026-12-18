@@ -396,6 +396,28 @@ describe('ElementHandle specs', function () {
         }),
       ).toEqual(['target']);
     });
+    it('should click an element in a background page', async () => {
+      const {page, context} = await getTestState();
+
+      await page.setContent(html`
+        <button
+          id="target"
+          onclick="window.clicked = true"
+          >target</button
+        >
+      `);
+      const page2 = await context.newPage();
+      // Move page into background by focusing page2.
+      await page2.bringToFront();
+
+      using target = (await page.$('#target'))!;
+      await target.click();
+      expect(
+        await page.evaluate(() => {
+          return (globalThis as any).clicked;
+        }),
+      ).toBe(true);
+    });
     it('should not work for TextNodes', async () => {
       const {page, server} = await getTestState();
 

@@ -1240,14 +1240,23 @@ export abstract class ElementHandle<
         // The part of the element that the overflow of its ancestors, for
         // example a scroll container narrower than the element, does not
         // clip away. The browser computes it for an IntersectionObserver,
-        // following the containing block chain.
-        const visibleRect = await new Promise<DOMRectReadOnly>(resolve => {
-          const observer = new IntersectionObserver(entries => {
-            resolve(entries[0]!.intersectionRect);
-            observer.disconnect();
-          });
-          observer.observe(element);
-        });
+        // following the containing block chain. A hidden page, for example a
+        // background tab, gets no rendering updates, so an observer would never
+        // report there: the box is then only clipped to the viewport.
+        const visibleRect =
+          document.visibilityState === 'hidden'
+            ? null
+            : await new Promise<DOMRectReadOnly>(resolve => {
+                const observer = new IntersectionObserver(entries => {
+                  resolve(entries[0]!.intersectionRect);
+                  observer.disconnect();
+                });
+                observer.observe(element);
+              });
+        const visibleLeft = visibleRect?.left ?? -Infinity;
+        const visibleTop = visibleRect?.top ?? -Infinity;
+        const visibleRight = visibleRect?.right ?? Infinity;
+        const visibleBottom = visibleRect?.bottom ?? Infinity;
         const root = element.getRootNode();
         const viewportWidth = document.documentElement.clientWidth;
         const viewportHeight = document.documentElement.clientHeight;
@@ -1287,22 +1296,14 @@ export abstract class ElementHandle<
           // Clip the rect to the viewport of the frame of the element and to
           // the visible part of the element. The click point and the covered
           // check are computed from this box.
-          const x = Math.max(rect.x, visibleRect.x, 0);
-          const y = Math.max(rect.y, visibleRect.y, 0);
+          const x = Math.max(rect.x, visibleLeft, 0);
+          const y = Math.max(rect.y, visibleTop, 0);
           const width = Math.max(
-            Math.min(
-              rect.x + rect.width,
-              visibleRect.x + visibleRect.width,
-              viewportWidth,
-            ) - x,
+            Math.min(rect.x + rect.width, visibleRight, viewportWidth) - x,
             0,
           );
           const height = Math.max(
-            Math.min(
-              rect.y + rect.height,
-              visibleRect.y + visibleRect.height,
-              viewportHeight,
-            ) - y,
+            Math.min(rect.y + rect.height, visibleBottom, viewportHeight) - y,
             0,
           );
           const box: (typeof boxes)[number] = {
@@ -1715,6 +1716,22 @@ export abstract class ElementHandle<
     using target = handle && (await handle.#getOwnerSVGElement());
     return await ((target ?? this) as ElementHandle<Element>).evaluate(
       async (element, threshold) => {
+        // A hidden page, for example a background tab, gets no rendering
+        // updates, so an observer would never report there. Compare the
+        // bounding box with the viewport instead.
+        if (document.visibilityState === 'hidden') {
+          const rect = element.getBoundingClientRect();
+          const width =
+            Math.min(rect.right, document.documentElement.clientWidth) -
+            Math.max(rect.left, 0);
+          const height =
+            Math.min(rect.bottom, document.documentElement.clientHeight) -
+            Math.max(rect.top, 0);
+          const area = rect.width * rect.height;
+          const ratio =
+            width > 0 && height > 0 && area > 0 ? (width * height) / area : 0;
+          return threshold === 1 ? ratio === 1 : ratio > threshold;
+        }
         const visibleRatio = await new Promise<number>(resolve => {
           const observer = new IntersectionObserver(entries => {
             resolve(entries[0]!.intersectionRatio);
