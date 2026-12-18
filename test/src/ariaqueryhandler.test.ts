@@ -296,6 +296,20 @@ describe('AriaQueryHandler', () => {
       });
       expect(id).toBe('mnu2');
     });
+
+    it('should keep handle usable after node is removed from the DOM', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html` <button id="btn">Remove me</button> `);
+      using button = await page.$('aria/Remove me');
+      assert(button);
+      await page.evaluate(() => {
+        document.getElementById('btn')?.remove();
+      });
+      const result = await button.evaluate(el => {
+        return {id: el.id, isConnected: el.isConnected};
+      });
+      expect(result).toEqual({id: 'btn', isConnected: false});
+    });
   });
 
   describe('queryAll', () => {
@@ -324,6 +338,39 @@ describe('AriaQueryHandler', () => {
         }),
       );
       expect(ids.join(', ')).toBe('mnu1, mnu2');
+    });
+
+    it('should keep handles usable after nodes are removed from the DOM', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html`
+        <button id="btn1">Remove me</button>
+        <button id="btn2">Remove me</button>
+      `);
+      const buttons = await page.$$('aria/Remove me');
+      expect(buttons).toHaveLength(2);
+      try {
+        await page.evaluate(() => {
+          document.getElementById('btn1')?.remove();
+          document.getElementById('btn2')?.remove();
+        });
+        const results = await Promise.all(
+          buttons.map(button => {
+            return button.evaluate(el => {
+              return {id: el.id, isConnected: el.isConnected};
+            });
+          }),
+        );
+        expect(results).toEqual([
+          {id: 'btn1', isConnected: false},
+          {id: 'btn2', isConnected: false},
+        ]);
+      } finally {
+        await Promise.all(
+          buttons.map(button => {
+            return button.dispose();
+          }),
+        );
+      }
     });
   });
   describe('queryAllArray', () => {
