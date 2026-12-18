@@ -1303,11 +1303,23 @@ export abstract class ElementHandle<
           ancestor = flatTreeParent(ancestor)
         ) {
           const style = window.getComputedStyle(ancestor);
+          // An ancestor with `display: contents` generates no box, so it
+          // neither contains nor clips its descendants.
+          if (style.display === 'contents') {
+            continue;
+          }
           const containsFixed =
             style.transform !== 'none' ||
+            style.translate !== 'none' ||
+            style.rotate !== 'none' ||
+            style.scale !== 'none' ||
             style.perspective !== 'none' ||
             style.filter !== 'none' ||
-            /paint|layout|strict|content/.test(style.contain);
+            style.backdropFilter !== 'none' ||
+            /paint|layout|strict|content/.test(style.contain) ||
+            /transform|translate|rotate|scale|perspective|filter|contain/.test(
+              style.willChange,
+            );
           if (
             (position === 'fixed' && !containsFixed) ||
             (position === 'absolute' &&
@@ -1319,30 +1331,39 @@ export abstract class ElementHandle<
           position = style.position;
           const clipsX = style.overflowX !== 'visible';
           const clipsY = style.overflowY !== 'visible';
+          // An outer <svg> is a replaced element, so it has a box even with
+          // its default `display: inline`.
+          const isOuterSvg =
+            ancestor instanceof SVGSVGElement && !ancestor.ownerSVGElement;
           if (
             (!clipsX && !clipsY) ||
-            style.display === 'contents' ||
-            style.display === 'inline' ||
+            (style.display === 'inline' && !isOuterSvg) ||
             (ancestor === document.body && bodyOverflowGoesToViewport) ||
             // Only these have a CSS box with client metrics.
-            !(
-              ancestor instanceof HTMLElement ||
-              (ancestor instanceof SVGSVGElement && !ancestor.ownerSVGElement)
-            )
+            !(ancestor instanceof HTMLElement || isOuterSvg)
           ) {
             continue;
           }
           // The padding box, without borders and scrollbars. The scale keeps
-          // it right for ancestors with a scale transform.
+          // it right for ancestors with a scale transform: it is the ratio of
+          // the rendered border box to the layout one. SVG elements have no
+          // offsetWidth, and an <svg> has no scrollbars, so its layout border
+          // box is its client box plus its borders.
           const rect = ancestor.getBoundingClientRect();
-          const scaleX =
-            ancestor instanceof HTMLElement && ancestor.offsetWidth
-              ? rect.width / ancestor.offsetWidth
-              : 1;
-          const scaleY =
-            ancestor instanceof HTMLElement && ancestor.offsetHeight
-              ? rect.height / ancestor.offsetHeight
-              : 1;
+          const layoutWidth =
+            ancestor instanceof HTMLElement
+              ? ancestor.offsetWidth
+              : ancestor.clientWidth +
+                parseFloat(style.borderLeftWidth) +
+                parseFloat(style.borderRightWidth);
+          const layoutHeight =
+            ancestor instanceof HTMLElement
+              ? ancestor.offsetHeight
+              : ancestor.clientHeight +
+                parseFloat(style.borderTopWidth) +
+                parseFloat(style.borderBottomWidth);
+          const scaleX = layoutWidth ? rect.width / layoutWidth : 1;
+          const scaleY = layoutHeight ? rect.height / layoutHeight : 1;
           if (clipsX) {
             const left = rect.left + ancestor.clientLeft * scaleX;
             clipLeft = Math.max(clipLeft, left);
