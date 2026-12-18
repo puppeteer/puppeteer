@@ -1238,8 +1238,11 @@ export abstract class ElementHandle<
           return null;
         }
         const root = element.getRootNode();
-        const viewportWidth = document.documentElement.clientWidth;
-        const viewportHeight = document.documentElement.clientHeight;
+        const viewport =
+          (document.compatMode === 'BackCompat' ? document.body : null) ??
+          document.documentElement;
+        const viewportWidth = viewport.clientWidth;
+        const viewportHeight = viewport.clientHeight;
         // Walks the flat tree, i.e. through slots and shadow hosts.
         const isFlatTreeAncestor = (ancestor: Node, node: Node): boolean => {
           let current: Node | null = node;
@@ -1394,9 +1397,12 @@ export abstract class ElementHandle<
     const {documentWidth, documentHeight} = await this.frame
       .isolatedRealm()
       .evaluate(() => {
+        const viewport =
+          (document.compatMode === 'BackCompat' ? document.body : null) ??
+          document.documentElement;
         return {
-          documentWidth: document.documentElement.clientWidth,
-          documentHeight: document.documentElement.clientHeight,
+          documentWidth: viewport.clientWidth,
+          documentHeight: viewport.clientHeight,
         };
       });
     for (const box of boxes) {

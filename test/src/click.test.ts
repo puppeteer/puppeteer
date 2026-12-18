@@ -8,11 +8,60 @@ import expect from 'expect';
 import {KnownDevices} from 'puppeteer';
 
 import {getTestState, setupTestBrowserHooks} from './mocha-utils.js';
-import {attachFrame, html, waitEvent} from './utils.js';
+import {attachFrame, html, htmlRaw, waitEvent} from './utils.js';
 
 describe('Page.click', function () {
   setupTestBrowserHooks();
 
+  it('should click a fixed element in quirks mode', async () => {
+    const {page} = await getTestState();
+
+    await page.setContent(htmlRaw`
+      <p>text</p>
+      <button
+        style="position: fixed; bottom: 10px; right: 10px"
+        onclick="globalThis.result = 'Clicked'"
+      >
+        Click
+      </button>
+    `);
+    expect(
+      await page.evaluate(() => {
+        return document.compatMode;
+      }),
+    ).toBe('BackCompat');
+    await page.click('button');
+    expect(
+      await page.evaluate(() => {
+        return (globalThis as any).result;
+      }),
+    ).toBe('Clicked');
+  });
+  it('should click an element in a fixed iframe of a quirks mode page', async () => {
+    const {page, server} = await getTestState();
+
+    await page.setContent(htmlRaw`
+      <style>
+        iframe {
+          position: fixed;
+          bottom: 10px;
+          left: 10px;
+        }
+      </style>
+      <p>text</p>
+    `);
+    const frame = await attachFrame(
+      page,
+      'frame1',
+      server.PREFIX + '/input/button.html',
+    );
+    await frame.click('button');
+    expect(
+      await frame.evaluate(() => {
+        return (globalThis as any).result;
+      }),
+    ).toBe('Clicked');
+  });
   it('should click the button', async () => {
     const {page, server} = await getTestState();
 
