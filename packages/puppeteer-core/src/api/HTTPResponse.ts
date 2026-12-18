@@ -182,6 +182,8 @@ export abstract class HTTPResponse {
    * Call this from the {@link PageEvent.Response | response} event to
    * receive the body while it is still loading. If the body has already
    * finished loading, the stream contains the whole body as a single chunk.
+   *
+   * @experimental
    */
   abstract stream(): Promise<ReadableStream<Uint8Array>>;
 
@@ -364,6 +366,19 @@ export abstract class HTTPResponse {
    * @internal
    */
   protected abstract canBeIntercepted(): boolean;
+
+  /**
+   * Whether the response is paused and waiting for an interception action.
+   *
+   * @internal
+   */
+  _isPaused(): boolean {
+    return (
+      this.interception.enabled &&
+      !this.interception.handled &&
+      this.canBeIntercepted()
+    );
+  }
 
   /**
    * @internal

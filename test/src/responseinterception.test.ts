@@ -282,6 +282,22 @@ describe('response interception', function () {
       expect(response.status()).toBe(200);
     });
 
+    it('should continue a paused response when interception is disabled with request interception enabled', async () => {
+      const {page, server} = await getTestState();
+
+      await page.setRequestInterception(true);
+      await page.setResponseInterception(true);
+      page.on('request', request => {
+        void request.continue();
+      });
+      page.once('response', () => {
+        void page.setResponseInterception(false);
+      });
+      const response = (await page.goto(server.EMPTY_PAGE))!;
+
+      expect(response.status()).toBe(200);
+    });
+
     it('should throw if interception is not enabled', async () => {
       const {page, server} = await getTestState();
 
@@ -452,6 +468,50 @@ describe('response interception', function () {
   });
 
   describe('cooperative response interception', function () {
+    it('should wait for async handlers', async () => {
+      const {page, server} = await getTestState();
+
+      await page.setResponseInterception(true);
+      page.on('response', async response => {
+        if (isFavicon(response.request())) {
+          return void response.continue({}, 0);
+        }
+        await new Promise(resolve => {
+          setTimeout(resolve, 50);
+        });
+        void response.continue({status: 201}, 1);
+      });
+      page.on('response', async response => {
+        if (isFavicon(response.request())) {
+          return;
+        }
+        await new Promise(resolve => {
+          setTimeout(resolve, 100);
+        });
+        void response.continue({status: 202}, 2);
+      });
+      const response = (await page.goto(server.EMPTY_PAGE))!;
+
+      expect(response.status()).toBe(202);
+    });
+
+    it('should not call a handler that was removed', async () => {
+      const {page, server} = await getTestState();
+
+      await page.setResponseInterception(true);
+      const removed = () => {
+        throw new Error('should not be called');
+      };
+      page.on('response', removed);
+      page.off('response', removed);
+      page.on('response', response => {
+        void response.continue({}, 0);
+      });
+      const response = (await page.goto(server.EMPTY_PAGE))!;
+
+      expect(response.status()).toBe(200);
+    });
+
     it('should use the action with the highest priority', async () => {
       const {page, server} = await getTestState();
 

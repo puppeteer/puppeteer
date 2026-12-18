@@ -3511,5 +3511,51 @@ describe('NetworkManager', () => {
         requestId: 'interception-job-200',
       });
     });
+
+    it('should continue responses paused before response interception is disabled', async () => {
+      const {session, manager, responses} = await setup();
+      await manager.setRequestInterception(true);
+      manager.on(NetworkManagerEvent.Request, request => {
+        void request.continue();
+      });
+      const url = 'http://localhost/';
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      session.emit('Fetch.requestPaused', {
+        requestId: 'interception-job-request',
+        request: {...baseRequest, url},
+        frameId: 'frame',
+        resourceType: 'Document',
+        networkId: '1',
+      });
+      session.emit('Fetch.requestPaused', responsePaused(url, 200));
+      expect(responses).toHaveLength(1);
+
+      await manager.setResponseInterception(false);
+
+      expect(sent(session, 'Fetch.disable')).toHaveLength(0);
+      expect(sent(session, 'Fetch.continueResponse')).toEqual([
+        {
+          method: 'Fetch.continueResponse',
+          params: {requestId: 'interception-job-200'},
+        },
+      ]);
+    });
+
+    it('should merge paused response headers that differ in case', async () => {
+      const {session, responses} = await setup();
+      const url = 'http://localhost/';
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      session.emit(
+        'Fetch.requestPaused',
+        responsePaused(url, 200, [
+          {name: 'Set-Cookie', value: 'a=1'},
+          {name: 'set-cookie', value: 'b=2'},
+        ]),
+      );
+
+      expect(responses[0]!.headers()).toEqual({'set-cookie': 'a=1\n b=2'});
+    });
   });
 });

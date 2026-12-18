@@ -323,7 +323,7 @@ The status text of the response (e.g. usually an "OK" for a success).
 
 </td><td>
 
-Returns the response body as a stream of chunks as they arrive from the network.
+**_(Experimental)_** Returns the response body as a stream of chunks as they arrive from the network.
 
 **Remarks:**
 

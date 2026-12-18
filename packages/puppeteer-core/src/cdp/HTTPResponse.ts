@@ -89,8 +89,9 @@ export class CdpHTTPResponse extends HTTPResponse {
   ): CdpHTTPResponse {
     const headers: Record<string, string> = {};
     for (const {name, value} of event.responseHeaders ?? []) {
-      headers[name] =
-        headers[name] === undefined ? value : `${headers[name]}\n${value}`;
+      const key = name.toLowerCase();
+      headers[key] =
+        headers[key] === undefined ? value : `${headers[key]}\n${value}`;
     }
     const response = new CdpHTTPResponse(
       request,

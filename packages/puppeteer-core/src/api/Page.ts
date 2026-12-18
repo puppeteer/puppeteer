@@ -917,6 +917,10 @@ export abstract class Page extends EventEmitter<PageEvents> {
   _tabId = '';
 
   #requestHandlers = new WeakMap<Handler<HTTPRequest>, Handler<HTTPRequest>>();
+  #responseHandlers = new WeakMap<
+    Handler<HTTPResponse>,
+    Handler<HTTPResponse>
+  >();
 
   #inflight$ = new ReplaySubject<number>(1);
 
@@ -1001,6 +1005,32 @@ export abstract class Page extends EventEmitter<PageEvents> {
       eventData: K extends '*' ? PageEvents[keyof PageEvents] : never,
     ) => void,
   ): this {
+    if (type === PageEvent.Response) {
+      let wrapper = this.#responseHandlers.get(
+        handler as Handler<HTTPResponse>,
+      );
+      if (wrapper === undefined) {
+        wrapper = (event: HTTPResponse) => {
+          if (!event._isPaused()) {
+            return handler(
+              event as EventsWithWildcard<PageEvents>[K],
+              undefined as never,
+            );
+          }
+          event.enqueueInterceptAction(() => {
+            return handler(
+              event as EventsWithWildcard<PageEvents>[K],
+              undefined as never,
+            );
+          });
+        };
+        this.#responseHandlers.set(handler as Handler<HTTPResponse>, wrapper);
+      }
+      return super.on(
+        type,
+        wrapper as (event: EventsWithWildcard<PageEvents>[K]) => void,
+      );
+    }
     if (type !== PageEvent.Request) {
       return super.on(type, handler);
     }
@@ -1060,6 +1090,21 @@ export abstract class Page extends EventEmitter<PageEvents> {
         // The wrapper is no longer registered, so drop the stale entry and
         // fall back to `handler`, which matches listeners added with `once`.
         this.#requestHandlers.delete(requestHandler);
+      }
+    }
+    if (type === PageEvent.Response && handler !== undefined) {
+      const responseHandler = handler as Handler<HTTPResponse>;
+      const wrapper = this.#responseHandlers.get(responseHandler);
+      if (wrapper !== undefined) {
+        const listenerCount = this.listenerCount(type);
+        super.off(
+          type,
+          wrapper as (event: EventsWithWildcard<PageEvents>[K]) => void,
+        );
+        if (this.listenerCount(type) < listenerCount) {
+          return this;
+        }
+        this.#responseHandlers.delete(responseHandler);
       }
     }
     return super.off(type, handler);

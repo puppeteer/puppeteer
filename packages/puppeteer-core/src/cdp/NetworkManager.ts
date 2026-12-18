@@ -90,6 +90,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
   #userRequestInterceptionEnabled = false;
   #protocolRequestInterceptionEnabled?: boolean;
   #userResponseInterceptionEnabled = false;
+  #pausedResponses = new Set<CdpHTTPResponse>();
   #userCacheDisabled?: boolean;
   #emulatedNetworkConditions?: InternalNetworkConditions;
   #userAgent?: string;
@@ -409,6 +410,21 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     }
     this.#userResponseInterceptionEnabled = value;
     this.#protocolRequestInterceptionEnabled ??= false;
+    if (!value) {
+      // Fetch can stay enabled for requests or authentication, in which case
+      // changing the patterns does not release responses that are paused.
+      const paused = [...this.#pausedResponses];
+      this.#pausedResponses.clear();
+      await Promise.all(
+        paused
+          .filter(response => {
+            return response._isPaused();
+          })
+          .map(response => {
+            return response._continue({});
+          }),
+      );
+    }
     await this.#applyToAllClients(
       this.#applyProtocolRequestInterception.bind(this),
     );
@@ -656,8 +672,16 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
       this.#logger,
     );
     request._response = response;
+    this.#pausedResponses.add(response);
     this.emit(NetworkManagerEvent.Response, response);
-    void response.finalizeInterceptions().catch(onError);
+    void response
+      .finalizeInterceptions()
+      .catch(onError)
+      .finally(() => {
+        if (!response._isPaused()) {
+          this.#pausedResponses.delete(response);
+        }
+      });
   }
 
   #isRestartedRequest(
