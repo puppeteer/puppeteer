@@ -14,7 +14,7 @@ import type {HTTPRequest} from 'puppeteer-core/internal/api/HTTPRequest.js';
 import type {HTTPResponse} from 'puppeteer-core/internal/api/HTTPResponse.js';
 
 import {getTestState, launch, setupTestBrowserHooks} from './mocha-utils.js';
-import {attachFrame, isFavicon, waitEvent} from './utils.js';
+import {attachFrame, isFavicon, navigateFrame, waitEvent} from './utils.js';
 
 describe('network', function () {
   setupTestBrowserHooks();
@@ -303,6 +303,226 @@ describe('network', function () {
       expect(initiators.get('initiator.js').url).toBe(
         server.PREFIX + '/initiator.html',
       );
+    });
+  });
+
+  describe('Request.initiatorRequest', () => {
+    function chainUrls(request: HTTPRequest | undefined): string[] {
+      const urls = [];
+      for (
+        let initiator = request!.initiatorRequest();
+        initiator;
+        initiator = initiator.initiatorRequest()
+      ) {
+        urls.push(initiator.url());
+      }
+      return urls;
+    }
+
+    it('should follow script and parser initiators', async () => {
+      const {page, server} = await getTestState();
+
+      const requests = new Map<string, HTTPRequest>();
+      page.on('request', request => {
+        requests.set(request.url().split('/').pop()!, request);
+      });
+      await page.goto(server.PREFIX + '/initiator.html');
+
+      expect(requests.get('initiator.html')!.initiatorRequest()).toBe(null);
+      expect(requests.get('initiator.js')!.initiatorRequest()).toBe(
+        requests.get('initiator.html'),
+      );
+      expect(requests.get('injectedfile.js')!.initiatorRequest()).toBe(
+        requests.get('initiator.js'),
+      );
+      expect(requests.get('injectedstyle.css')!.initiatorRequest()).toBe(
+        requests.get('initiator.js'),
+      );
+      expect(chainUrls(requests.get('injectedfile.js'))).toEqual([
+        server.PREFIX + '/initiator.js',
+        server.PREFIX + '/initiator.html',
+      ]);
+    });
+
+    it('should link a frame to the parent document that created it', async () => {
+      const {page, server} = await getTestState();
+
+      const requests = new Map<string, HTTPRequest>();
+      page.on('request', request => {
+        requests.set(request.url().split('/').pop()!, request);
+      });
+      await page.goto(server.PREFIX + '/initiator.html');
+
+      expect(requests.get('frame.html')!.initiatorRequest()).toBe(
+        requests.get('initiator.html'),
+      );
+      expect(requests.get('script.js')!.initiatorRequest()).toBe(
+        requests.get('frame.html'),
+      );
+    });
+
+    it('should link a request in a parent frame to a script of a child frame', async () => {
+      const {page, server} = await getTestState();
+
+      const requests = new Map<string, HTTPRequest>();
+      page.on('request', request => {
+        requests.set(request.url().split('/').pop()!, request);
+      });
+      const [request] = await Promise.all([
+        page.waitForRequest(server.PREFIX + '/initiator-chain/parent-api'),
+        page.goto(server.PREFIX + '/initiator-chain/child-fetch.html'),
+      ]);
+
+      expect(request.frame()).toBe(page.mainFrame());
+      expect(request.initiatorRequest()).toBe(requests.get('child-fetch.js'));
+      expect(request.initiatorRequest()!.frame()).not.toBe(page.mainFrame());
+    });
+
+    it('should link a main frame navigation to a script of a child frame', async () => {
+      const {page, server} = await getTestState();
+
+      const requests = new Map<string, HTTPRequest>();
+      page.on('request', request => {
+        requests.set(request.url().split('/').pop()!, request);
+      });
+      const [request] = await Promise.all([
+        page.waitForRequest(server.PREFIX + '/initiator-chain/top-next.html'),
+        page
+          .goto(server.PREFIX + '/initiator-chain/top-nav.html')
+          .catch(() => {}),
+      ]);
+
+      expect(request.isNavigationRequest()).toBe(true);
+      expect(request.initiatorRequest()).toBe(requests.get('top-nav.js'));
+    });
+
+    it('should not keep earlier documents of a self-navigating frame', async () => {
+      const {page, server} = await getTestState();
+
+      await page.setCacheEnabled(false);
+      const [request] = await Promise.all([
+        page.waitForRequest(
+          server.PREFIX + '/initiator-chain/self-nav.html?n=5',
+        ),
+        page.goto(server.PREFIX + '/initiator-chain/self-nav.html'),
+      ]);
+
+      // The last navigation links to the script of the previous document and
+      // that script to its document, which no longer links any further back.
+      expect(chainUrls(request)).toEqual([
+        server.PREFIX + '/initiator-chain/self-nav.js',
+        server.PREFIX + '/initiator-chain/self-nav.html?n=4',
+      ]);
+    });
+
+    it('should follow a fetch made by an injected script', async () => {
+      const {page, server} = await getTestState();
+
+      const [request] = await Promise.all([
+        page.waitForRequest(server.PREFIX + '/initiator-chain/api'),
+        page.goto(server.PREFIX + '/initiator-chain/index.html'),
+      ]);
+
+      expect(chainUrls(request)).toEqual([
+        server.PREFIX + '/initiator-chain/b.js',
+        server.PREFIX + '/initiator-chain/a.js',
+        server.PREFIX + '/initiator-chain/index.html',
+      ]);
+    });
+
+    it('should work with request interception', async () => {
+      const {page, server} = await getTestState();
+
+      await page.setRequestInterception(true);
+      const requests = new Map<string, HTTPRequest>();
+      page.on('request', request => {
+        requests.set(request.url().split('/').pop()!, request);
+        void request.continue();
+      });
+      await page.goto(server.PREFIX + '/initiator.html');
+
+      expect(chainUrls(requests.get('injectedfile.js'))).toEqual([
+        server.PREFIX + '/initiator.js',
+        server.PREFIX + '/initiator.html',
+      ]);
+    });
+
+    it('should only match requests since the last navigation', async () => {
+      const {page, server} = await getTestState();
+
+      const requests = new Map<string, HTTPRequest>();
+      page.on('request', request => {
+        requests.set(request.url().split('/').pop()!, request);
+      });
+      await page.goto(server.PREFIX + '/initiator.html');
+      const response = await page.goto(server.PREFIX + '/initiator.html');
+
+      const initiator = requests.get('injectedfile.js')!.initiatorRequest();
+      expect(initiator).toBe(requests.get('initiator.js'));
+      expect(initiator!.initiatorRequest()).toBe(response!.request());
+    });
+
+    it('should match a script URL in the frame that loaded it', async () => {
+      const {page, server} = await getTestState();
+
+      await page.setCacheEnabled(false);
+      const requests: HTTPRequest[] = [];
+      page.on('request', request => {
+        requests.push(request);
+      });
+      await Promise.all([
+        page.waitForRequest(server.PREFIX + '/initiator-chain/api?from=main'),
+        page.waitForRequest(server.PREFIX + '/initiator-chain/api?from=frame'),
+        page.goto(server.PREFIX + '/initiator-chain/shared.html'),
+      ]);
+
+      const shared = requests.filter(request => {
+        return request.url().endsWith('/shared.js');
+      });
+      expect(shared).toHaveLength(2);
+      const [mainScript, frameScript] = shared;
+      expect(mainScript!.frame()).toBe(page.mainFrame());
+      expect(frameScript!.frame()).not.toBe(page.mainFrame());
+      const byUrl = (suffix: string) => {
+        return requests.find(request => {
+          return request.url().endsWith(suffix);
+        })!;
+      };
+      expect(byUrl('api?from=main').initiatorRequest()).toBe(mainScript);
+      expect(byUrl('api?from=frame').initiatorRequest()).toBe(frameScript);
+    });
+
+    it('should only match requests since the last frame navigation', async () => {
+      const {page, server} = await getTestState();
+
+      await page.setCacheEnabled(false);
+      const requests: HTTPRequest[] = [];
+      page.on('request', request => {
+        requests.push(request);
+      });
+      await Promise.all([
+        page.waitForRequest(server.PREFIX + '/initiator-chain/api?from=frame'),
+        page.goto(server.PREFIX + '/initiator-chain/shared.html'),
+      ]);
+      await Promise.all([
+        page.waitForRequest(server.PREFIX + '/initiator-chain/api?from=frame'),
+        navigateFrame(page, 'frame1', './shared-frame.html'),
+      ]);
+
+      const inFrame = (suffix: string) => {
+        return requests.filter(request => {
+          return (
+            request.url().endsWith(suffix) &&
+            request.frame() !== page.mainFrame()
+          );
+        });
+      };
+      const scripts = inFrame('/shared.js');
+      const fetches = inFrame('api?from=frame');
+      expect(scripts).toHaveLength(2);
+      expect(fetches).toHaveLength(2);
+      expect(fetches[0]!.initiatorRequest()).toBe(scripts[0]);
+      expect(fetches[1]!.initiatorRequest()).toBe(scripts[1]);
     });
   });
 

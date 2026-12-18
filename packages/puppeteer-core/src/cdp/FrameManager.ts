@@ -896,6 +896,7 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
       this.#removeFramesRecursively(child);
     }
     this._frameTree.removeFrame(frame);
+    this.#networkManager.frameDetached(frame._id);
     this.emit(FrameManagerEvent.FrameDetached, frame);
     frame.emit(FrameEvent.FrameDetached, frame);
     // Needs to be last to ensure events
