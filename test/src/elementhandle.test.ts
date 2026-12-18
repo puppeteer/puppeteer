@@ -8,6 +8,7 @@ import expect from 'expect';
 import {Puppeteer} from 'puppeteer';
 import type {Point, Quad} from 'puppeteer-core/internal/api/ElementHandle.js';
 import {ElementHandle} from 'puppeteer-core/internal/api/ElementHandle.js';
+import type {Page} from 'puppeteer-core/internal/api/Page.js';
 import {
   asyncDisposeSymbol,
   disposeSymbol,
@@ -20,7 +21,52 @@ import {
   shortWaitForArrayToHaveAtLeastNElements,
 } from './mocha-utils.js';
 import {initializeTouchEventReport} from './touch-event-utils.js';
-import {attachFrame, html} from './utils.js';
+import {attachFrame, html, htmlRaw} from './utils.js';
+
+/**
+ * Moves `page` to the background by bringing a new page of its browser
+ * context to the front. Headful and new headless Chrome then hide the page
+ * and stop its rendering updates.
+ */
+async function moveToBackground(page: Page): Promise<Page> {
+  const other = await page.browserContext().newPage();
+  await other.bringToFront();
+  return other;
+}
+
+/**
+ * Replaces IntersectionObserver in the realm that Puppeteer evaluates element
+ * scripts in with one that never reports, as in a page that stops rendering
+ * before the next frame. The returned function waits until `count` elements
+ * are observed, so that the page can then be hidden while the observers wait.
+ */
+async function stallIntersectionObservers(
+  page: Page,
+): Promise<(count?: number) => Promise<void>> {
+  const realm = page.mainFrame().isolatedRealm();
+  await realm.evaluate(() => {
+    (globalThis as any).observedElements = 0;
+    globalThis.IntersectionObserver = class {
+      observe() {
+        (globalThis as any).observedElements++;
+      }
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    } as unknown as typeof IntersectionObserver;
+  });
+  return async (count = 1) => {
+    using _ = await realm.waitForFunction(
+      count => {
+        return (globalThis as any).observedElements >= count;
+      },
+      {polling: 10},
+      count,
+    );
+  };
+}
 
 describe('ElementHandle specs', function () {
   setupTestBrowserHooks();
@@ -366,6 +412,132 @@ describe('ElementHandle specs', function () {
         }),
       ).toBe(true);
     });
+    it('should click an element that is wider than its scroll container', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <div
+          style="width: 150px; height: 200px; position: relative; overflow: auto"
+        >
+          <div
+            style="margin: 30px; width: 600px; height: 75px; position: relative"
+          ></div>
+          <div
+            id="target"
+            style="margin: 30px; width: 600px; height: 75px; position: relative"
+          ></div>
+        </div>
+      `);
+      await page.evaluate(() => {
+        (globalThis as any).clicked = [];
+        document.addEventListener('click', event => {
+          (globalThis as any).clicked.push((event.target as Element).id);
+        });
+      });
+      using target = (await page.$('#target'))!;
+      await target.click();
+      expect(
+        await page.evaluate(() => {
+          return (globalThis as any).clicked;
+        }),
+      ).toEqual(['target']);
+    });
+    it('should click an element in a background page', async () => {
+      const {page, context} = await getTestState();
+
+      await page.setContent(html`
+        <button
+          id="target"
+          onclick="window.clicked = true"
+          >target</button
+        >
+      `);
+      const page2 = await context.newPage();
+      // Move page into background by focusing page2.
+      await page2.bringToFront();
+
+      using target = (await page.$('#target'))!;
+      await target.click();
+      expect(
+        await page.evaluate(() => {
+          return (globalThis as any).clicked;
+        }),
+      ).toBe(true);
+    });
+    it('should click an element when the page moves to the background while waiting for an IntersectionObserver', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <button
+          id="target"
+          onclick="window.clicked = true"
+          >target</button
+        >
+      `);
+      const waitForObservers = await stallIntersectionObservers(page);
+      using target = (await page.$('#target'))!;
+      const click = target.click();
+      await waitForObservers();
+      await moveToBackground(page);
+      await click;
+      expect(
+        await page.evaluate(() => {
+          return (globalThis as any).clicked;
+        }),
+      ).toBe(true);
+    });
+    it('should click an element below the fold in a background page in quirks mode', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 500, height: 500});
+      // No doctype: the page is in quirks mode, where the root element is as
+      // tall as the document.
+      await page.setContent(htmlRaw`
+        <div style="height: 2000px"></div>
+        <button id="target" onclick="window.clicked = true">target</button>
+      `);
+      await moveToBackground(page);
+
+      using target = (await page.$('#target'))!;
+      await target.click();
+      expect(
+        await page.evaluate(() => {
+          return [(globalThis as any).clicked, window.scrollY > 0];
+        }),
+      ).toEqual([true, true]);
+    });
+    it('should clip the click box to scroll containers again when the page is back in the foreground', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <div
+          style="width: 150px; height: 200px; position: relative; overflow: auto"
+        >
+          <div
+            style="margin: 30px; width: 600px; height: 75px; position: relative"
+          ></div>
+          <div
+            id="target"
+            style="margin: 30px; width: 600px; height: 75px; position: relative"
+          ></div>
+        </div>
+      `);
+      await page.evaluate(() => {
+        (globalThis as any).clicked = [];
+        document.addEventListener('click', event => {
+          (globalThis as any).clicked.push((event.target as Element).id);
+        });
+      });
+      await moveToBackground(page);
+      await page.bringToFront();
+      using target = (await page.$('#target'))!;
+      await target.click();
+      expect(
+        await page.evaluate(() => {
+          return (globalThis as any).clicked;
+        }),
+      ).toEqual(['target']);
+    });
     it('should not work for TextNodes', async () => {
       const {page, server} = await getTestState();
 
@@ -643,6 +815,35 @@ describe('ElementHandle specs', function () {
         y: 30 + 15, // margin + offset
       });
     });
+    it('should clip the click box to the viewport in a background page', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 500, height: 500});
+      await page.setContent(html`
+        <div
+          style="position: absolute; left: 400px; top: 100px; width: 200px; height: 50px"
+        ></div>
+      `);
+      await moveToBackground(page);
+      using divHandle = (await page.$('div'))!;
+      expect(await divHandle.clickablePoint()).toEqual({x: 450, y: 125});
+    });
+    it('should not wait for an IntersectionObserver when the page moves to the background', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 500, height: 500});
+      await page.setContent(html`
+        <div
+          style="position: absolute; left: 400px; top: 100px; width: 200px; height: 50px"
+        ></div>
+      `);
+      const waitForObservers = await stallIntersectionObservers(page);
+      using divHandle = (await page.$('div'))!;
+      const point = divHandle.clickablePoint();
+      await waitForObservers();
+      await moveToBackground(page);
+      expect(await point).toEqual({x: 450, y: 125});
+    });
 
     it('should not work if the click box is not visible', async () => {
       const {page} = await getTestState();
@@ -724,6 +925,207 @@ describe('ElementHandle specs', function () {
 
       using handle2 = await frame2.locator('button').waitHandle();
       await expect(handle2.clickablePoint()).rejects.toBeInstanceOf(Error);
+    });
+
+    it('should clip the click box to scroll containers', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <style>
+          body {
+            margin: 0;
+          }
+        </style>
+        <div
+          style="width: 150px; height: 200px; border: 5px solid; overflow: hidden"
+        >
+          <div
+            id="wide"
+            style="width: 600px; height: 75px"
+          ></div>
+        </div>
+      `);
+      using wide = (await page.$('#wide'))!;
+      expect(await wide.clickablePoint()).toEqual({
+        x: 5 + 150 / 2, // border + middle of the visible part
+        y: 5 + 75 / 2, // border + middle point offset
+      });
+    });
+
+    it('should clip absolutely positioned elements to the scroll container that contains them', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <style>
+          body {
+            margin: 0;
+          }
+        </style>
+        <div
+          style="width: 100px; height: 100px; position: relative; overflow: hidden"
+        >
+          <div
+            id="wide"
+            style="position: absolute; left: 50px; top: 0; width: 200px; height: 20px"
+          ></div>
+        </div>
+      `);
+      using wide = (await page.$('#wide'))!;
+      expect(await wide.clickablePoint()).toEqual({
+        x: 50 + 50 / 2, // left + middle of the visible part
+        y: 20 / 2,
+      });
+    });
+
+    it('should not clip positioned elements to scroll containers that do not contain them', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <style>
+          body {
+            margin: 0;
+          }
+        </style>
+        <div style="width: 50px; height: 50px; overflow: hidden">
+          <div
+            id="absolute"
+            style="position: absolute; left: 100px; top: 100px; width: 20px; height: 20px"
+          ></div>
+        </div>
+        <div style="width: 50px; height: 50px; overflow: auto">
+          <div
+            id="fixed"
+            style="position: fixed; left: 200px; top: 100px; width: 20px; height: 20px"
+          ></div>
+        </div>
+      `);
+      using absolute = (await page.$('#absolute'))!;
+      expect(await absolute.clickablePoint()).toEqual({x: 110, y: 110});
+      using fixed = (await page.$('#fixed'))!;
+      expect(await fixed.clickablePoint()).toEqual({x: 210, y: 110});
+    });
+
+    it('should not treat display: contents ancestors as containing blocks', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <style>
+          body {
+            margin: 0;
+          }
+        </style>
+        <div style="width: 50px; height: 50px; overflow: hidden">
+          <div style="display: contents; position: relative">
+            <div
+              id="absolute"
+              style="position: absolute; left: 100px; top: 100px; width: 20px; height: 20px"
+            ></div>
+          </div>
+        </div>
+      `);
+      using absolute = (await page.$('#absolute'))!;
+      expect(await absolute.clickablePoint()).toEqual({x: 110, y: 110});
+    });
+
+    for (const containingBlock of [
+      'transform: translateX(0)',
+      'translate: 0',
+      'rotate: 0deg',
+      'scale: 1',
+      'perspective: 100px',
+      'filter: blur(0)',
+      'backdrop-filter: blur(0)',
+      'contain: paint',
+      'will-change: transform',
+      'will-change: backdrop-filter',
+    ]) {
+      it(`should clip fixed positioned elements to scroll containers with ${containingBlock}`, async () => {
+        const {page} = await getTestState();
+
+        await page.setContent(html`
+          <style>
+            body {
+              margin: 0;
+            }
+          </style>
+          <div
+            style="width: 100px; height: 100px; overflow: hidden; ${containingBlock}"
+          >
+            <div
+              id="fixed"
+              style="position: fixed; left: 50px; top: 0; width: 200px; height: 20px"
+            ></div>
+          </div>
+        `);
+        using fixed = (await page.$('#fixed'))!;
+        expect(await fixed.clickablePoint()).toEqual({
+          x: 50 + 50 / 2, // left + middle of the visible part
+          y: 20 / 2,
+        });
+      });
+    }
+
+    it('should clip the click box to inline svg elements', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <style>
+          body {
+            margin: 0;
+          }
+        </style>
+        <div>
+          <svg
+            width="100"
+            height="100"
+            style="vertical-align: top"
+          >
+            <rect
+              id="wide"
+              x="50"
+              y="0"
+              width="200"
+              height="20"
+            />
+          </svg>
+        </div>
+      `);
+      using wide = (await page.$('#wide'))!;
+      expect(await wide.clickablePoint()).toEqual({
+        x: 50 + 50 / 2, // x + middle of the visible part
+        y: 20 / 2,
+      });
+    });
+
+    it('should clip the click box to scaled svg elements', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <style>
+          body {
+            margin: 0;
+          }
+        </style>
+        <svg
+          width="100"
+          height="100"
+          style="display: block; border: 5px solid; transform: scale(2); transform-origin: 0 0"
+        >
+          <rect
+            id="wide"
+            x="50"
+            y="0"
+            width="200"
+            height="20"
+          />
+        </svg>
+      `);
+      using wide = (await page.$('#wide'))!;
+      // The svg is scaled by 2, so its padding box spans 10 to 210 on x.
+      expect(await wide.clickablePoint()).toEqual({
+        x: 110 + 100 / 2, // 2 * (border + x) + middle of the visible part
+        y: 10 + 40 / 2, // 2 * border + middle point offset
+      });
     });
 
     it('should work for iframes', async () => {
@@ -951,6 +1353,110 @@ describe('ElementHandle specs', function () {
       expect(invisibleCircleThresholdZero).toBe(false);
       expect(invisibleSvgThresholdOne).toBe(false);
       expect(invisibleSvgThresholdZero).toBe(false);
+    });
+
+    describe('in a background page', function () {
+      it('should work', async () => {
+        const {page, server} = await getTestState();
+
+        await page.goto(server.PREFIX + '/offscreenbuttons.html');
+        await moveToBackground(page);
+        const visibility = [];
+        for (let i = 0; i < 11; ++i) {
+          using button = (await page.$('#btn' + i))!;
+          visibility.push(await button.isIntersectingViewport());
+        }
+        // All but last button are visible.
+        expect(visibility).toEqual([...Array(10).fill(true), false]);
+      });
+      it('should work with threshold', async () => {
+        const {page, server} = await getTestState();
+
+        await page.goto(server.PREFIX + '/offscreenbuttons.html');
+        await moveToBackground(page);
+        using almostHidden = (await page.$('#btn11'))!;
+        expect(
+          await almostHidden.isIntersectingViewport({threshold: 0.001}),
+        ).toBe(false);
+        // Half of the button is in the viewport.
+        using half = (await page.$('#btn5'))!;
+        expect(await half.isIntersectingViewport({threshold: 0.4})).toBe(true);
+        expect(await half.isIntersectingViewport({threshold: 0.6})).toBe(false);
+      });
+      it('should work with threshold of 1', async () => {
+        const {page, server} = await getTestState();
+
+        await page.goto(server.PREFIX + '/offscreenbuttons.html');
+        await moveToBackground(page);
+        using inside = (await page.$('#btn0'))!;
+        expect(await inside.isIntersectingViewport({threshold: 1})).toBe(true);
+        using partly = (await page.$('#btn1'))!;
+        expect(await partly.isIntersectingViewport({threshold: 1})).toBe(false);
+      });
+      it('should work with threshold of 1 for subpixel boxes', async () => {
+        const {page} = await getTestState();
+
+        await page.setContent(html`
+          <div
+            style="position: absolute; left: 10.3px; top: 10.7px; width: 33.3px; height: 17.9px; transform: rotate(10deg) scale(1.1)"
+          ></div>
+        `);
+        await moveToBackground(page);
+        using div = (await page.$('div'))!;
+        expect(await div.isIntersectingViewport({threshold: 1})).toBe(true);
+      });
+      it('should work with svg elements', async () => {
+        const {page, server} = await getTestState();
+
+        await page.goto(server.PREFIX + '/inline-svg.html');
+        await moveToBackground(page);
+        using visibleCircle = (await page.$('circle'))!;
+        using invisibleCircle = (await page.$('div circle'))!;
+        expect(await visibleCircle.isIntersectingViewport({threshold: 1})).toBe(
+          true,
+        );
+        expect(await invisibleCircle.isIntersectingViewport()).toBe(false);
+      });
+      it('should work in quirks mode', async () => {
+        const {page} = await getTestState();
+
+        await page.setViewport({width: 500, height: 500});
+        // No doctype: the page is in quirks mode, where the root element is
+        // as tall as the document.
+        await page.setContent(htmlRaw`
+          <button id="above">above</button>
+          <div style="height: 2000px"></div>
+          <button id="below">below</button>
+        `);
+        await moveToBackground(page);
+        using above = (await page.$('#above'))!;
+        using below = (await page.$('#below'))!;
+        expect(await above.isIntersectingViewport()).toBe(true);
+        expect(await below.isIntersectingViewport()).toBe(false);
+      });
+      it('should return false for elements that are not rendered', async () => {
+        const {page} = await getTestState();
+
+        await page.setContent(html`<div style="display: none">hidden</div>`);
+        await moveToBackground(page);
+        using div = (await page.$('div'))!;
+        expect(await div.isIntersectingViewport()).toBe(false);
+      });
+      it('should not wait for an IntersectionObserver when the page moves to the background', async () => {
+        const {page, server} = await getTestState();
+
+        await page.goto(server.PREFIX + '/offscreenbuttons.html');
+        const waitForObservers = await stallIntersectionObservers(page);
+        using inside = (await page.$('#btn0'))!;
+        using outside = (await page.$('#btn10'))!;
+        const results = Promise.all([
+          inside.isIntersectingViewport(),
+          outside.isIntersectingViewport(),
+        ]);
+        await waitForObservers(2);
+        await moveToBackground(page);
+        expect(await results).toEqual([true, false]);
+      });
     });
   });
 
