@@ -2,6 +2,13 @@
   "lastMaintainedChromeVersion": "157.0.8103.78",
   "versions": [
     [
+      "NEXT",
+      {
+        "chrome": "160.0.8195.19",
+        "firefox": "stable_162.0.1"
+      }
+    ],
+    [
       "v26.2.0",
       {
         "chrome": "160.0.8195.19",
