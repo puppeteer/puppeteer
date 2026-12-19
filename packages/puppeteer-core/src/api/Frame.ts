@@ -922,10 +922,11 @@ export abstract class Frame extends EventEmitter<FrameEvents> {
    * Adds a `<script>` tag into the page with the desired url or content.
    *
    * @remarks
-   * Rejects only if the page's content security policy blocks an inline
-   * script. If JavaScript is disabled in the page, the call still resolves.
-   * Use {@link Page.setBypassCSP | page.setBypassCSP(true)} to bypass the
-   * page's CSP.
+   * Rejects when the page's content security policy blocks an inline script,
+   * besides the usual errors for invalid options, an unreadable `path` or a
+   * failed `url` load. If JavaScript is disabled in the page, the call still
+   * resolves. Use {@link Page.setBypassCSP | page.setBypassCSP(true)} to
+   * bypass the page's CSP.
    *
    * @param options - Options for the script.
    * @returns An {@link ElementHandle | element handle} to the injected
@@ -983,10 +984,6 @@ export abstract class Frame extends EventEmitter<FrameEvents> {
                 if (event.disposition !== 'enforce') {
                   return;
                 }
-                script.removeEventListener(
-                  'securitypolicyviolation',
-                  onViolation,
-                );
                 abortController.abort();
                 reject(
                   new Error(
