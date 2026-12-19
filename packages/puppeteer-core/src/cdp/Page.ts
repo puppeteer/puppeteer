@@ -396,6 +396,7 @@ export class CdpPage extends Page {
     this.#coverage.updateClient(newSession);
     await this.#frameManager.swapFrameTree(newSession);
     this.#setupPrimaryTargetListeners();
+    this.#attachExistingTargets();
   }
 
   async #onSecondaryTarget(session: CDPSession): Promise<void> {
