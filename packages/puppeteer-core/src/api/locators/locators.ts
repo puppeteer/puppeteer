@@ -13,6 +13,7 @@ import {
   defaultIfEmpty,
   defer,
   filter,
+  finalize,
   first,
   firstValueFrom,
   from,
@@ -1077,26 +1078,26 @@ export class FilteredLocator<From, To extends From> extends DelegatedLocator<
   override _wait(options?: Readonly<ActionOptions>): Observable<HandleFor<To>> {
     return this.delegate._wait(options).pipe(
       mergeMap(handle => {
+        let handled = false;
         return from(
-          Promise.resolve(
-            this.#predicate(handle, options?.signal, this._timeout),
-          ),
+          Promise.resolve().then(() => {
+            return this.#predicate(handle, options?.signal, this._timeout);
+          }),
         ).pipe(
           mergeMap(value => {
             if (!value || options?.signal?.aborted) {
-              void handle.dispose().catch(error => {
-                this.logger?.(DEBUG_PREFIXES.error)?.(error);
-              });
               return EMPTY;
             }
+            handled = true;
             // SAFETY: It passed the predicate, so this is correct.
             return of(handle as HandleFor<To>);
           }),
-          catchError(error => {
-            void handle.dispose().catch(disposeError => {
-              this.logger?.(DEBUG_PREFIXES.error)?.(disposeError);
-            });
-            throw error;
+          finalize(() => {
+            if (!handled) {
+              void handle.dispose().catch(error => {
+                this.logger?.(DEBUG_PREFIXES.error)?.(error);
+              });
+            }
           }),
         );
       }),
