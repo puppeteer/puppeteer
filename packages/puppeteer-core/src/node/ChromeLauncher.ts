@@ -188,11 +188,25 @@ export class ChromeLauncher extends BrowserLauncher {
       return feature !== '';
     });
 
+    const getBaseFeatureName = (feature: string): string => {
+      return feature.split(/[<:.]/, 1)[0]!;
+    };
+    const enabledFeatureNames = new Set(
+      enabledFeatures.map(getBaseFeatureName),
+    );
+
     // Merge default disabled features with user-provided ones, if any.
-    const disabledFeatures = [
+    const defaultDisabledFeatures = [
       'Translate',
       // AcceptCHFrame disabled because of crbug.com/1348106.
       'AcceptCHFrame',
+      ...(process.platform === 'win32'
+        ? [
+            // https://issues.chromium.org/issues/562403601
+            'AutofillAiWalletPrivatePasses',
+            'AutofillAmbientAutofill',
+          ]
+        : []),
       'MediaRouter',
       'OptimizationHints',
       'WebUIReloadButton',
@@ -206,14 +220,18 @@ export class ChromeLauncher extends BrowserLauncher {
             // https://github.com/puppeteer/puppeteer/issues/10715
             'IsolateSandboxedIframes',
           ]),
-      ...userDisabledFeatures,
-    ]
-      .filter(feature => {
-        return feature !== '';
-      })
-      .filter(disabledFeature => {
+    ].filter(disabledFeature => {
+      return !enabledFeatureNames.has(getBaseFeatureName(disabledFeature));
+    });
+
+    const disabledFeatures = [
+      ...defaultDisabledFeatures,
+      ...userDisabledFeatures.filter(disabledFeature => {
         return !enabledFeatures.includes(disabledFeature);
-      });
+      }),
+    ].filter(feature => {
+      return feature !== '';
+    });
 
     const chromeArguments = [
       '--allow-pre-commit-input',

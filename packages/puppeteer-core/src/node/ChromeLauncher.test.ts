@@ -83,6 +83,81 @@ describe('ChromeLauncher', () => {
     expect(disabledFeatures).not.toContain('Translate');
   });
 
+  it('removes disabled features if they are enabled with parameters or trial syntax', () => {
+    const launcher = new ChromeLauncher({} as any, () => {
+      return undefined;
+    });
+    const args = launcher.defaultArgs({
+      args: [
+        '--enable-features=Translate:param/val,AcceptCHFrame<TrialName,MediaRouter.Group:mode/test',
+        '--disable-features=PdfOopif<PdfTrial',
+      ],
+    });
+    const disableFeaturesFlag = args.find(arg => {
+      return arg.startsWith('--disable-features=');
+    });
+    expect(disableFeaturesFlag).toBeDefined();
+    const disabledFeatures = disableFeaturesFlag!.split('=')[1]!.split(',');
+    expect(disabledFeatures).not.toContain('Translate');
+    expect(disabledFeatures).not.toContain('AcceptCHFrame');
+    expect(disabledFeatures).not.toContain('MediaRouter');
+    expect(disabledFeatures).toContain('PdfOopif<PdfTrial');
+
+    const enableFeaturesFlag = args.find(arg => {
+      return arg.startsWith('--enable-features=');
+    });
+    expect(enableFeaturesFlag).toBe(
+      '--enable-features=PdfOopif,Translate:param/val,AcceptCHFrame<TrialName,MediaRouter.Group:mode/test',
+    );
+  });
+
+  it('disables Autofill startup device-reauth features by default on Windows only', () => {
+    const launcher = new ChromeLauncher({} as any, () => {
+      return undefined;
+    });
+    const originalPlatform = Object.getOwnPropertyDescriptor(
+      process,
+      'platform',
+    )!;
+    const getDisabledFeatures = (
+      platform: NodeJS.Platform,
+      extraArgs: string[] = [],
+    ) => {
+      Object.defineProperty(process, 'platform', {
+        ...originalPlatform,
+        value: platform,
+      });
+      const args = launcher.defaultArgs({args: extraArgs});
+      const disableFeaturesFlag = args.find(arg => {
+        return arg.startsWith('--disable-features=');
+      });
+      expect(disableFeaturesFlag).toBeDefined();
+      return disableFeaturesFlag!.split('=')[1]!.split(',');
+    };
+
+    try {
+      const winDisabled = getDisabledFeatures('win32');
+      expect(winDisabled).toContain('AutofillAiWalletPrivatePasses');
+      expect(winDisabled).toContain('AutofillAmbientAutofill');
+
+      const winOverridden = getDisabledFeatures('win32', [
+        '--enable-features=AutofillAmbientAutofill.Treatment:mode/test',
+      ]);
+      expect(winOverridden).toContain('AutofillAiWalletPrivatePasses');
+      expect(winOverridden).not.toContain('AutofillAmbientAutofill');
+
+      const linuxDisabled = getDisabledFeatures('linux');
+      expect(linuxDisabled).not.toContain('AutofillAiWalletPrivatePasses');
+      expect(linuxDisabled).not.toContain('AutofillAmbientAutofill');
+
+      const macDisabled = getDisabledFeatures('darwin');
+      expect(macDisabled).not.toContain('AutofillAiWalletPrivatePasses');
+      expect(macDisabled).not.toContain('AutofillAmbientAutofill');
+    } finally {
+      Object.defineProperty(process, 'platform', originalPlatform);
+    }
+  });
+
   it('does not mutate options.args and returns the same result on repeated calls', () => {
     const launcher = new ChromeLauncher({} as any, () => {
       return undefined;
