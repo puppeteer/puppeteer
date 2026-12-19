@@ -687,12 +687,19 @@ export class CLI {
       platform: args.platform,
     });
 
+    const replacements = {
+      browser: args.browser.name,
+      buildId: args.browser.buildId,
+      path: executablePath,
+      platform: args.platform,
+    };
     console.log(
-      args.format
-        .replace(/{{browser}}/g, args.browser.name)
-        .replace(/{{buildId}}/g, args.browser.buildId)
-        .replace(/{{path}}/g, executablePath)
-        .replace(/{{platform}}/g, args.platform),
+      args.format.replace(
+        /{{(browser|buildId|path|platform)}}/g,
+        (_, key: keyof typeof replacements) => {
+          return replacements[key];
+        },
+      ),
     );
   }
 }
