@@ -65,6 +65,28 @@ describe('ElementHandle specs', function () {
       const box = await elementHandle.boundingBox();
       expect(box).toEqual({x: 60, y: 80, width: 40, height: 20});
     });
+    it('should not divide by zero for frames with a zero layout size', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 500, height: 500});
+      await page.setContent(html`
+        <style>
+          body {
+            margin: 0;
+          }
+        </style>
+        <iframe
+          style="display: block; border: none; width: 0.4px; height: 0.4px; transform: scale(10); transform-origin: 0 0"
+          srcdoc="<div style='position: absolute; left: 0; top: 0; width: 20px; height: 10px'></div>"
+        ></iframe>
+      `);
+      const frame = page.frames()[1]!;
+      using elementHandle = (await frame.$('div'))!;
+      // `offsetWidth` and `offsetHeight` round to 0 here, so the frame is
+      // treated as unscaled instead of dividing by zero.
+      const box = await elementHandle.boundingBox();
+      expect(box).toEqual({x: 0, y: 0, width: 20, height: 10});
+    });
     it('should return null for invisible elements', async () => {
       const {page} = await getTestState();
 

@@ -496,6 +496,10 @@ describe('OOPIF', function () {
       document.body.appendChild(div);
     });
     using div = (await frame.waitForSelector('div', {visible: true}))!;
+    // The OOPIF can report a zero-sized viewport right after it attaches.
+    await frame.waitForFunction(() => {
+      return window.innerWidth > 0 && window.innerHeight > 0;
+    });
     expect(await div.clickablePoint()).toEqual({
       x: (30 + 10) * 2, // (div.left + half width) * scale
       y: (40 + 5) * 2,

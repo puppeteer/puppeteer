@@ -1194,37 +1194,7 @@ export abstract class ElementHandle<
       if (!handle) {
         throw new Error('Unsupported frame type');
       }
-      const parentBox = await handle.evaluate(element => {
-        // Element is not visible.
-        if (element.getClientRects().length === 0) {
-          return null;
-        }
-        const rect = element.getBoundingClientRect();
-        const style = window.getComputedStyle(element);
-        // The frame can be scaled by CSS `zoom` or `transform`. The rendered
-        // size differs from the layout size then. `offsetWidth` is rounded,
-        // so differences below one pixel are not treated as scaling.
-        const scaleX =
-          Math.abs(rect.width - element.offsetWidth) >= 1
-            ? rect.width / element.offsetWidth
-            : 1;
-        const scaleY =
-          Math.abs(rect.height - element.offsetHeight) >= 1
-            ? rect.height / element.offsetHeight
-            : 1;
-        return {
-          left:
-            rect.left +
-            parseInt(style.paddingLeft, 10) * scaleX +
-            parseInt(style.borderLeftWidth, 10) * scaleX,
-          top:
-            rect.top +
-            parseInt(style.paddingTop, 10) * scaleY +
-            parseInt(style.borderTopWidth, 10) * scaleY,
-          scaleX,
-          scaleY,
-        };
-      });
+      const parentBox = await handle.#getFrameOwnerBox();
       if (!parentBox) {
         return null;
       }
@@ -1249,6 +1219,45 @@ export abstract class ElementHandle<
       height: box.height,
       width: box.width,
     };
+  }
+
+  /**
+   * Returns the position of the frame's content area (inside padding and
+   * border) in the parent frame, and the scale the frame is rendered at.
+   */
+  async #getFrameOwnerBox(this: ElementHandle<HTMLIFrameElement>) {
+    return await this.evaluate(element => {
+      // Element is not visible.
+      if (element.getClientRects().length === 0) {
+        return null;
+      }
+      const rect = element.getBoundingClientRect();
+      const style = window.getComputedStyle(element);
+      // The frame can be scaled by CSS `zoom` or `transform`. The rendered
+      // size differs from the layout size then. `offsetWidth` is rounded,
+      // so differences below one pixel are not treated as scaling.
+      const getScale = (rendered: number, layout: number) => {
+        return layout > 0 && Math.abs(rendered - layout) >= 1
+          ? rendered / layout
+          : 1;
+      };
+      const scaleX = getScale(rect.width, element.offsetWidth);
+      const scaleY = getScale(rect.height, element.offsetHeight);
+      return {
+        left:
+          rect.left +
+          (parseInt(style.paddingLeft, 10) +
+            parseInt(style.borderLeftWidth, 10)) *
+            scaleX,
+        top:
+          rect.top +
+          (parseInt(style.paddingTop, 10) +
+            parseInt(style.borderTopWidth, 10)) *
+            scaleY,
+        scaleX,
+        scaleY,
+      };
+    });
   }
 
   async #intersectBoundingBoxesWithFrame(boxes: BoundingBox[]) {
@@ -1416,37 +1425,7 @@ export abstract class ElementHandle<
       if (!handle) {
         throw new Error('Unsupported frame type');
       }
-      const parentBox = await handle.evaluate(element => {
-        // Element is not visible.
-        if (element.getClientRects().length === 0) {
-          return null;
-        }
-        const rect = element.getBoundingClientRect();
-        const style = window.getComputedStyle(element);
-        // The frame can be scaled by CSS `zoom` or `transform`. The rendered
-        // size differs from the layout size then. `offsetWidth` is rounded,
-        // so differences below one pixel are not treated as scaling.
-        const scaleX =
-          Math.abs(rect.width - element.offsetWidth) >= 1
-            ? rect.width / element.offsetWidth
-            : 1;
-        const scaleY =
-          Math.abs(rect.height - element.offsetHeight) >= 1
-            ? rect.height / element.offsetHeight
-            : 1;
-        return {
-          left:
-            rect.left +
-            parseInt(style.paddingLeft, 10) * scaleX +
-            parseInt(style.borderLeftWidth, 10) * scaleX,
-          top:
-            rect.top +
-            parseInt(style.paddingTop, 10) * scaleY +
-            parseInt(style.borderTopWidth, 10) * scaleY,
-          scaleX,
-          scaleY,
-        };
-      });
+      const parentBox = await handle.#getFrameOwnerBox();
       if (!parentBox) {
         return null;
       }
