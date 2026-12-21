@@ -212,6 +212,7 @@ describe('Discarded tabs', function () {
     onHold?: (release: () => void) => void,
   ): () => void {
     let count = 0;
+    let released = false;
     let release: (() => void) | undefined;
     state.server.setRoute(route, (_req, res) => {
       const send = () => {
@@ -219,7 +220,7 @@ describe('Discarded tabs', function () {
         res.setHeader('Cache-Control', 'no-store');
         res.end(body);
       };
-      if (++count === 1) {
+      if (++count === 1 || released) {
         send();
       } else {
         release = send;
@@ -227,7 +228,9 @@ describe('Discarded tabs', function () {
       }
     });
     return () => {
+      released = true;
       release?.();
+      release = undefined;
     };
   }
 
@@ -331,18 +334,24 @@ describe('Discarded tabs', function () {
   });
 
   it('should respect timeout and signal options in load()', async () => {
+    let held = false;
     const releaseTimeout = holdSecondRequest(
       '/timeout-restore.html',
       '<title>Timeout</title>',
+      'text/html',
+      () => {
+        held = true;
+      },
     );
     const timeoutUrl = `${state.server.PREFIX}/timeout-restore.html`;
     const {tabTarget: timeoutTab} = await openBackgroundTab(timeoutUrl);
     await discard(timeoutTab, timeoutUrl);
 
     try {
-      await expect(timeoutTab.load({timeout: 100})).rejects.toThrow(
+      await expect(timeoutTab.load({timeout: 500})).rejects.toThrow(
         TimeoutError,
       );
+      expect(held).toBe(true);
     } finally {
       releaseTimeout();
       const page = await timeoutTab.page();

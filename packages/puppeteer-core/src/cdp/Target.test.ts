@@ -1230,7 +1230,7 @@ describe('CdpTarget', function () {
       expect(page.target()).toBe(findTarget(h, 'page-main'));
     });
 
-    it('should reject load() on timeout, abort, or target close while waiting for lifecycle', async () => {
+    it('should reject load() on timeout, abort, target close, or browser disconnect while waiting for lifecycle', async () => {
       {
         const {tabTarget} = await setupDeferredLoad({
           initialLifecycleEvents: ['init'],
@@ -1257,6 +1257,15 @@ describe('CdpTarget', function () {
         await h.flush();
         getChild().detach();
         tab.close();
+        await expect(loadPromise).rejects.toThrow(TargetCloseError);
+      }
+      {
+        const {h, tabTarget} = await setupDeferredLoad({
+          initialLifecycleEvents: ['init'],
+        });
+        const loadPromise = tabTarget.load();
+        await h.flush();
+        await h.browser.disconnect();
         await expect(loadPromise).rejects.toThrow(TargetCloseError);
       }
     });

@@ -205,11 +205,15 @@ export class CdpTarget extends Target {
     if (!page) {
       throw new Error('Failed to create a page for the tab target.');
     }
-    if (
-      this._isClosedDeferred.resolved() ||
-      !browser.connected ||
-      page.isClosed()
-    ) {
+    const isClosed = (): boolean => {
+      return (
+        this._isClosedDeferred.resolved() ||
+        (childTarget as CdpTarget)._isClosedDeferred.resolved() ||
+        !browser.connected ||
+        page.isClosed()
+      );
+    };
+    if (isClosed()) {
       throw new TargetCloseError('Target closed');
     }
 
@@ -232,11 +236,7 @@ export class CdpTarget extends Target {
           : watcher.lifecyclePromise(),
       ]);
       if (error) {
-        if (
-          this._isClosedDeferred.resolved() ||
-          !browser.connected ||
-          page.isClosed()
-        ) {
+        if (isClosed()) {
           throw new TargetCloseError('Target closed');
         }
         throw error;
