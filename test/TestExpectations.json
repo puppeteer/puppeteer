@@ -294,6 +294,13 @@
     "comment": "WebDriver BiDi has no command to bypass service workers. The BiDi Page.setBypassServiceWorker() throws UnsupportedOperation."
   },
   {
+    "testIdPattern": "[network.test] network Request.initiatorRequest *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "HTTPRequest.initiatorRequest is not available in WebDriver BiDi yet"
+  },
+  {
     "testIdPattern": "[network.test] network Response.remoteAddress *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["webDriverBiDi"],
@@ -1874,13 +1881,6 @@
       "CDP can emit Network.requestWillBeSentExtraInfo for the redirected request after Network.requestWillBeSent for the redirect target.",
       "chromium-bidi then emits all events of the redirected request without the Cookie header (NetworkRequest.handleRedirect) and applies the late ExtraInfo to the next request in the chain."
     ]
-  },
-  {
-    "testIdPattern": "[network.test] network Request.initiatorRequest *",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["FAIL"],
-    "comment": "HTTPRequest.initiatorRequest is not available in WebDriver BiDi yet"
   },
   {
     "testIdPattern": "[network.test] network Request.initiator should return the initiator",

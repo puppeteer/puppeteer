@@ -415,6 +415,116 @@ describe('network', function () {
       ]);
     });
 
+    it('should keep the initiator across navigation redirects', async () => {
+      const {page, server} = await getTestState();
+
+      server.setRedirect(
+        '/initiator-chain/redirect-from.html',
+        '/initiator-chain/top-next.html',
+      );
+      const requests = new Map<string, HTTPRequest>();
+      page.on('request', request => {
+        requests.set(request.url().split('/').pop()!, request);
+      });
+      const [request] = await Promise.all([
+        page.waitForRequest(server.PREFIX + '/initiator-chain/top-next.html'),
+        page
+          .goto(server.PREFIX + '/initiator-chain/redirect-nav.html')
+          .catch(() => {}),
+      ]);
+      await page.waitForFunction(() => {
+        return location.pathname.endsWith('/top-next.html');
+      });
+
+      const script = requests.get('redirect-nav.js');
+      expect(script).toBeTruthy();
+      const [firstHop] = request.redirectChain();
+      expect(firstHop!.url()).toBe(
+        server.PREFIX + '/initiator-chain/redirect-from.html',
+      );
+      expect(firstHop!.initiatorRequest()).toBe(script);
+      expect(request.initiatorRequest()).toBe(script);
+    });
+
+    it('should keep the document after a navigation answered with 204', async () => {
+      const {page, server} = await getTestState();
+
+      await page.setCacheEnabled(false);
+      server.setRoute('/initiator-chain/no-content', (_req, res) => {
+        res.statusCode = 204;
+        res.end();
+      });
+      const requests = new Map<string, HTTPRequest>();
+      page.on('request', request => {
+        requests.set(request.url().split('/').pop()!, request);
+      });
+      const response = await page.goto(
+        server.PREFIX + '/initiator-chain/no-commit.html',
+      );
+      await Promise.all([
+        page.waitForRequest(server.PREFIX + '/initiator-chain/no-content'),
+        page.evaluate(() => {
+          location.href = './no-content';
+        }),
+      ]);
+      const [request] = await Promise.all([
+        page.waitForRequest(
+          server.PREFIX + '/initiator-chain/api?after=no-commit',
+        ),
+        page.evaluate(() => {
+          void (globalThis as any).fetchApi();
+        }),
+      ]);
+
+      const script = requests.get('no-commit.js');
+      expect(request.initiatorRequest()).toBe(script);
+      expect(script!.initiatorRequest()).toBe(response!.request());
+    });
+
+    it('should keep the document after an aborted navigation', async () => {
+      const {page, server} = await getTestState();
+
+      await page.setCacheEnabled(false);
+      await page.setRequestInterception(true);
+      const requests = new Map<string, HTTPRequest>();
+      page.on('request', request => {
+        requests.set(request.url().split('/').pop()!, request);
+        if (request.url().endsWith('/aborted-nav.html')) {
+          // ERR_ABORTED: Chrome commits no error page for it.
+          void request.abort('aborted');
+        } else {
+          void request.continue();
+        }
+      });
+      const response = await page.goto(
+        server.PREFIX + '/initiator-chain/no-commit.html',
+      );
+      await Promise.all([
+        new Promise<void>(resolve => {
+          page.on('requestfailed', request => {
+            if (request.url().endsWith('/aborted-nav.html')) {
+              resolve();
+            }
+          });
+        }),
+        page.evaluate(() => {
+          location.href = './aborted-nav.html';
+        }),
+      ]);
+      const [request] = await Promise.all([
+        page.waitForRequest(
+          server.PREFIX + '/initiator-chain/api?after=no-commit',
+        ),
+        page.evaluate(() => {
+          void (globalThis as any).fetchApi();
+        }),
+      ]);
+
+      const script = requests.get('no-commit.js');
+      expect(request.initiatorRequest()).toBe(script);
+      expect(script!.initiatorRequest()).toBe(response!.request());
+    });
+
     it('should follow a fetch made by an injected script', async () => {
       const {page, server} = await getTestState();
 

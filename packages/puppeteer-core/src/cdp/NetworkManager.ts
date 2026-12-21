@@ -100,10 +100,17 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
    * Document, script and stylesheet requests of the current document of each
    * frame, by frame id and then by URL without fragment. The first request
    * for a URL wins, as in the DevTools Network panel. Used to find a
-   * request's initiator. A frame's entry is dropped when the frame navigates
-   * or detaches.
+   * request's initiator. A frame's entry is replaced when the frame commits
+   * a navigation and dropped when the frame detaches.
    */
   #initiatorCandidates = new Map<string, Map<string, CdpHTTPRequest>>();
+  /**
+   * The navigation request of each frame that has not committed yet, with
+   * its redirect hops, by frame id. A navigation that never commits, such as
+   * a download, a `204` response or an aborted request, leaves the frame's
+   * current document and its candidates in place.
+   */
+  #pendingNavigations = new Map<string, CdpHTTPRequest[]>();
 
   readonly #handlers = [
     ['Fetch.requestPaused', this.#onRequestPaused],
@@ -773,7 +780,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     }
 
     request._fromMemoryCache = fromMemoryCache;
-    this.#trackInitiator(request, event, frame);
+    this.#trackInitiator(request, event, frame, redirectChain);
     this.#networkEventManager.storeRequest(event.requestId, request);
     this.emit(NetworkManagerEvent.Request, request);
     const interceptionsFinalized = request.finalizeInterceptions();
@@ -790,43 +797,90 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     request: CdpHTTPRequest,
     event: Protocol.Network.RequestWillBeSentEvent,
     frame: Frame | null,
+    redirectChain: CdpHTTPRequest[],
   ): void {
     const frameId = event.frameId;
     if (!frameId) {
       return;
     }
-    const initiatorUrl = initiatorUrlOf(event.initiator);
-    if (initiatorUrl) {
-      request._initiatorRequest = this.#findInitiatorRequest(
-        frameId,
-        frame,
-        initiatorUrl,
-      );
-    }
-    // Resolve the initiator first: a navigation is often started by a script
-    // of the document that it replaces.
-    if (request.isNavigationRequest()) {
-      if (frame && !frame.parentFrame()) {
-        for (const id of [...this.#initiatorCandidates.keys()]) {
-          this.#dropInitiatorCandidates(id);
-        }
-      } else {
-        this.#dropInitiatorCandidates(frameId);
+    const previousHop = event.redirectResponse ? redirectChain.at(-1) : null;
+    if (previousHop) {
+      // A redirect hop continues the same request, so it keeps the initiator
+      // of the first hop. Looking it up again could fail: the document whose
+      // script started a navigation may already be gone.
+      request._initiatorRequest = previousHop._initiatorRequest;
+    } else {
+      const initiatorUrl = initiatorUrlOf(event.initiator);
+      if (initiatorUrl) {
+        request._initiatorRequest = this.#findInitiatorRequest(
+          frameId,
+          frame,
+          initiatorUrl,
+        );
       }
+    }
+    if (request.isNavigationRequest()) {
+      // The frame keeps its current document until the navigation commits,
+      // see frameNavigated().
+      const pending = this.#pendingNavigations.get(frameId);
+      if (previousHop && pending?.at(-1) === previousHop) {
+        pending.push(request);
+      } else {
+        this.#pendingNavigations.set(frameId, [request]);
+      }
+      return;
     }
     if (
       event.type === 'Document' ||
       event.type === 'Script' ||
       event.type === 'Stylesheet'
     ) {
-      let candidates = this.#initiatorCandidates.get(frameId);
-      if (!candidates) {
-        candidates = new Map();
-        this.#initiatorCandidates.set(frameId, candidates);
+      this.#addInitiatorCandidate(frameId, request);
+    }
+  }
+
+  #addInitiatorCandidate(frameId: string, request: CdpHTTPRequest): void {
+    let candidates = this.#initiatorCandidates.get(frameId);
+    if (!candidates) {
+      candidates = new Map();
+      this.#initiatorCandidates.set(frameId, candidates);
+    }
+    const url = withoutFragment(request.url());
+    if (!candidates.has(url)) {
+      candidates.set(url, request);
+    }
+  }
+
+  /**
+   * Replaces the candidates of a frame when it commits a navigation: the
+   * requests of the previous document are dropped, and the committed
+   * navigation request, with its redirect hops, becomes the first candidate
+   * of the new document. A main frame navigation also drops the candidates of
+   * every other frame.
+   */
+  frameNavigated(
+    frameId: string,
+    loaderId: string,
+    url: string,
+    isMainFrame: boolean,
+  ): void {
+    const pending = this.#pendingNavigations.get(frameId);
+    if (isMainFrame) {
+      for (const id of [...this.#initiatorCandidates.keys()]) {
+        this.#dropInitiatorCandidates(id);
       }
-      const url = withoutFragment(event.request.url);
-      if (!candidates.has(url)) {
-        candidates.set(url, request);
+      this.#pendingNavigations.clear();
+    } else {
+      this.#dropInitiatorCandidates(frameId);
+      this.#pendingNavigations.delete(frameId);
+    }
+    if (
+      pending &&
+      (pending[0]!.id === loaderId ||
+        withoutFragment(pending.at(-1)!.url()) === withoutFragment(url))
+    ) {
+      for (const request of pending) {
+        this.#addInitiatorCandidate(frameId, request);
       }
     }
   }
@@ -892,6 +946,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
    */
   frameDetached(frameId: string): void {
     this.#dropInitiatorCandidates(frameId);
+    this.#pendingNavigations.delete(frameId);
   }
 
   #onRequestWillBeSentExtraInfo(

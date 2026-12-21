@@ -685,6 +685,14 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
       return;
     }
 
+    // The frame has committed a new document.
+    this.#networkManager.frameNavigated(
+      frameId,
+      framePayload.loaderId,
+      framePayload.url,
+      isMainFrame,
+    );
+
     // Detach all child frames first.
     if (frame) {
       for (const child of frame.childFrames()) {
