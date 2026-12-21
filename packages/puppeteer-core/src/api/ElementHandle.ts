@@ -1162,7 +1162,7 @@ export abstract class ElementHandle<
   @bindIsolatedHandle
   async focus(): Promise<void> {
     await this.evaluate(element => {
-      if (!(element instanceof HTMLElement)) {
+      if (!(element instanceof HTMLElement || element instanceof SVGElement)) {
         throw new Error('Cannot focus non-HTMLElement');
       }
       return element.focus();

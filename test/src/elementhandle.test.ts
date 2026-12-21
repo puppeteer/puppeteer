@@ -835,6 +835,20 @@ describe('ElementHandle specs', function () {
     });
   });
 
+  describe('ElementHandle.focus', function () {
+    it('should work for SVG elements', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html`<svg tabindex="0"></svg>`);
+      using svg = (await page.$('svg'))!;
+      await svg.focus();
+      expect(
+        await svg.evaluate(element => {
+          return element === document.activeElement;
+        }),
+      ).toBe(true);
+    });
+  });
+
   describe('ElementHandle.isIntersectingViewport', function () {
     it('should work', async () => {
       const {page, server} = await getTestState();
