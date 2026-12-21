@@ -223,6 +223,36 @@ describe('Locator', function () {
       ).toBe('clicked');
     });
 
+    it('should wait for a disabled fieldset to enable the element', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 500, height: 500});
+      await page.setContent(html`
+        <fieldset disabled>
+          <legend>
+            <button onclick="this.innerText = 'clicked';">legend</button>
+          </legend>
+          <button onclick="this.innerText = 'clicked';">body</button>
+        </fieldset>
+      `);
+      // A control in the first legend of a disabled fieldset stays enabled.
+      await page.locator('legend button').click();
+      await expect(
+        page.locator('legend + button').setTimeout(500).click(),
+      ).rejects.toEqual(new TimeoutError('Timed out after waiting 500ms'));
+      await page.$eval('fieldset', el => {
+        el.disabled = false;
+      });
+      await page.locator('legend + button').click();
+      expect(
+        await page.$$eval('button', buttons => {
+          return buttons.map(button => {
+            return button.innerText;
+          });
+        }),
+      ).toEqual(['clicked', 'clicked']);
+    });
+
     it('should work if multiple conditions are satisfied later', async () => {
       const {page} = await getTestState();
 
