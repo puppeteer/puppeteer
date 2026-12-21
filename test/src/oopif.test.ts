@@ -8,15 +8,18 @@ import expect from 'expect';
 import type {CDPSession} from 'puppeteer-core/internal/api/CDPSession.js';
 import {CDPSessionEvent} from 'puppeteer-core/internal/api/CDPSession.js';
 import type {HTTPRequest} from 'puppeteer-core/internal/api/HTTPRequest.js';
+import type {JSHandle} from 'puppeteer-core/internal/api/JSHandle.js';
 import type {Page} from 'puppeteer-core/internal/api/Page.js';
 import type {WebWorker} from 'puppeteer-core/internal/api/WebWorker.js';
 import type {ConsoleMessage} from 'puppeteer-core/internal/common/ConsoleMessage.js';
+import type {RemoteException} from 'puppeteer-core/internal/common/RemoteException.js';
 
 import {setupSeparateTestBrowserHooks} from './mocha-utils.js';
 import {
   attachFrame,
   detachFrame,
   dumpFrames,
+  html,
   navigateFrame,
   waitEvent,
 } from './utils.js';
@@ -807,6 +810,58 @@ describe('OOPIF', function () {
     expect(browserMessage).toBe(contextMessage);
     expect(browserMessage.frame()).toBe(frame);
     expect(browserMessage.page()).toBe(page);
+  });
+
+  it('should report uncaught exceptions from OOP iframes', async () => {
+    const {server, page} = state;
+
+    await page.goto(server.EMPTY_PAGE);
+    const frame = await attachFrame(
+      page,
+      'frame1',
+      server.CROSS_PROCESS_PREFIX + '/empty.html',
+    );
+
+    const [error, exception] = await Promise.all([
+      waitEvent<Error>(page, 'pageerror'),
+      waitEvent<RemoteException>(page, 'exception'),
+      frame.evaluate(() => {
+        setTimeout(() => {
+          throw new Error('from-oopif');
+        }, 0);
+      }),
+    ]);
+
+    expect(error.message).toContain('from-oopif');
+    expect(exception.text()).toContain('from-oopif');
+  });
+
+  it('should expose the remote exception from OOP iframes via a moved handle', async () => {
+    const {server, page} = state;
+
+    await page.goto(server.EMPTY_PAGE);
+    const frame = await attachFrame(
+      page,
+      'frame1',
+      server.CROSS_PROCESS_PREFIX + '/empty.html',
+    );
+
+    const handlePromise = new Promise<JSHandle>(resolve => {
+      page.once('exception', exception => {
+        resolve(exception.handle()!.move());
+      });
+    });
+    await frame.setContent(
+      html`<script>
+        throw new Error('from-oopif');
+      </script>`,
+    );
+    using handle = await handlePromise;
+    expect(
+      await handle.evaluate(error => {
+        return [(error as Error).message, location.href];
+      }),
+    ).toEqual(['from-oopif', frame.url()]);
   });
 
   it('should report requests from OOP iframes to the browser and context', async () => {

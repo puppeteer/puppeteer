@@ -433,7 +433,7 @@ export class CdpPage extends Page {
     clientEmitter.on('Page.javascriptDialogOpening', this.#onDialog.bind(this));
     clientEmitter.on(
       'Runtime.exceptionThrown',
-      this.#onExceptionThrown.bind(this),
+      this.#onExceptionThrown.bind(this, this.#primaryTargetClient),
     );
     clientEmitter.on(
       'Inspector.targetCrashed',
@@ -463,6 +463,12 @@ export class CdpPage extends Page {
     assert(session instanceof CdpCDPSession);
     const target = session.target();
     this.#frameManager.onAttachedToTarget(target);
+    if (target._getTargetInfo().type === 'iframe') {
+      session.on(
+        'Runtime.exceptionThrown',
+        this.#onExceptionThrown.bind(this, session),
+      );
+    }
     if (target._getTargetInfo().type === 'worker') {
       const worker = new CdpWebWorker(
         session,
@@ -1116,32 +1122,35 @@ export class CdpPage extends Page {
     );
   }
 
-  #onExceptionThrown(event: Protocol.Runtime.ExceptionThrownEvent): void {
+  #onExceptionThrown(
+    client: CDPSession,
+    event: Protocol.Runtime.ExceptionThrownEvent,
+  ): void {
     this.#handleException(event);
-    this.#onMainTargetException(event);
+    this.#onFrameTargetException(client, event);
   }
 
-  #onMainTargetException(event: Protocol.Runtime.ExceptionThrownEvent): void {
+  #onFrameTargetException(
+    client: CDPSession,
+    event: Protocol.Runtime.ExceptionThrownEvent,
+  ): void {
     const details = event.exceptionDetails;
     if (this.listenerCount(PageEvent.Exception) === 0) {
       // Nobody can use a handle, but the browser keeps the exception alive
       // until it is released.
       if (details.exception) {
-        void releaseObject(
-          this.#primaryTargetClient,
-          details.exception,
-          this.logger,
-        );
+        void releaseObject(client, details.exception, this.logger);
       }
       return;
     }
     // Disposed when this scope ends, i.e. right after dispatch. This is a no-op
     // if a listener called `move()` on the handle.
-    using handle = this.#createExceptionHandle(details);
+    using handle = this.#createExceptionHandle(client, details);
     this.emit(PageEvent.Exception, createRemoteException(details, handle));
   }
 
   #createExceptionHandle(
+    client: CDPSession,
     details: Protocol.Runtime.ExceptionDetails,
   ): JSHandle | undefined {
     const remoteObject = details.exception;
@@ -1149,6 +1158,7 @@ export class CdpPage extends Page {
       return;
     }
     const world = this.#findWorldByExecutionContextId(
+      client,
       details.executionContextId,
     );
     if (world) {
@@ -1156,11 +1166,12 @@ export class CdpPage extends Page {
     }
     // We cannot bind the handle to a realm, but the remote object must still
     // be released to avoid leaking it.
-    void releaseObject(this.#primaryTargetClient, remoteObject, this.logger);
+    void releaseObject(client, remoteObject, this.logger);
     return;
   }
 
   #findWorldByExecutionContextId(
+    client: CDPSession,
     executionContextId: number | undefined,
   ): IsolatedWorld | undefined {
     if (executionContextId === undefined) {
@@ -1168,7 +1179,7 @@ export class CdpPage extends Page {
     }
     for (const frame of this.#frameManager.frames()) {
       // Execution context IDs are only unique per session.
-      if (frame.client !== this.#primaryTargetClient) {
+      if (frame.client !== client) {
         continue;
       }
       for (const world of [
