@@ -13,12 +13,12 @@ import {
   defaultIfEmpty,
   defer,
   filter,
+  finalize,
   first,
   firstValueFrom,
   from,
   identity,
   ignoreElements,
-  map,
   merge,
   mergeMap,
   noop,
@@ -47,6 +47,7 @@ import type {
   ElementHandle,
 } from '../ElementHandle.js';
 import type {Frame} from '../Frame.js';
+import type {JSHandle} from '../JSHandle.js';
 import type {Page} from '../Page.js';
 
 /**
@@ -832,15 +833,24 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
     predicate: Predicate<T, S, Args>,
     ...args: Args
   ): Locator<S> {
-    return new FilteredLocator(this._clone(), async (handle, signal) => {
-      await (handle as ElementHandle<Node>).frame.waitForFunction(
-        predicate,
-        {signal, timeout: this._timeout},
-        handle,
-        ...args,
-      );
-      return true;
-    });
+    return new FilteredLocator(
+      this._clone(),
+      async (handle, signal, timeout) => {
+        const frame = handle.asElement()?.frame;
+        if (!frame) {
+          return Boolean(
+            await (handle as JSHandle<T>).evaluate(predicate, ...args),
+          );
+        }
+        await frame.waitForFunction(
+          predicate as Predicate<Node, Node, Args>,
+          {signal, timeout},
+          handle as ElementHandle<Node>,
+          ...args,
+        );
+        return true;
+      },
+    );
   }
 
   /**
@@ -969,8 +979,16 @@ export type Predicate<
  * @internal
  */
 export type HandlePredicate<From, To extends From = From> =
-  | ((value: HandleFor<From>, signal?: AbortSignal) => value is HandleFor<To>)
-  | ((value: HandleFor<From>, signal?: AbortSignal) => Awaitable<boolean>);
+  | ((
+      value: HandleFor<From>,
+      signal?: AbortSignal,
+      timeout?: number,
+    ) => value is HandleFor<To>)
+  | ((
+      value: HandleFor<From>,
+      signal?: AbortSignal,
+      timeout?: number,
+    ) => Awaitable<boolean>);
 
 /**
  * @internal
@@ -1073,15 +1091,26 @@ export class FilteredLocator<From, To extends From> extends DelegatedLocator<
   override _wait(options?: Readonly<ActionOptions>): Observable<HandleFor<To>> {
     return this.delegate._wait(options).pipe(
       mergeMap(handle => {
+        let handled = false;
         return from(
-          Promise.resolve(this.#predicate(handle, options?.signal)),
-        ).pipe(
-          filter(value => {
-            return value;
+          Promise.resolve().then(() => {
+            return this.#predicate(handle, options?.signal, this._timeout);
           }),
-          map(() => {
+        ).pipe(
+          mergeMap(value => {
+            if (!value || options?.signal?.aborted) {
+              return EMPTY;
+            }
+            handled = true;
             // SAFETY: It passed the predicate, so this is correct.
-            return handle as HandleFor<To>;
+            return of(handle as HandleFor<To>);
+          }),
+          finalize(() => {
+            if (!handled) {
+              void handle.dispose().catch(error => {
+                this.logger?.(DEBUG_PREFIXES.error)?.(error);
+              });
+            }
           }),
         );
       }),
