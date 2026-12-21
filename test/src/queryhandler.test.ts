@@ -443,6 +443,34 @@ describe('Query handler tests', function () {
       }
     });
 
+    it('should apply compound selectors to direct children of shadow roots', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html`<my-card></my-card>`);
+      await page.evaluate(() => {
+        const shadow = document
+          .querySelector('my-card')!
+          .attachShadow({mode: 'open'});
+        shadow.innerHTML = `
+          <button id="a" class="primary">Save <i id="b" class="icon">x</i></button>
+          <button id="c">Save</button>
+        `;
+      });
+
+      const ids = async (selector: string) => {
+        return await page.$$eval(selector, elements => {
+          return elements.map(element => {
+            return element.id;
+          });
+        });
+      };
+      expect(await ids('my-card >>>> ::-p-text(Save).primary')).toEqual(['a']);
+      expect(await ids('my-card >>>> ::-p-text(Save):not(.primary)')).toEqual([
+        'c',
+      ]);
+      expect(await ids('my-card >>>> ::-p-text(Save) > i')).toEqual(['b']);
+      expect(await ids('my-card >>>> ::-p-text(Save) + button')).toEqual(['c']);
+    });
+
     it('should work with text selectors', async () => {
       const {server, page} = await getTestState();
       await page.goto(`${server.PREFIX}/p-selectors.html`);
