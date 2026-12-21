@@ -178,6 +178,18 @@ describe('BrowserLauncher.launch', () => {
     expect(launcher.computeLaunchArgumentsCalled).toBe(false);
   });
 
+  it('rejects handleExit: false with pipe: true before launching', async () => {
+    const launcher = new TestBrowserLauncher('chrome');
+
+    await expect(
+      launcher.launch({
+        handleExit: false,
+        pipe: true,
+      }),
+    ).rejects.toThrow('`handleExit: false` cannot be used with `pipe: true`');
+    expect(launcher.computeLaunchArgumentsCalled).toBe(false);
+  });
+
   it('rejects targetFilter for Firefox defaulting to WebDriver BiDi before launching', async () => {
     const launcher = new TestBrowserLauncher('firefox');
 

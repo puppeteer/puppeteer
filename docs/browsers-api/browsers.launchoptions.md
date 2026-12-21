@@ -132,6 +132,39 @@ Absolute path to the browser's executable.
 </td></tr>
 <tr><td>
 
+<span id="handleexit">handleExit</span>
+
+</td><td>
+
+`optional`
+
+</td><td>
+
+boolean
+
+</td><td>
+
+Whether to kill the browser process when the Node process exits.
+
+**Remarks:**
+
+Set this to `false` together with [LaunchOptions.handleSIGINT](./browsers.launchoptions.md#handlesigint), [LaunchOptions.handleSIGTERM](./browsers.launchoptions.md#handlesigterm), and [LaunchOptions.handleSIGHUP](./browsers.launchoptions.md#handlesighup) set to `false` when the browser should keep running after the Node script exits. The child process and its stdio streams are unreferenced so the script can exit naturally. Reconnect later using the WebSocket endpoint printed by the browser.
+
+Provide an explicit user data directory. A temporary profile is not cleaned up when the Node process exits while the browser is still running.
+
+This option is incompatible with [LaunchOptions.pipe](./browsers.launchoptions.md#pipe): pipe transport ends when the parent process exits. Use the WebSocket endpoint.
+
+Firefox prints a WebDriver BiDi endpoint. Reconnect with `protocol: 'webDriverBiDi'`.
+
+On Windows, also set [LaunchOptions.detached](./browsers.launchoptions.md#detached) to `true` so the browser is not tied to the parent console.
+
+</td><td>
+
+`true`.
+
+</td></tr>
+<tr><td>
+
 <span id="handlesighup">handleSIGHUP</span>
 
 </td><td>

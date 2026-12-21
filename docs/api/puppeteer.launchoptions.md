@@ -260,6 +260,39 @@ Record&lt;string, unknown&gt;
 </td></tr>
 <tr><td>
 
+<span id="handleexit">handleExit</span>
+
+</td><td>
+
+`optional`
+
+</td><td>
+
+boolean
+
+</td><td>
+
+Close the browser process when the Node process exits.
+
+**Remarks:**
+
+Set this to `false` together with [LaunchOptions.handleSIGINT](./puppeteer.launchoptions.md#handlesigint), [LaunchOptions.handleSIGTERM](./puppeteer.launchoptions.md#handlesigterm), and [LaunchOptions.handleSIGHUP](./puppeteer.launchoptions.md#handlesighup) set to `false` to keep the browser running after the script exits. Save [browser.wsEndpoint()](https://pptr.dev/api/puppeteer.browser.wsendpoint) and reconnect later with [puppeteer.connect()](https://pptr.dev/api/puppeteer.puppeteernode.connect). Call `browser.disconnect()` rather than `browser.close()` before the script exits.
+
+Use an explicit [LaunchOptions.userDataDir](./puppeteer.launchoptions.md#userdatadir). A temporary profile is not removed when the Node process exits while the browser is still running, and the caller owns that directory.
+
+This option is incompatible with [LaunchOptions.pipe](./puppeteer.launchoptions.md#pipe): pipe transport ends when the parent process exits. Reconnect using the WebSocket endpoint.
+
+Firefox reconnect requires `protocol: 'webDriverBiDi'` because the saved endpoint is a BiDi session URL.
+
+Keep the WebSocket endpoint private. The caller is responsible for calling `browser.close()` from an owner process when the browser is no longer needed.
+
+</td><td>
+
+`true`
+
+</td></tr>
+<tr><td>
+
 <span id="handlesighup">handleSIGHUP</span>
 
 </td><td>
