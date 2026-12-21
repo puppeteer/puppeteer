@@ -96,6 +96,21 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
   #platform?: string;
   #acceptLanguage?: string;
   #userAgentOverrideApplied = false;
+  /**
+   * Document, script and stylesheet requests of the current document of each
+   * frame, by frame id and then by URL without fragment. The first request
+   * for a URL wins, as in the DevTools Network panel. Used to find a
+   * request's initiator. A frame's entry is replaced when the frame commits
+   * a navigation and dropped when the frame detaches.
+   */
+  #initiatorCandidates = new Map<string, Map<string, CdpHTTPRequest>>();
+  /**
+   * The navigation request of each frame that has not committed yet, with
+   * its redirect hops, by frame id. A navigation that never commits, such as
+   * a download, a `204` response or an aborted request, leaves the frame's
+   * current document and its candidates in place.
+   */
+  #pendingNavigations = new Map<string, CdpHTTPRequest[]>();
 
   readonly #handlers = [
     ['Fetch.requestPaused', this.#onRequestPaused],
@@ -765,6 +780,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     }
 
     request._fromMemoryCache = fromMemoryCache;
+    this.#trackInitiator(request, event, frame, redirectChain);
     this.#networkEventManager.storeRequest(event.requestId, request);
     this.emit(NetworkManagerEvent.Request, request);
     const interceptionsFinalized = request.finalizeInterceptions();
@@ -775,6 +791,162 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
         this.#emitLoadingFailed(loadingFailed.client, loadingFailed.event);
       });
     }
+  }
+
+  #trackInitiator(
+    request: CdpHTTPRequest,
+    event: Protocol.Network.RequestWillBeSentEvent,
+    frame: Frame | null,
+    redirectChain: CdpHTTPRequest[],
+  ): void {
+    const frameId = event.frameId;
+    if (!frameId) {
+      return;
+    }
+    const previousHop = event.redirectResponse ? redirectChain.at(-1) : null;
+    if (previousHop) {
+      // A redirect hop continues the same request, so it keeps the initiator
+      // of the first hop. Looking it up again could fail: the document whose
+      // script started a navigation may already be gone.
+      request._initiatorRequest = previousHop._initiatorRequest;
+    } else {
+      const initiatorUrl = initiatorUrlOf(event.initiator);
+      if (initiatorUrl) {
+        request._initiatorRequest = this.#findInitiatorRequest(
+          frameId,
+          frame,
+          initiatorUrl,
+        );
+      }
+    }
+    if (request.isNavigationRequest()) {
+      // The frame keeps its current document until the navigation commits,
+      // see frameNavigated().
+      const pending = this.#pendingNavigations.get(frameId);
+      if (previousHop && pending?.at(-1) === previousHop) {
+        pending.push(request);
+      } else {
+        this.#pendingNavigations.set(frameId, [request]);
+      }
+      return;
+    }
+    if (
+      event.type === 'Document' ||
+      event.type === 'Script' ||
+      event.type === 'Stylesheet'
+    ) {
+      this.#addInitiatorCandidate(frameId, request);
+    }
+  }
+
+  #addInitiatorCandidate(frameId: string, request: CdpHTTPRequest): void {
+    let candidates = this.#initiatorCandidates.get(frameId);
+    if (!candidates) {
+      candidates = new Map();
+      this.#initiatorCandidates.set(frameId, candidates);
+    }
+    const url = withoutFragment(request.url());
+    if (!candidates.has(url)) {
+      candidates.set(url, request);
+    }
+  }
+
+  /**
+   * Replaces the candidates of a frame when it commits a navigation: the
+   * requests of the previous document are dropped, and the committed
+   * navigation request, with its redirect hops, becomes the first candidate
+   * of the new document. A main frame navigation also drops the candidates of
+   * every other frame.
+   */
+  frameNavigated(
+    frameId: string,
+    loaderId: string,
+    url: string,
+    isMainFrame: boolean,
+  ): void {
+    const pending = this.#pendingNavigations.get(frameId);
+    if (isMainFrame) {
+      for (const id of [...this.#initiatorCandidates.keys()]) {
+        this.#dropInitiatorCandidates(id);
+      }
+      this.#pendingNavigations.clear();
+    } else {
+      this.#dropInitiatorCandidates(frameId);
+      this.#pendingNavigations.delete(frameId);
+    }
+    if (
+      pending &&
+      (pending[0]!.id === loaderId ||
+        withoutFragment(pending.at(-1)!.url()) === withoutFragment(url))
+    ) {
+      for (const request of pending) {
+        this.#addInitiatorCandidate(frameId, request);
+      }
+    }
+  }
+
+  /**
+   * Looks for a request for the URL in the frame, then in its parent frames,
+   * then in the other frames of the page. A script of a parent frame can
+   * start a request in a child frame (creating an iframe, calling the
+   * child's `fetch`) and a script of a child frame can start one in a parent
+   * frame (navigating `top`, calling `parent.fetch`).
+   */
+  #findInitiatorRequest(
+    frameId: string,
+    frame: Frame | null,
+    url: string,
+  ): CdpHTTPRequest | null {
+    const searched = new Set<string>();
+    const search = (id: string) => {
+      searched.add(id);
+      return this.#initiatorCandidates.get(id)?.get(url);
+    };
+    let request = search(frameId);
+    for (
+      let parent = frame?.parentFrame();
+      !request && parent;
+      parent = parent.parentFrame()
+    ) {
+      request = search(parent._id);
+    }
+    for (const id of this.#initiatorCandidates.keys()) {
+      if (request) {
+        break;
+      }
+      if (!searched.has(id)) {
+        request = search(id);
+      }
+    }
+    return request ?? null;
+  }
+
+  /**
+   * Forgets the requests of the current document of a frame. The request
+   * for that document also forgets its own initiator: the next document is
+   * often started by a script of this one, so without this a frame that
+   * navigates itself repeatedly would keep every earlier document, and their
+   * scripts and responses, reachable through the initiator links.
+   */
+  #dropInitiatorCandidates(frameId: string): void {
+    const candidates = this.#initiatorCandidates.get(frameId);
+    if (!candidates) {
+      return;
+    }
+    this.#initiatorCandidates.delete(frameId);
+    for (const request of candidates.values()) {
+      if (request.resourceType() === 'document') {
+        request._initiatorRequest = null;
+      }
+    }
+  }
+
+  /**
+   * Forgets the requests of a detached frame.
+   */
+  frameDetached(frameId: string): void {
+    this.#dropInitiatorCandidates(frameId);
+    this.#pendingNavigations.delete(frameId);
   }
 
   #onRequestWillBeSentExtraInfo(
@@ -1051,4 +1223,38 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
       request.client = client;
     }
   }
+}
+
+/**
+ * The URL of the resource that started a request, picked as in the DevTools
+ * Network panel: the top frame of the initiator stack for script initiators,
+ * otherwise the initiator URL.
+ */
+function initiatorUrlOf(
+  initiator: Protocol.Network.Initiator | undefined,
+): string | undefined {
+  if (!initiator) {
+    return undefined;
+  }
+  switch (initiator.type) {
+    case 'script': {
+      for (let stack = initiator.stack; stack; stack = stack.parent) {
+        const [topFrame] = stack.callFrames;
+        if (topFrame) {
+          return topFrame.url ? withoutFragment(topFrame.url) : undefined;
+        }
+      }
+      return initiator.url ? withoutFragment(initiator.url) : undefined;
+    }
+    case 'parser':
+    case 'SignedExchange':
+      return initiator.url ? withoutFragment(initiator.url) : undefined;
+    default:
+      return undefined;
+  }
+}
+
+function withoutFragment(url: string): string {
+  const index = url.indexOf('#');
+  return index === -1 ? url : url.slice(0, index);
 }
