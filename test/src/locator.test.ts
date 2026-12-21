@@ -5,7 +5,7 @@
  */
 
 import expect from 'expect';
-import {TimeoutError} from 'puppeteer-core';
+import {ElementCoveredError, TimeoutError} from 'puppeteer-core';
 import {
   Locator,
   LocatorEvent,
@@ -341,8 +341,6 @@ describe('Locator', function () {
     });
 
     describe('when the element is covered', function () {
-      const coveredMessage =
-        'Node is covered by <div#overlay> at the click point';
       // The locator emits an action event before every attempt, so the second
       // one means that a covered attempt failed and was retried.
       const waitForSecondAttempt = (locator: Locator<HTMLButtonElement>) => {
@@ -385,7 +383,7 @@ describe('Locator', function () {
           expect(error).toBeInstanceOf(TimeoutError);
           expect(error.message).toBe('Timed out after waiting 5000ms');
           expect(error.cause.message).toBe('Locator.click');
-          expect(error.cause.cause.message).toBe(coveredMessage);
+          expect(error.cause.cause).toBeInstanceOf(ElementCoveredError);
         } finally {
           clock.restore();
         }
@@ -415,7 +413,33 @@ describe('Locator', function () {
         const error = await result;
         expect(error).toBe(abortController.signal.reason);
         expect(error.cause.message).toBe('Locator.click');
-        expect(error.cause.cause.message).toBe(coveredMessage);
+        expect(error.cause.cause).toBeInstanceOf(ElementCoveredError);
+      });
+
+      it('should retry the click until the element is no longer covered', async () => {
+        const {page} = await getTestState();
+
+        await page.setViewport({width: 500, height: 500});
+        await page.setContent(html`
+          <button onclick="this.innerText = 'clicked';">test</button>
+          <div
+            id="overlay"
+            style="position: fixed; inset: 0;"
+          ></div>
+        `);
+        const locator = page.locator('button');
+        const retried = waitForSecondAttempt(locator);
+        const result = locator.click();
+        await retried;
+        await page.evaluate(() => {
+          document.querySelector('#overlay')!.remove();
+        });
+        await result;
+        expect(
+          await page.evaluate(() => {
+            return document.querySelector('button')!.innerText;
+          }),
+        ).toBe('clicked');
       });
     });
 
