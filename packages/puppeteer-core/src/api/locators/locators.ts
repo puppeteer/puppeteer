@@ -327,7 +327,8 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
             'OPTION',
             'OPTGROUP',
           ].includes(element.nodeName);
-          return !isNativeFormControl || !element.hasAttribute('disabled');
+          // `:disabled` also covers controls in a disabled <fieldset>.
+          return !isNativeFormControl || !element.matches(':disabled');
         },
         {
           timeout: this._timeout,
