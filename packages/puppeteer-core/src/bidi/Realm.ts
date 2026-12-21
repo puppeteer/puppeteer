@@ -28,6 +28,10 @@ import {
 import {UnsupportedOperation} from '../index-browser.js';
 import type {PuppeteerInjectedUtil} from '../injected/injected.js';
 import {AsyncIterableUtil} from '../util/AsyncIterableUtil.js';
+import {
+  decodeBinaryTransferResult,
+  wrapBinaryTransferFunction,
+} from '../util/encoding.js';
 import {stringifyFunction} from '../util/Function.js';
 
 import {DedicatedWorkerRealm} from './core/Realm.js';
@@ -177,8 +181,11 @@ export abstract class BidiRealm extends Realm {
         serializationOptions,
       });
     } else {
-      let functionDeclaration = stringifyFunction(pageFunction);
-      functionDeclaration = SOURCE_URL_REGEX.test(functionDeclaration)
+      const rawFunctionDeclaration = stringifyFunction(pageFunction);
+      let functionDeclaration = returnByValue
+        ? wrapBinaryTransferFunction(rawFunctionDeclaration)
+        : rawFunctionDeclaration;
+      functionDeclaration = SOURCE_URL_REGEX.test(rawFunctionDeclaration)
         ? functionDeclaration
         : `${functionDeclaration}\n${sourceUrlComment}\n`;
       responsePromise = this.realm.callFunction(
@@ -212,7 +219,9 @@ export abstract class BidiRealm extends Realm {
     }
 
     if (returnByValue) {
-      return BidiDeserializer.deserialize(result.result);
+      return decodeBinaryTransferResult(
+        BidiDeserializer.deserialize(result.result),
+      ) as Awaited<ReturnType<Func>>;
     }
 
     return this.createHandle(result.result) as unknown as HandleFor<

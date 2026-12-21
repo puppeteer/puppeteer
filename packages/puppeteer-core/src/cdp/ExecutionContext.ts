@@ -25,6 +25,10 @@ import {
 import type {PuppeteerInjectedUtil} from '../injected/injected.js';
 import {AsyncIterableUtil} from '../util/AsyncIterableUtil.js';
 import {DisposableStack, disposeSymbol} from '../util/disposable.js';
+import {
+  decodeBinaryTransferResult,
+  wrapBinaryTransferFunction,
+} from '../util/encoding.js';
 import {stringifyFunction} from '../util/Function.js';
 import {Mutex} from '../util/Mutex.js';
 
@@ -441,9 +445,12 @@ export class ExecutionContext
       >;
     }
 
-    const functionDeclaration = stringifyFunction(pageFunction);
+    const rawFunctionDeclaration = stringifyFunction(pageFunction);
+    const functionDeclaration = returnByValue
+      ? wrapBinaryTransferFunction(rawFunctionDeclaration)
+      : rawFunctionDeclaration;
     const functionDeclarationWithSourceUrl = SOURCE_URL_REGEX.test(
-      functionDeclaration,
+      rawFunctionDeclaration,
     )
       ? functionDeclaration
       : `${functionDeclaration}\n${sourceUrlComment}\n`;
@@ -485,8 +492,8 @@ export class ExecutionContext
     }
 
     if (returnByValue) {
-      return valueFromPrimitiveRemoteObject(
-        remoteObject,
+      return decodeBinaryTransferResult(
+        valueFromPrimitiveRemoteObject(remoteObject),
       ) as unknown as HandleFor<Awaited<ReturnType<Func>>>;
     }
 

@@ -568,6 +568,40 @@ describe('Evaluation specs', function () {
         b: undefined,
       });
     });
+    it('should return Uint8Array and other TypedArrays/ArrayBuffers', async () => {
+      const {page} = await getTestState();
+
+      const bytes = await page.evaluate(() => {
+        return new Uint8Array([1, 2, 127, 255]);
+      });
+      expect(bytes).toBeInstanceOf(Uint8Array);
+      expect(bytes).toEqual(new Uint8Array([1, 2, 127, 255]));
+
+      const subarray = await page.evaluate(() => {
+        return new Uint8Array([10, 20, 30, 40]).subarray(1, 3);
+      });
+      expect(subarray).toBeInstanceOf(Uint8Array);
+      expect(subarray).toEqual(new Uint8Array([20, 30]));
+
+      const floats = await page.evaluate(() => {
+        return Promise.resolve(new Float64Array([1.5, -2.5]));
+      });
+      expect(floats).toBeInstanceOf(Float64Array);
+      expect(floats).toEqual(new Float64Array([1.5, -2.5]));
+
+      const buffer = await page.evaluate(() => {
+        return new Uint8Array([7, 8, 9]).buffer;
+      });
+      expect(buffer).toBeInstanceOf(ArrayBuffer);
+      expect(new Uint8Array(buffer)).toEqual(new Uint8Array([7, 8, 9]));
+
+      using handle = await page.evaluateHandle(() => {
+        return new Uint8Array([4, 5, 6]);
+      });
+      const jsonValue = await handle.jsonValue();
+      expect(jsonValue).toBeInstanceOf(Uint8Array);
+      expect(jsonValue).toEqual(new Uint8Array([4, 5, 6]));
+    });
   });
 
   describe('Page.evaluateOnNewDocument', function () {
