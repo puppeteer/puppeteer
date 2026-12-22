@@ -675,7 +675,6 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     request._response = response;
     this.#pausedResponses.add(response);
     this.emit(NetworkManagerEvent.Response, response);
-    void response.finalizeInterceptions().catch(onError);
   }
 
   #isRestartedRequest(

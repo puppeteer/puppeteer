@@ -10,7 +10,7 @@ Aborts an intercepted response. The request fails with the given error.
 
 ```typescript
 class HTTPResponse {
-  abort(errorCode?: ErrorCode, priority?: number): Promise<void>;
+  abort(errorCode?: ErrorCode): Promise<void>;
 }
 ```
 
@@ -40,19 +40,6 @@ errorCode
 </td><td>
 
 _(Optional)_ optional error code to provide.
-
-</td></tr>
-<tr><td>
-
-priority
-
-</td><td>
-
-number
-
-</td><td>
-
-_(Optional)_ If provided, intercept is resolved using cooperative handling rules. Otherwise, intercept is resolved immediately.
 
 </td></tr>
 </tbody></table>

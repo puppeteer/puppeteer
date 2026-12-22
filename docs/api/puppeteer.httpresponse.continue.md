@@ -10,10 +10,7 @@ Continues an intercepted response, optionally changing its status and headers.
 
 ```typescript
 class HTTPResponse {
-  continue(
-    overrides?: ContinueResponseOverrides,
-    priority?: number,
-  ): Promise<void>;
+  continue(overrides?: ContinueResponseOverrides): Promise<void>;
 }
 ```
 
@@ -43,19 +40,6 @@ overrides
 </td><td>
 
 _(Optional)_ optional overrides to apply to the response.
-
-</td></tr>
-<tr><td>
-
-priority
-
-</td><td>
-
-number
-
-</td><td>
-
-_(Optional)_ If provided, intercept is resolved using cooperative handling rules. Otherwise, intercept is resolved immediately.
 
 </td></tr>
 </tbody></table>

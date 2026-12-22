@@ -25,15 +25,14 @@ describe('response interception', function () {
       const urls: string[] = [];
       page.on('response', response => {
         urls.push(response.url());
-        expect(response.interceptResolutionState().action).toBe('none');
         void response.continue();
       });
       const response = (await page.goto(server.EMPTY_PAGE))!;
 
       expect(response.ok()).toBe(true);
       expect(urls).toContain(server.EMPTY_PAGE);
-      expect(response.interceptResolutionState().action).toBe(
-        'already-handled',
+      await expect(response.continue()).rejects.toThrow(
+        'Response is already handled',
       );
     });
 
@@ -115,7 +114,9 @@ describe('response interception', function () {
       await page.setResponseInterception(false);
       const response = (await page.goto(server.EMPTY_PAGE))!;
 
-      expect(response.interceptResolutionState().action).toBe('disabled');
+      await expect(response.continue()).rejects.toThrow(
+        'Response Interception is not enabled',
+      );
     });
 
     it('should emit requestfailed for network errors', async () => {
@@ -199,9 +200,7 @@ describe('response interception', function () {
         if (!isFavicon(response.request())) {
           responses.set(response.url().split('/').pop()!, response);
         }
-        if (!response.isInterceptResolutionHandled()) {
-          void response.continue();
-        }
+        void response.continue();
       });
       await page.goto(server.PREFIX + '/cached/one-style.html');
       responses.clear();
@@ -464,97 +463,6 @@ describe('response interception', function () {
       ]);
 
       expect(request.failure()!.errorText).toBe('net::ERR_ACCESS_DENIED');
-    });
-  });
-
-  describe('cooperative response interception', function () {
-    it('should wait for async handlers', async () => {
-      const {page, server} = await getTestState();
-
-      await page.setResponseInterception(true);
-      page.on('response', async response => {
-        if (isFavicon(response.request())) {
-          return void response.continue({}, 0);
-        }
-        await new Promise(resolve => {
-          setTimeout(resolve, 50);
-        });
-        void response.continue({status: 201}, 1);
-      });
-      page.on('response', async response => {
-        if (isFavicon(response.request())) {
-          return;
-        }
-        await new Promise(resolve => {
-          setTimeout(resolve, 100);
-        });
-        void response.continue({status: 202}, 2);
-      });
-      const response = (await page.goto(server.EMPTY_PAGE))!;
-
-      expect(response.status()).toBe(202);
-    });
-
-    it('should not call a handler that was removed', async () => {
-      const {page, server} = await getTestState();
-
-      await page.setResponseInterception(true);
-      const removed = () => {
-        throw new Error('should not be called');
-      };
-      page.on('response', removed);
-      page.off('response', removed);
-      page.on('response', response => {
-        void response.continue({}, 0);
-      });
-      const response = (await page.goto(server.EMPTY_PAGE))!;
-
-      expect(response.status()).toBe(200);
-    });
-
-    it('should use the action with the highest priority', async () => {
-      const {page, server} = await getTestState();
-
-      await page.setResponseInterception(true);
-      page.on('response', response => {
-        void response.continue({status: 201}, 1);
-      });
-      page.on('response', response => {
-        void response.continue({status: 202}, 2);
-      });
-      page.on('response', response => {
-        response.enqueueInterceptAction(() => {
-          expect(response.interceptResolutionState()).toEqual({
-            action: 'continue',
-            priority: 2,
-          });
-        });
-      });
-      const response = (await page.goto(server.EMPTY_PAGE))!;
-
-      expect(response.status()).toBe(202);
-    });
-
-    it('should prefer respond over continue with the same priority', async () => {
-      const {page, server} = await getTestState();
-
-      await page.setResponseInterception(true);
-      page.on('response', response => {
-        void response.respond(
-          {contentType: 'text/html', body: '<p>replaced</p>'},
-          1,
-        );
-      });
-      page.on('response', response => {
-        void response.continue({}, 1);
-      });
-      await page.goto(server.EMPTY_PAGE);
-
-      expect(
-        await page.$eval('p', p => {
-          return p.textContent;
-        }),
-      ).toBe('replaced');
     });
   });
 });

@@ -33,7 +33,7 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
-<span id="abort">[abort(errorCode, priority)](./puppeteer.httpresponse.abort.md)</span>
+<span id="abort">[abort(errorCode)](./puppeteer.httpresponse.abort.md)</span>
 
 </td><td>
 
@@ -95,7 +95,7 @@ The buffer might be re-encoded by the browser based on HTTP-headers or other heu
 </td></tr>
 <tr><td>
 
-<span id="continue">[continue(overrides, priority)](./puppeteer.httpresponse.continue.md)</span>
+<span id="continue">[continue(overrides)](./puppeteer.httpresponse.continue.md)</span>
 
 </td><td>
 
@@ -123,28 +123,6 @@ Total number of bytes received for this request over the network.
 **Remarks:**
 
 The value is updated when the response finishes loading. During the `response` event, it only covers the bytes received up to the response headers. To get the total encoded transfer size (headers + compressed body), read it in a `requestfinished` handler or after awaiting [HTTPResponse.content()](./puppeteer.httpresponse.content.md). If the request fails after the response is received, the value is not updated. If the browser does not report a size, e.g. for `data:` or `file:` URLs, the value is `0`.
-
-</td></tr>
-<tr><td>
-
-<span id="enqueueinterceptaction">[enqueueInterceptAction(pendingHandler)](./puppeteer.httpresponse.enqueueinterceptaction.md)</span>
-
-</td><td>
-
-</td><td>
-
-Adds an async response handler to the processing queue. Deferred handlers are not guaranteed to execute in any particular order, but they are guaranteed to resolve before the response interception is finalized.
-
-</td></tr>
-<tr><td>
-
-<span id="finalizeinterceptions">[finalizeInterceptions()](./puppeteer.httpresponse.finalizeinterceptions.md)</span>
-
-</td><td>
-
-</td><td>
-
-Awaits pending interception handlers and then decides how to resolve the response interception.
 
 </td></tr>
 <tr><td>
@@ -189,32 +167,6 @@ True if the response was served by a service worker.
 </td><td>
 
 An object with HTTP headers associated with the response. All header names are lower-case. Duplicate header values are combined into a single comma-separated list except for `Set-Cookie` that is separated by `\n`.
-
-</td></tr>
-<tr><td>
-
-<span id="interceptresolutionstate">[interceptResolutionState()](./puppeteer.httpresponse.interceptresolutionstate.md)</span>
-
-</td><td>
-
-</td><td>
-
-An InterceptResolutionState object describing the current resolution action and priority of an intercepted response.
-
-**Remarks:**
-
-Response interception is enabled with [Page.setResponseInterception()](./puppeteer.page.setresponseinterception.md).
-
-</td></tr>
-<tr><td>
-
-<span id="isinterceptresolutionhandled">[isInterceptResolutionHandled()](./puppeteer.httpresponse.isinterceptresolutionhandled.md)</span>
-
-</td><td>
-
-</td><td>
-
-Is `true` if the intercepted response has already been handled, `false` otherwise.
 
 </td></tr>
 <tr><td>
@@ -267,7 +219,7 @@ A matching [HTTPRequest](./puppeteer.httprequest.md) object.
 </td></tr>
 <tr><td>
 
-<span id="respond">[respond(response, priority)](./puppeteer.httpresponse.respond.md)</span>
+<span id="respond">[respond(response)](./puppeteer.httpresponse.respond.md)</span>
 
 </td><td>
 

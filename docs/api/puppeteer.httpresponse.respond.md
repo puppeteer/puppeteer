@@ -10,10 +10,7 @@ Replaces an intercepted response with the given one.
 
 ```typescript
 class HTTPResponse {
-  respond(
-    response: Partial<ResponseForRequest>,
-    priority?: number,
-  ): Promise<void>;
+  respond(response: Partial<ResponseForRequest>): Promise<void>;
 }
 ```
 
@@ -43,19 +40,6 @@ Partial&lt;[ResponseForRequest](./puppeteer.responseforrequest.md)&gt;
 </td><td>
 
 the response to replace the intercepted one with.
-
-</td></tr>
-<tr><td>
-
-priority
-
-</td><td>
-
-number
-
-</td><td>
-
-_(Optional)_ If provided, intercept is resolved using cooperative handling rules. Otherwise, intercept is resolved immediately.
 
 </td></tr>
 </tbody></table>

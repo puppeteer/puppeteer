@@ -12,13 +12,10 @@ import {assert} from '../util/assert.js';
 import type {Frame} from './Frame.js';
 import {
   errorReasons,
-  InterceptResolutionAction,
   normalizeHeadersInput,
-  type ActionResult,
   type ErrorCode,
   type HeadersInput,
   type HTTPRequest,
-  type InterceptResolutionState,
   type ResponseForRequest,
   type ResponseForRequestInternal,
 } from './HTTPRequest.js';
@@ -70,26 +67,9 @@ export abstract class HTTPResponse {
   /**
    * @internal
    */
-  protected interception: {
-    enabled: boolean;
-    handled: boolean;
-    handlers: Array<() => void | PromiseLike<any>>;
-    resolutionState: InterceptResolutionState;
-    continueOverrides: ContinueResponseOverridesInternal;
-    response: Partial<ResponseForRequestInternal> | null;
-    abortReason: Protocol.Network.ErrorReason | null;
-    payloadPriorities: Partial<Record<ActionResult, number>>;
-  } = {
+  protected interception = {
     enabled: false,
     handled: false,
-    handlers: [],
-    resolutionState: {
-      action: InterceptResolutionAction.None,
-    },
-    continueOverrides: {},
-    response: null,
-    abortReason: null,
-    payloadPriorities: {},
   };
 
   /**
@@ -283,65 +263,6 @@ export abstract class HTTPResponse {
   abstract frame(): Frame | null;
 
   /**
-   * An InterceptResolutionState object describing the current resolution
-   * action and priority of an intercepted response.
-   *
-   * @remarks
-   * Response interception is enabled with {@link Page.setResponseInterception}.
-   */
-  interceptResolutionState(): InterceptResolutionState {
-    if (!this.interception.enabled) {
-      return {action: InterceptResolutionAction.Disabled};
-    }
-    if (this.interception.handled) {
-      return {action: InterceptResolutionAction.AlreadyHandled};
-    }
-    return {...this.interception.resolutionState};
-  }
-
-  /**
-   * Is `true` if the intercepted response has already been handled,
-   * `false` otherwise.
-   */
-  isInterceptResolutionHandled(): boolean {
-    return this.interception.handled;
-  }
-
-  /**
-   * Adds an async response handler to the processing queue. Deferred handlers
-   * are not guaranteed to execute in any particular order, but they are
-   * guaranteed to resolve before the response interception is finalized.
-   */
-  enqueueInterceptAction(
-    pendingHandler: () => void | PromiseLike<unknown>,
-  ): void {
-    this.interception.handlers.push(pendingHandler);
-  }
-
-  /**
-   * Awaits pending interception handlers and then decides how to resolve
-   * the response interception.
-   */
-  async finalizeInterceptions(): Promise<void> {
-    await this.interception.handlers.reduce((promiseChain, interceptAction) => {
-      return promiseChain.then(interceptAction);
-    }, Promise.resolve());
-    this.interception.handlers = [];
-    const {action} = this.interceptResolutionState();
-    switch (action) {
-      case 'abort':
-        return await this._abort(this.interception.abortReason);
-      case 'respond':
-        if (this.interception.response === null) {
-          throw new Error('Response is missing for the interception');
-        }
-        return await this._respond(this.interception.response);
-      case 'continue':
-        return await this._continue(this.interception.continueOverrides);
-    }
-  }
-
-  /**
    * @internal
    */
   abstract _continue(
@@ -389,18 +310,6 @@ export abstract class HTTPResponse {
   }
 
   /**
-   * @internal
-   */
-  #claimInterceptionPayload(action: ActionResult, priority: number): boolean {
-    const current = this.interception.payloadPriorities[action];
-    if (current !== undefined && priority < current) {
-      return false;
-    }
-    this.interception.payloadPriorities[action] = priority;
-    return true;
-  }
-
-  /**
    * Continues an intercepted response, optionally changing its status and
    * headers.
    *
@@ -416,8 +325,6 @@ export abstract class HTTPResponse {
    * ```
    *
    * @param overrides - optional overrides to apply to the response.
-   * @param priority - If provided, intercept is resolved using cooperative
-   * handling rules. Otherwise, intercept is resolved immediately.
    *
    * @remarks
    *
@@ -427,10 +334,7 @@ export abstract class HTTPResponse {
    * Exception is immediately thrown if the response interception is not
    * enabled.
    */
-  async continue(
-    overrides: ContinueResponseOverrides = {},
-    priority?: number,
-  ): Promise<void> {
+  async continue(overrides: ContinueResponseOverrides = {}): Promise<void> {
     this.verifyInterception();
     if (!this.canBeIntercepted()) {
       return;
@@ -440,27 +344,7 @@ export abstract class HTTPResponse {
       ...rest,
       ...(headers && {headers: normalizeHeadersInput(headers)}),
     };
-    if (priority === undefined) {
-      return await this._continue(normalizedOverrides);
-    }
-    if (this.#claimInterceptionPayload('continue', priority)) {
-      this.interception.continueOverrides = normalizedOverrides;
-    }
-    const current = this.interception.resolutionState;
-    if (current.priority === undefined || priority > current.priority) {
-      this.interception.resolutionState = {
-        action: InterceptResolutionAction.Continue,
-        priority,
-      };
-      return;
-    }
-    if (
-      priority === current.priority &&
-      current.action !== 'abort' &&
-      current.action !== 'respond'
-    ) {
-      current.action = InterceptResolutionAction.Continue;
-    }
+    await this._continue(normalizedOverrides);
   }
 
   /**
@@ -484,8 +368,6 @@ export abstract class HTTPResponse {
    * ```
    *
    * @param response - the response to replace the intercepted one with.
-   * @param priority - If provided, intercept is resolved using cooperative
-   * handling rules. Otherwise, intercept is resolved immediately.
    *
    * @remarks
    *
@@ -495,10 +377,7 @@ export abstract class HTTPResponse {
    * Exception is immediately thrown if the response interception is not
    * enabled.
    */
-  async respond(
-    response: Partial<ResponseForRequest>,
-    priority?: number,
-  ): Promise<void> {
+  async respond(response: Partial<ResponseForRequest>): Promise<void> {
     this.verifyInterception();
     if (!this.canBeIntercepted()) {
       return;
@@ -510,31 +389,13 @@ export abstract class HTTPResponse {
           ? normalizeHeadersInput(response.headers)
           : response.headers,
     };
-    if (priority === undefined) {
-      return await this._respond(normalizedResponse);
-    }
-    if (this.#claimInterceptionPayload('respond', priority)) {
-      this.interception.response = normalizedResponse;
-    }
-    const current = this.interception.resolutionState;
-    if (current.priority === undefined || priority > current.priority) {
-      this.interception.resolutionState = {
-        action: InterceptResolutionAction.Respond,
-        priority,
-      };
-      return;
-    }
-    if (priority === current.priority && current.action !== 'abort') {
-      current.action = InterceptResolutionAction.Respond;
-    }
+    await this._respond(normalizedResponse);
   }
 
   /**
    * Aborts an intercepted response. The request fails with the given error.
    *
    * @param errorCode - optional error code to provide.
-   * @param priority - If provided, intercept is resolved using cooperative
-   * handling rules. Otherwise, intercept is resolved immediately.
    *
    * @remarks
    *
@@ -544,28 +405,13 @@ export abstract class HTTPResponse {
    * Exception is immediately thrown if the response interception is not
    * enabled.
    */
-  async abort(
-    errorCode: ErrorCode = 'failed',
-    priority?: number,
-  ): Promise<void> {
+  async abort(errorCode: ErrorCode = 'failed'): Promise<void> {
     this.verifyInterception();
     if (!this.canBeIntercepted()) {
       return;
     }
     const errorReason = errorReasons[errorCode];
     assert(errorReason, 'Unknown error code: ' + errorCode);
-    if (priority === undefined) {
-      return await this._abort(errorReason);
-    }
-    if (this.#claimInterceptionPayload('abort', priority)) {
-      this.interception.abortReason = errorReason;
-    }
-    const current = this.interception.resolutionState;
-    if (current.priority === undefined || priority >= current.priority) {
-      this.interception.resolutionState = {
-        action: InterceptResolutionAction.Abort,
-        priority,
-      };
-    }
+    await this._abort(errorReason);
   }
 }

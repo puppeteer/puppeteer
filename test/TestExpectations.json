@@ -343,6 +343,13 @@
     "comment": "Chrome-specific test"
   },
   {
+    "testIdPattern": "[responseinterception.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "Response interception is not supported in BiDi yet"
+  },
+  {
     "testIdPattern": "[screenshot.test] Screenshots Cdp *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["webDriverBiDi"],
@@ -919,8 +926,8 @@
     "testIdPattern": "[oopif.test] OOPIF should intercept responses of OOPIF documents",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["webDriverBiDi"],
-    "expectations": ["FAIL", "TIMEOUT"],
-    "comment": "Reading the body of a paused response is not supported in BiDi yet"
+    "expectations": ["FAIL"],
+    "comment": "Response interception is not supported in BiDi yet"
   },
   {
     "testIdPattern": "[page.test] Page Page.addScriptTag should throw when added with content to the CSP page",
@@ -1098,53 +1105,10 @@
     "comment": "crbug.com/469591372"
   },
   {
-    "testIdPattern": "[responseinterception.test] response interception HTTPResponse.abort should fail the request",
+    "testIdPattern": "[responseinterception.test] response interception Page.setResponseInterception should throw if interception is not enabled",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["webDriverBiDi"],
-    "expectations": ["FAIL"],
-    "comment": "https://github.com/w3c/webdriver-bidi/issues/508"
-  },
-  {
-    "testIdPattern": "[responseinterception.test] response interception HTTPResponse.content should read a binary body",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["FAIL", "TIMEOUT"],
-    "comment": "Reading the body of a paused response is not supported in BiDi yet"
-  },
-  {
-    "testIdPattern": "[responseinterception.test] response interception HTTPResponse.content should stream the body of a paused response",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["FAIL", "TIMEOUT"],
-    "comment": "Reading the body of a paused response is not supported in BiDi yet"
-  },
-  {
-    "testIdPattern": "[responseinterception.test] response interception HTTPResponse.respond should replace the body",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["FAIL", "TIMEOUT"],
-    "comment": "Reading the body of a paused response is not supported in BiDi yet"
-  },
-  {
-    "testIdPattern": "[responseinterception.test] response interception HTTPResponse.respond should replace the body of a subresource",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["FAIL", "TIMEOUT"],
-    "comment": "Reading the body of a paused response is not supported in BiDi yet"
-  },
-  {
-    "testIdPattern": "[responseinterception.test] response interception Page.setResponseInterception should intercept responses of dedicated workers",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["FAIL", "TIMEOUT"],
-    "comment": "Reading the body of a paused response is not supported in BiDi yet"
-  },
-  {
-    "testIdPattern": "[responseinterception.test] response interception Page.setResponseInterception should update the response with the network data",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["webDriverBiDi"],
-    "expectations": ["FAIL"],
-    "comment": "BiDi does not report the remote address"
+    "expectations": ["PASS"]
   },
   {
     "testIdPattern": "[screenshot.test] Screenshots Cdp should work in \"fromSurface: false\" mode",
@@ -2129,20 +2093,6 @@
     "parameters": ["firefox", "webDriverBiDi"],
     "expectations": ["FAIL"],
     "comment": "`HTTPRequest.resourceType()` has no eqivalent in BiDi spec"
-  },
-  {
-    "testIdPattern": "[responseinterception.test] response interception cooperative response interception should prefer respond over continue with the same priority",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox", "webDriverBiDi"],
-    "expectations": ["FAIL", "TIMEOUT"],
-    "comment": "Firefox only supports a body in network.provideResponse in the beforeRequestSent phase"
-  },
-  {
-    "testIdPattern": "[responseinterception.test] response interception HTTPResponse.respond should replace the response",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox", "webDriverBiDi"],
-    "expectations": ["FAIL", "TIMEOUT"],
-    "comment": "Firefox only supports a body in network.provideResponse in the beforeRequestSent phase"
   },
   {
     "testIdPattern": "[target.test] Target should create a worker from a service worker",

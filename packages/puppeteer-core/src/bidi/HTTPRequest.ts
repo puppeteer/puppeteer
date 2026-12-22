@@ -109,26 +109,12 @@ export class BidiHTTPRequest extends HTTPRequest {
       void httpRequest.finalizeInterceptions();
     });
     this.#request.once('response', data => {
-      // chromium-bidi pauses network errors as responses without a status.
-      // Let them fail as usual so that `requestfailed` is emitted.
-      if (
-        data.status < 0 &&
-        this.#request.isBlocked &&
-        this.#frame.page().isResponseInterceptionEnabled
-      ) {
-        void this.#request.continueResponse({}).catch(error => {
-          this.#logger?.(DEBUG_PREFIXES.error)?.(error);
-        });
-        return;
-      }
       // Create new response with the initial data. Note: the data can be updated later
       // on, when the `success` event is received.
       this.#response = BidiHTTPResponse.from(
         data,
         this,
         this.#frame.page().browser().cdpSupported,
-        this.#request,
-        this.#logger,
       );
     });
     this.#request.once('success', data => {
@@ -140,8 +126,6 @@ export class BidiHTTPRequest extends HTTPRequest {
         data,
         this,
         this.#frame.page().browser().cdpSupported,
-        this.#request,
-        this.#logger,
       );
     });
     this.#request.on('authenticate', this.#handleAuthentication);
@@ -288,8 +272,60 @@ export class BidiHTTPRequest extends HTTPRequest {
     _priority?: number,
   ): Promise<void> {
     this.interception.handled = true;
+
+    let parsedBody:
+      | {
+          contentLength: number;
+          base64: string;
+        }
+      | undefined;
+    if (response.body) {
+      parsedBody = HTTPRequest.getResponse(response.body);
+    }
+
+    let headers: Bidi.Network.Header[] = getBidiHeaders(response.headers);
+    const hasContentLength = headers.some(header => {
+      return header.name === 'content-length';
+    });
+
+    if (response.contentType) {
+      // Like the CDP implementation, `contentType` replaces a `content-type`
+      // passed in `headers` instead of sending both.
+      headers = headers.filter(header => {
+        return header.name !== 'content-type';
+      });
+      headers.push({
+        name: 'content-type',
+        value: {
+          type: 'string',
+          value: response.contentType,
+        },
+      });
+    }
+
+    if (parsedBody?.contentLength && !hasContentLength) {
+      headers.push({
+        name: 'content-length',
+        value: {
+          type: 'string',
+          value: String(parsedBody.contentLength),
+        },
+      });
+    }
+    const status = response.status || 200;
+
     return await this.#request
-      .provideResponse(toProvideResponseParams(response))
+      .provideResponse({
+        statusCode: status,
+        headers: headers.length > 0 ? headers : undefined,
+        reasonPhrase: STATUS_TEXTS[status] ?? 'Unknown',
+        body: parsedBody?.base64
+          ? {
+              type: 'base64',
+              value: parsedBody?.base64,
+            }
+          : undefined,
+      })
       .catch(error => {
         this.interception.handled = false;
         return handleError(error, this.#logger);
@@ -339,72 +375,7 @@ export class BidiHTTPRequest extends HTTPRequest {
   }
 }
 
-/**
- * @internal
- */
-export function toProvideResponseParams(
-  response: Partial<ResponseForRequestInternal>,
-): Omit<Bidi.Network.ProvideResponseParameters, 'request'> {
-  let parsedBody:
-    | {
-        contentLength: number;
-        base64: string;
-      }
-    | undefined;
-  if (response.body) {
-    parsedBody = HTTPRequest.getResponse(response.body);
-  }
-
-  let headers: Bidi.Network.Header[] = getBidiHeaders(response.headers);
-  const hasContentLength = headers.some(header => {
-    return header.name === 'content-length';
-  });
-
-  if (response.contentType) {
-    // Like the CDP implementation, `contentType` replaces a `content-type`
-    // passed in `headers` instead of sending both.
-    headers = headers.filter(header => {
-      return header.name !== 'content-type';
-    });
-    headers.push({
-      name: 'content-type',
-      value: {
-        type: 'string',
-        value: response.contentType,
-      },
-    });
-  }
-
-  if (parsedBody?.contentLength && !hasContentLength) {
-    headers.push({
-      name: 'content-length',
-      value: {
-        type: 'string',
-        value: String(parsedBody.contentLength),
-      },
-    });
-  }
-  const status = response.status || 200;
-
-  return {
-    statusCode: status,
-    headers: headers.length > 0 ? headers : undefined,
-    reasonPhrase: STATUS_TEXTS[status] ?? 'Unknown',
-    body: parsedBody?.base64
-      ? {
-          type: 'base64',
-          value: parsedBody?.base64,
-        }
-      : undefined,
-  };
-}
-
-/**
- * @internal
- */
-export function getBidiHeaders(
-  rawHeaders?: Record<string, unknown>,
-): Bidi.Network.Header[] {
+function getBidiHeaders(rawHeaders?: Record<string, unknown>) {
   const headers: Bidi.Network.Header[] = [];
   for (const [name, value] of Object.entries(rawHeaders ?? [])) {
     if (!Object.is(value, undefined)) {

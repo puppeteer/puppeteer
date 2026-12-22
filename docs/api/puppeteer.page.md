@@ -1336,7 +1336,7 @@ Response interception is independent of request interception, and the two can be
 
 While a response is intercepted, [HTTPResponse.timing()](./puppeteer.httpresponse.timing.md), [HTTPResponse.remoteAddress()](./puppeteer.httpresponse.remoteaddress.md) and [HTTPResponse.securityDetails()](./puppeteer.httpresponse.securitydetails.md) are not available yet. They are filled in after the response is continued.
 
-With WebDriver BiDi, reading the body of an intercepted response (for example, with [HTTPResponse.content()](./puppeteer.httpresponse.content.md)) is not supported yet.
+Response interception is not supported with WebDriver BiDi yet.
 
 </td></tr>
 <tr><td>
