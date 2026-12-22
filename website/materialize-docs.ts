@@ -12,11 +12,16 @@ import {promisify} from 'node:util';
 
 import semver from 'semver';
 
+import {mergeChangelogs} from '../tools/merge-changelogs.ts';
+
 import {
   type BrowserVersionData,
+  ensureRef,
   generateSupportedBrowsersTable,
-} from '../tools/generate-supported-browsers.ts';
-import {mergeChangelogs} from '../tools/merge-changelogs.ts';
+  getReleaseTags,
+  getSupportedBrowserData,
+  git,
+} from './generate-supported-browsers.ts';
 
 const execFile = promisify(execFileCallback);
 const websiteDir = path.dirname(fileURLToPath(import.meta.url));
@@ -32,32 +37,6 @@ const puppeteerCoreChangelogPath = 'packages/puppeteer-core/CHANGELOG.md';
 interface Release {
   ref: string;
   version: string;
-}
-
-async function git(args: string[]): Promise<string> {
-  const {stdout} = await execFile('git', args, {
-    cwd: repoDir,
-    encoding: 'utf-8',
-    maxBuffer: 10 * 1024 * 1024,
-  });
-  return stdout.trim();
-}
-
-async function ensureRef(ref: string): Promise<void> {
-  try {
-    await git(['rev-parse', '--verify', `${ref}^{commit}`]);
-    return;
-  } catch {
-    if (!/^puppeteer-v\d+\.\d+\.\d+$/.test(ref)) {
-      throw new Error(`Git ref does not exist: ${ref}`);
-    }
-  }
-  await git([
-    'fetch',
-    '--depth=1',
-    'origin',
-    `refs/tags/${ref}:refs/tags/${ref}`,
-  ]);
 }
 
 async function getRelease(): Promise<Release> {
@@ -86,45 +65,6 @@ async function getRelease(): Promise<Release> {
   return {ref, version: latest};
 }
 
-async function getReleaseTags(): Promise<string[]> {
-  const localTags = await git(['tag', '--list', 'puppeteer-v*']);
-  let remoteTags = '';
-  if (!localTags) {
-    try {
-      remoteTags = await git([
-        'ls-remote',
-        '--tags',
-        '--refs',
-        'origin',
-        'refs/tags/puppeteer-v*',
-      ]);
-    } catch {
-      throw new Error('Unable to list local or remote Puppeteer release tags.');
-    }
-  }
-  return [...localTags.split('\n'), ...remoteTags.split('\n')]
-    .filter(Boolean)
-    .map(line => {
-      return line.split(/\s+/).at(-1)!;
-    })
-    .map(ref => {
-      return ref.replace(/^refs\/tags\//, '');
-    })
-    .filter(tag => {
-      return tag.startsWith('puppeteer-v');
-    })
-    .map(tag => {
-      return tag.slice('puppeteer-v'.length);
-    })
-    .filter(version => {
-      return semver.valid(version);
-    })
-    .filter((version, index, versions) => {
-      return versions.indexOf(version) === index;
-    })
-    .sort(semver.rcompare);
-}
-
 async function exportRelease(ref: string): Promise<void> {
   const archivePath = path.join(generatedDir, 'release.tar');
   await git([
@@ -135,7 +75,6 @@ async function exportRelease(ref: string): Promise<void> {
     'docs',
     puppeteerChangelogPath,
     puppeteerCoreChangelogPath,
-    'versions.json',
   ]);
   await execFile('tar', ['-xf', archivePath, '-C', releaseSourceDir]);
   await rm(archivePath);
@@ -153,18 +92,20 @@ async function writeCombinedChangelog(
   await writeFile(path.join(target, 'CHANGELOG.md'), changelog);
 }
 
-async function updateSupportedBrowsers(releaseVersion: string): Promise<void> {
-  const versionData = JSON.parse(
-    await readFile(path.join(releaseSourceDir, 'versions.json'), 'utf-8'),
-  ) as BrowserVersionData;
-
-  const filename = path.join(releaseDocsDir, 'supported-browsers.md');
-  const content = await readFile(filename, 'utf-8');
+async function writeSupportedBrowsers(
+  targetDocsDir: string,
+  versionData: BrowserVersionData,
+): Promise<void> {
+  const templatePath = path.join(websiteDir, 'supported-browsers.md');
+  const content = await readFile(templatePath, 'utf-8');
+  const table = generateSupportedBrowsersTable(versionData);
   const updated = content.replace(
-    /(?<=<!--\s*version-start\s*-->\n)[\s\S]*?(?=\n<!--\s*version-end\s*-->)/,
-    `\n${generateSupportedBrowsersTable(versionData, releaseVersion)}\n`,
+    /(?:\{?\/\*?|<!--)\s*version-list\s*(?:\*\/\}?|-->)/,
+    () => {
+      return table;
+    },
   );
-  await writeFile(filename, updated);
+  await writeFile(path.join(targetDocsDir, 'supported-browsers.md'), updated);
 }
 
 async function sanitizeMdxComments(dir: string): Promise<void> {
@@ -233,9 +174,17 @@ async function main(): Promise<void> {
       JSON.stringify(archivedVersions, null, 2) + '\n',
     ),
   ]);
+  const versionData = await getSupportedBrowserData({
+    release,
+    tags,
+    repoDir,
+    websiteDir,
+  });
   await sanitizeMdxComments(releaseDocsDir);
+  await sanitizeMdxComments(nextDocsDir);
   await writeCombinedChangelog(releaseDocsDir, releaseSourceDir);
-  await updateSupportedBrowsers(release.version);
+  await writeSupportedBrowsers(nextDocsDir, versionData);
+  await writeSupportedBrowsers(releaseDocsDir, versionData);
   await runDocusaurusVersioning(release.version);
   console.log(
     `Materialized next and Puppeteer ${release.version} documentation.`,

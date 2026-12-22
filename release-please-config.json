@@ -27,10 +27,6 @@
         {
           "type": "generic",
           "path": "src/util/version.ts"
-        },
-        {
-          "type": "generic",
-          "path": "Herebyfile.mjs"
         }
       ]
     },
