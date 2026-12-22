@@ -162,7 +162,6 @@
     "@types/node": "^18.17.15",
     "@types/ws": "8.18.2",
     "mitt": "3.0.1",
-    "parsel-js": "1.2.3",
     "rxjs": "^7.8.2",
     "urlpattern-polyfill": "10.1.0"
   }
