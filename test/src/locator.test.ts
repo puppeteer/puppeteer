@@ -533,7 +533,7 @@ describe('Locator', function () {
         const error = await result;
         expect(error).toBe(abortController.signal.reason);
         expect(error.cause.message).toBe('Locator.click');
-        expect(error.cause.cause.message).toBe(coveredMessage);
+        expect(error.cause.cause).toBeInstanceOf(ElementCoveredError);
         expect(button.disposed).toBe(false);
       });
     });
