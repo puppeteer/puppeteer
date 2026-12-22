@@ -55,3 +55,5 @@ An [element handle](./puppeteer.elementhandle.md) to the injected `<script>` ele
 ## Remarks
 
 Shortcut for [page.mainFrame().addScriptTag(options)](./puppeteer.frame.addscripttag.md).
+
+Rejects when the page's content security policy blocks an inline script, besides the usual errors for invalid options, an unreadable `path` or a failed `url` load. If JavaScript is disabled in the page, the call still resolves. Use [page.setBypassCSP(true)](./puppeteer.page.setbypasscsp.md) to bypass the page's CSP.
