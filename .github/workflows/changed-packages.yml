@@ -68,16 +68,6 @@ jobs:
               - 'tools/mocha-runner/**'
               - '.mocharc.js'
               - 'tsconfig.base.json'
-            website:
-              - '.nvmrc'
-              - '.github/workflows/docs.yml'
-              - 'docs/**'
-              - 'packages/puppeteer/package.json'
-              - 'packages/puppeteer/CHANGELOG.md'
-              - 'packages/puppeteer-core/CHANGELOG.md'
-              - 'website/**'
-              - 'README.md'
-              - 'tsconfig.base.json'
             ng-schematics:
               - '.nvmrc'
               - '.github/workflows/ci.yml'
