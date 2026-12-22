@@ -50,6 +50,7 @@ interface PausedResponse {
   fetchClient: CDPSession;
   logger: Logger;
   event: Protocol.Fetch.RequestPausedEvent;
+  onHandled: (response: CdpHTTPResponse) => void;
 }
 
 /**
@@ -86,6 +87,7 @@ export class CdpHTTPResponse extends HTTPResponse {
     event: Protocol.Fetch.RequestPausedEvent,
     fetchClient: CDPSession,
     logger: Logger,
+    onHandled: (response: CdpHTTPResponse) => void,
   ): CdpHTTPResponse {
     const headers: Record<string, string> = {};
     for (const {name, value} of event.responseHeaders ?? []) {
@@ -111,6 +113,7 @@ export class CdpHTTPResponse extends HTTPResponse {
       fetchClient,
       logger,
       event,
+      onHandled,
     };
     response._awaitingNetworkResponse = true;
     return response;
@@ -351,7 +354,8 @@ export class CdpHTTPResponse extends HTTPResponse {
   }
 
   async _continue(overrides: ContinueResponseOverridesInternal): Promise<void> {
-    const {interceptionId, fetchClient, logger, event} = this.#paused!;
+    const {interceptionId, fetchClient, logger, event, onHandled} =
+      this.#paused!;
     const {status, statusText, headers} = overrides;
     this.interception.handled = true;
     this.#modifiedByInterception =
@@ -371,14 +375,19 @@ export class CdpHTTPResponse extends HTTPResponse {
         ? headersArray(headers)
         : event.responseHeaders;
     }
-    await fetchClient.send('Fetch.continueResponse', params).catch(error => {
-      this.interception.handled = false;
-      return handleError(error, logger);
-    });
+    await fetchClient.send('Fetch.continueResponse', params).then(
+      () => {
+        return onHandled(this);
+      },
+      error => {
+        this.interception.handled = false;
+        return handleError(error, logger);
+      },
+    );
   }
 
   async _respond(response: Partial<ResponseForRequestInternal>): Promise<void> {
-    const {interceptionId, fetchClient, logger} = this.#paused!;
+    const {interceptionId, fetchClient, logger, onHandled} = this.#paused!;
     this.interception.handled = true;
     this.#modifiedByInterception = true;
     await fetchClient
@@ -386,17 +395,23 @@ export class CdpHTTPResponse extends HTTPResponse {
         'Fetch.fulfillRequest',
         toFulfillRequestParams(interceptionId, response),
       )
-      .catch(error => {
-        this.interception.handled = false;
-        return handleError(error, logger);
-      });
+      .then(
+        () => {
+          return onHandled(this);
+        },
+        error => {
+          this.interception.handled = false;
+          return handleError(error, logger);
+        },
+      );
   }
 
   async _abort(
     errorReason: Protocol.Network.ErrorReason | null,
   ): Promise<void> {
-    const {interceptionId, fetchClient, logger} = this.#paused!;
+    const {interceptionId, fetchClient, logger, onHandled} = this.#paused!;
     this.interception.handled = true;
+    onHandled(this);
     await fetchClient
       .send('Fetch.failRequest', {
         requestId: interceptionId,

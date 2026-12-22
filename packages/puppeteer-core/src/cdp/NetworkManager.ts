@@ -413,10 +413,8 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     if (!value) {
       // Fetch can stay enabled for requests or authentication, in which case
       // changing the patterns does not release responses that are paused.
-      const paused = [...this.#pausedResponses];
-      this.#pausedResponses.clear();
       await Promise.all(
-        paused
+        [...this.#pausedResponses]
           .filter(response => {
             return response._isPaused();
           })
@@ -670,18 +668,14 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
       event,
       client,
       this.#logger,
+      response => {
+        this.#pausedResponses.delete(response);
+      },
     );
     request._response = response;
     this.#pausedResponses.add(response);
     this.emit(NetworkManagerEvent.Response, response);
-    void response
-      .finalizeInterceptions()
-      .catch(onError)
-      .finally(() => {
-        if (!response._isPaused()) {
-          this.#pausedResponses.delete(response);
-        }
-      });
+    void response.finalizeInterceptions().catch(onError);
   }
 
   #isRestartedRequest(
@@ -1056,6 +1050,9 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     // missing. A body that was already settled (e.g. rejected for a redirect)
     // keeps its value.
     request.response()?._resolveBody();
+    if (request._response) {
+      this.#pausedResponses.delete(request._response);
+    }
 
     const requestId = request.id;
     const interceptionId = request._interceptionId;

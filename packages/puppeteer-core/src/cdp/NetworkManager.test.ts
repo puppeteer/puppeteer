@@ -3542,6 +3542,26 @@ describe('NetworkManager', () => {
       ]);
     });
 
+    it('should not continue a paused response whose request has failed', async () => {
+      const {session, manager, responses} = await setup();
+      const url = 'http://localhost/';
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      session.emit('Fetch.requestPaused', responsePaused(url, 200));
+      expect(responses).toHaveLength(1);
+      session.emit('Network.loadingFailed', {
+        requestId: '1',
+        timestamp: 2,
+        type: 'Document',
+        errorText: 'net::ERR_ABORTED',
+        canceled: true,
+      });
+
+      await manager.setResponseInterception(false);
+
+      expect(sent(session, 'Fetch.continueResponse')).toHaveLength(0);
+    });
+
     it('should merge paused response headers that differ in case', async () => {
       const {session, responses} = await setup();
       const url = 'http://localhost/';
