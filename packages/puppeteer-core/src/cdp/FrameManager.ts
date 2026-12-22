@@ -164,7 +164,6 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
     this.#client = client;
     const frame = this._frameTree.getMainFrame();
     if (frame) {
-      this.#navigatedFrames(client).add(this.#client.target()._targetId);
       this._frameTree.removeFrame(frame);
       frame.updateId(this.#client.target()._targetId);
       this._frameTree.addFrame(frame);
