@@ -444,7 +444,7 @@ describe('ElementHandle specs', function () {
         return error_;
       });
       expect(error.message).toContain(
-        'Node is either not clickable or not an Element: the element is smaller than 1px (0x0)',
+        'Node is either not clickable or not an Element: the element has a dimension smaller than 1px (0x0)',
       );
     });
     it('should throw for elements outside the viewport', async () => {

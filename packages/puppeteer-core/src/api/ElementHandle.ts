@@ -1257,7 +1257,7 @@ export abstract class ElementHandle<
         ) {
           const {width, height} = rects[0]!;
           return {
-            reason: `the element is smaller than 1px (${width}x${height})`,
+            reason: `the element has a dimension smaller than 1px (${width}x${height})`,
           };
         }
         const root = element.getRootNode();
@@ -1400,7 +1400,7 @@ export abstract class ElementHandle<
         };
       });
       if (!parentBox) {
-        throw notClickable('the element of a parent frame has no layout box');
+        throw notClickable('a frame element has no layout box');
       }
       for (const box of boxes) {
         box.x += parentBox.left;
