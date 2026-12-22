@@ -29,7 +29,7 @@ See https://github.com/puppeteer/puppeteer/tree/main/examples/puppeteer-in-brows
 
 To run Puppeteer in the browser, first you need to produce a browser-compatible build using a bundler such as rollup or webpack:
 
-1. When importing Puppeteer use the browser-specific entrypoint from puppeteer-core `puppeteer-core/lib/puppeteer/puppeteer-core-browser.js'`:
+1. When importing Puppeteer use the browser-specific entrypoint from puppeteer-core `puppeteer-core/lib/puppeteer/puppeteer-core-browser.js`:
 
 ```ts
 import puppeteer from 'puppeteer-core/lib/puppeteer/puppeteer-core-browser.js';
@@ -40,7 +40,7 @@ const browser = await puppeteer.connect({
 
 alert('Browser has ' + (await browser.pages()).length + ' pages');
 
-browser.disconnect();
+await browser.disconnect();
 ```
 
 2. Build your app using a bundler. For example, the following configuration can be used with rollup:
