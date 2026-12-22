@@ -11,6 +11,7 @@ import {
   Locator,
   LocatorEvent,
 } from 'puppeteer-core/internal/api/locators/locators.js';
+import type {Page} from 'puppeteer-core/internal/api/Page.js';
 import sinon from 'sinon';
 
 import {getTestState, setupTestBrowserHooks} from './mocha-utils.js';
@@ -723,6 +724,108 @@ describe('Locator', function () {
           return (document.querySelector('input') as HTMLInputElement).value;
         }),
       ).toBe(text);
+    });
+
+    describe('when the page tracks the value of the element', () => {
+      // React defines `value` on the element to record it and ignores `input`
+      // events that do not change the recorded value.
+      async function trackValue(page: Page) {
+        await page.$eval('input, textarea', el => {
+          const element = el as HTMLInputElement | HTMLTextAreaElement;
+          const {get, set} = Object.getOwnPropertyDescriptor(
+            Object.getPrototypeOf(element),
+            'value',
+          )!;
+          let recordedValue = element.value;
+          Object.defineProperty(element, 'value', {
+            configurable: true,
+            get,
+            set(value) {
+              recordedValue = String(value);
+              set!.call(this, value);
+            },
+          });
+          element.dataset['state'] = element.value;
+          element.addEventListener('input', () => {
+            if (element.value !== recordedValue) {
+              recordedValue = element.value;
+              element.dataset['state'] = element.value;
+            }
+          });
+        });
+      }
+
+      for (const {name, markup, value} of [
+        {
+          name: 'typed text',
+          markup: '<textarea></textarea>',
+          value: 'test',
+        },
+        {
+          name: 'large text',
+          markup: '<textarea></textarea>',
+          value: 'a'.repeat(100),
+        },
+        {
+          name: 'large text in an input',
+          markup: '<input value="test" />',
+          value: 'a'.repeat(100),
+        },
+        {
+          name: 'non-text inputs',
+          markup: '<input type="date" />',
+          value: '2026-12-25',
+        },
+        {
+          name: 'an empty value',
+          markup: '<input value="test" />',
+          value: '',
+        },
+      ]) {
+        it(`should notify the page of ${name}`, async () => {
+          const {page} = await getTestState();
+          await page.setContent(html`${markup}`);
+          await trackValue(page);
+          await page.locator('input, textarea').fill(value);
+          expect(
+            await page.$eval('input, textarea', element => {
+              return {
+                value: (element as HTMLInputElement).value,
+                state: (element as HTMLElement).dataset['state'],
+              };
+            }),
+          ).toEqual({value, state: value});
+        });
+      }
+    });
+
+    it('should dispatch input and change when clearing an element', async () => {
+      const {page} = await getTestState();
+      for (const markup of [
+        '<input value="test" />',
+        '<textarea>test</textarea>',
+        '<div contenteditable="true">test</div>',
+      ]) {
+        await page.setContent(html`${markup}`);
+        using element = (await page.$('body > *'))!;
+        await element.evaluate(el => {
+          for (const type of ['input', 'change']) {
+            el.addEventListener(type, () => {
+              document.body.dataset['events'] =
+                (document.body.dataset['events'] ?? '') + type + ' ';
+            });
+          }
+        });
+        await page.locator('body > *').fill('');
+        expect(
+          await element.evaluate(el => {
+            return {
+              value: (el as HTMLInputElement).value ?? el.textContent,
+              events: document.body.dataset['events'],
+            };
+          }),
+        ).toEqual({value: '', events: 'input change '});
+      }
     });
 
     it('should work for checkboxes', async () => {

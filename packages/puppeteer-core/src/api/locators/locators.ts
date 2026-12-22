@@ -572,7 +572,14 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
                         if (element.isContentEditable) {
                           element.innerText = valString;
                         } else {
-                          (element as HTMLInputElement).value = valString;
+                          // React defines `value` on the element to record it and
+                          // ignores the input event if the recorded value did not
+                          // change, so call the native setter.
+                          const prototype =
+                            element instanceof HTMLTextAreaElement
+                              ? HTMLTextAreaElement.prototype
+                              : HTMLInputElement.prototype;
+                          Reflect.set(prototype, 'value', valString, element);
                         }
                         element.dispatchEvent(
                           new Event('input', {bubbles: true}),
@@ -617,8 +624,10 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
                   return from(handle.select(value as string).then(noop));
                 case 'contenteditable':
                 case 'typeable-input':
+                  // Typing an empty value dispatches no events.
                   if (
                     typeof value === 'string' &&
+                    value !== '' &&
                     value.length < typingThreshold
                   ) {
                     return from(
