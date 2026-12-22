@@ -69,7 +69,7 @@ const browser = await puppeteer.connect({
 
 const page = await browser.newPage();
 
-browser.disconnect();
+await browser.disconnect();
 ```
 
 :::note
