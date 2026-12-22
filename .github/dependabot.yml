@@ -28,20 +28,6 @@ updates:
         dependency-type: development
         patterns:
           - '*'
-  - package-ecosystem: npm
-    directory: /website
-    labels: []
-    schedule:
-      interval: weekly
-      day: 'sunday'
-      time: '03:00'
-      timezone: Europe/Berlin
-    cooldown:
-      default-days: 7
-    groups:
-      all:
-        patterns:
-          - '*'
   - package-ecosystem: github-actions
     directory: /
     labels: []
