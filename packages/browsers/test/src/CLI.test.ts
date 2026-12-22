@@ -10,6 +10,11 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {CLI} from '../../lib/CLI.js';
+import {
+  Browser,
+  computeExecutablePath,
+  detectBrowserPlatform,
+} from '../../lib/main.js';
 
 import {
   createMockedReadlineInterface,
@@ -159,6 +164,40 @@ describe('CLI', function () {
       'Expected buildId to match',
     );
     assert.strictEqual(found[2], 'chrome', 'Expected browser to match');
+  });
+
+  it('should not interpret replacement patterns in formatted values', async () => {
+    const logs: string[] = [];
+    const originalLog = console.log;
+    console.log = (message: string) => {
+      logs.push(message);
+    };
+    const cacheDir = path.join(tmpDir, '$&{{buildId}}');
+
+    try {
+      await new CLI(tmpDir).run([
+        'npx',
+        '@puppeteer/browsers',
+        'install',
+        `chrome@${testChromeBuildId}`,
+        `--path=${cacheDir}`,
+        `--base-url=${getServerUrl()}`,
+        '--format={{path}}@{{buildId}}',
+      ]);
+    } finally {
+      console.log = originalLog;
+    }
+
+    const expectedExecutablePath = computeExecutablePath({
+      browser: Browser.CHROME,
+      buildId: testChromeBuildId,
+      cacheDir,
+      platform: detectBrowserPlatform()!,
+    });
+    const log = logs.find(log => {
+      return log.includes(testChromeBuildId);
+    });
+    assert.strictEqual(log, `${expectedExecutablePath}@${testChromeBuildId}`);
   });
 
   it('should reject unknown commands', async () => {
