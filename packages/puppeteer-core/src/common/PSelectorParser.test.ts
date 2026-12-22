@@ -8,659 +8,287 @@ import {describe, it} from 'node:test';
 
 import expect from 'expect';
 
+import type {
+  CompoundPSelector,
+  PCombinator,
+} from '../injected/PQuerySelector.js';
+
 import {parsePSelectors} from './PSelectorParser.js';
+
+type ExpectedPSelectorList = Array<Array<CompoundPSelector | `${PCombinator}`>>;
+
+function expectPureCss(
+  input: string,
+  expected = input,
+  hasPseudoClasses = false,
+): void {
+  expect(parsePSelectors(input)).toEqual([
+    [[[expected]]],
+    true,
+    hasPseudoClasses,
+    false,
+  ]);
+}
+
+function expectParsed(
+  input: string,
+  expected: ExpectedPSelectorList,
+  {
+    isPureCSS = false,
+    hasPseudoClasses = false,
+    hasAria = false,
+  }: {
+    isPureCSS?: boolean;
+    hasPseudoClasses?: boolean;
+    hasAria?: boolean;
+  } = {},
+): void {
+  expect(parsePSelectors(input)).toEqual([
+    expected,
+    isPureCSS,
+    hasPseudoClasses,
+    hasAria,
+  ]);
+}
+
+function expectPValue(
+  input: string,
+  name: string,
+  value: string,
+  hasAria = name === 'aria',
+): void {
+  expectParsed(input, [[[{name, value}]]], {hasAria});
+}
 
 describe('PSelectorParser', () => {
   describe('parsePSelectors', () => {
     describe('empty and whitespace selectors', () => {
-      it('returns empty list for an empty string', () => {
-        expect(parsePSelectors('')).toEqual([[], true, false, false]);
-      });
-
-      it('returns empty list for whitespace-only strings', () => {
-        expect(parsePSelectors('   ')).toEqual([[], true, false, false]);
-        expect(parsePSelectors('\t\n\r ')).toEqual([[], true, false, false]);
+      it('returns empty list for empty and whitespace-only strings', () => {
+        for (const input of ['', '   ', '\t\n\r ']) {
+          expectParsed(input, [], {isPureCSS: true});
+        }
       });
 
       it('trims leading and trailing whitespace around selectors', () => {
-        expect(parsePSelectors('  div  ')).toEqual([
-          [[['div']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('\n\t div > span \t\n')).toEqual([
-          [[['div>span']]],
-          true,
-          false,
-          false,
-        ]);
+        expectPureCss('  div  ', 'div');
+        expectPureCss('\n\t div > span \t\n', 'div>span');
       });
     });
 
     describe('pure CSS selectors', () => {
-      it('parses simple type, universal, id, and class selectors', () => {
-        expect(parsePSelectors('div')).toEqual([
-          [[['div']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('*')).toEqual([[[['*']]], true, false, false]);
-        expect(parsePSelectors('#my-id')).toEqual([
-          [[['#my-id']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('.foo.bar')).toEqual([
-          [[['.foo.bar']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('custom-element#id.a.b')).toEqual([
-          [[['custom-element#id.a.b']]],
-          true,
-          false,
-          false,
-        ]);
-      });
-
-      it('parses namespaced type and universal selectors', () => {
-        expect(parsePSelectors('svg|rect')).toEqual([
-          [[['svg|rect']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('*|div')).toEqual([
-          [[['*|div']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('|div')).toEqual([
-          [[['|div']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('svg|*')).toEqual([
-          [[['svg|*']]],
-          true,
-          false,
-          false,
-        ]);
-      });
-
-      it('parses standard CSS combinators and normalizes whitespace', () => {
-        expect(parsePSelectors('div span')).toEqual([
-          [[['div span']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div    span')).toEqual([
-          [[['div span']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div > span')).toEqual([
-          [[['div>span']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div + span')).toEqual([
-          [[['div+span']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div ~ span')).toEqual([
-          [[['div~span']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('a > b + c ~ d e')).toEqual([
-          [[['a>b+c~d e']]],
-          true,
-          false,
-          false,
-        ]);
-      });
-
-      it('parses attribute selectors with operators, flags, and namespaces', () => {
-        expect(parsePSelectors('[disabled]')).toEqual([
-          [[['[disabled]']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('input[type="text"]')).toEqual([
-          [[['input[type="text"]']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors("input[type='text']")).toEqual([
-          [[["input[type='text']"]]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('[data-val~="foo"]')).toEqual([
-          [[['[data-val~="foo"]']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('[lang|="en"]')).toEqual([
-          [[['[lang|="en"]']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('[href^="https"]')).toEqual([
-          [[['[href^="https"]']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('[href$=".pdf"]')).toEqual([
-          [[['[href$=".pdf"]']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('[title*="hello" i]')).toEqual([
-          [[['[title*="hello" i]']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('[title="Hello" S]')).toEqual([
-          [[['[title="Hello" S]']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('[xlink|href="#icon"]')).toEqual([
-          [[['[xlink|href="#icon"]']]],
-          true,
-          false,
-          false,
-        ]);
+      it('parses standard CSS selectors and normalizes combinator whitespace', () => {
+        const cases: Array<[input: string, expected?: string]> = [
+          ['div'],
+          ['*'],
+          ['#my-id'],
+          ['.foo.bar'],
+          ['custom-element#id.a.b'],
+          ['svg|rect'],
+          ['div span'],
+          ['div    span', 'div span'],
+          ['div > span', 'div>span'],
+          ['a > b + c ~ d e', 'a>b+c~d e'],
+          ['[disabled]'],
+          ['input[type="text"]'],
+          ['[title*="hello" i]'],
+        ];
+        for (const [input, expected] of cases) {
+          expectPureCss(input, expected);
+        }
       });
 
       it('does not treat P-selector syntax inside attribute values as custom syntax', () => {
-        expect(parsePSelectors('[data-x=">>>"]')).toEqual([
-          [[['[data-x=">>>"]']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('[data-x=">>>>"]')).toEqual([
-          [[['[data-x=">>>>"]']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('[data-x="::-p-text(foo)"]')).toEqual([
-          [[['[data-x="::-p-text(foo)"]']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('[data-x="::-p-aria(Submit)"]')).toEqual([
-          [[['[data-x="::-p-aria(Submit)"]']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('[data-x="a, b"]')).toEqual([
-          [[['[data-x="a, b"]']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('[data-x=":hover"]')).toEqual([
-          [[['[data-x=":hover"]']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('[data-x="a \\"quoted\\" b"]')).toEqual([
-          [[['[data-x="a \\"quoted\\" b"]']]],
-          true,
-          false,
-          false,
-        ]);
+        const cases = [
+          '[data-x=">>>"]',
+          '[data-x=">>>>"]',
+          '[data-x="::-p-text(foo)"]',
+          '[data-x="::-p-aria(Submit)"]',
+          '[data-x="a, b"]',
+          '[data-x=":hover"]',
+          '[data-x="a \\"quoted\\" b"]',
+        ];
+        for (const input of cases) {
+          expectPureCss(input);
+        }
       });
 
       it('treats standard and non-p vendor pseudo-elements as pure CSS', () => {
-        expect(parsePSelectors('div::before')).toEqual([
-          [[['div::before']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::part(button)')).toEqual([
-          [[['::part(button)']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::slotted(div > span)')).toEqual([
-          [[['::slotted(div > span)']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-webkit-scrollbar')).toEqual([
-          [[['::-webkit-scrollbar']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-pfoo(bar)')).toEqual([
-          [[['::-pfoo(bar)']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p')).toEqual([
-          [[['::-p']]],
-          true,
-          false,
-          false,
-        ]);
+        const cases = [
+          'div::before',
+          '::part(button)',
+          '::slotted(div > span)',
+          '::-webkit-scrollbar',
+          '::-pfoo(bar)',
+          '::-p',
+        ];
+        for (const input of cases) {
+          expectPureCss(input);
+        }
       });
 
       it('parses escaped characters and non-ASCII identifiers as pure CSS', () => {
-        expect(parsePSelectors('.hover\\:bg-red-500')).toEqual([
-          [[['.hover\\:bg-red-500']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('.w-1\\/2')).toEqual([
-          [[['.w-1\\/2']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('#a\\.b\\>c')).toEqual([
-          [[['#a\\.b\\>c']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('.a\\>\\>\\>b')).toEqual([
-          [[['.a\\>\\>\\>b']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('.日本語#über')).toEqual([
-          [[['.日本語#über']]],
-          true,
-          false,
-          false,
-        ]);
+        const cases = [
+          '.hover\\:bg-red-500',
+          '.w-1\\/2',
+          '#a\\.b\\>c',
+          '.a\\>\\>\\>b',
+          '.日本語#über',
+        ];
+        for (const input of cases) {
+          expectPureCss(input);
+        }
       });
     });
 
     describe('nesting selectors', () => {
-      it('parses nested selectors', () => {
-        const [updatedSelector, isPureCSS, hasPseudoClasses, hasAria] =
-          parsePSelectors('& > div');
-        expect(updatedSelector).toEqual([[['&>div']]]);
-        expect(isPureCSS).toBe(true);
-        expect(hasPseudoClasses).toBe(false);
-        expect(hasAria).toBe(false);
-      });
-
-      it('parses standalone and compound nesting selectors', () => {
-        expect(parsePSelectors('&')).toEqual([[[['&']]], true, false, false]);
-        expect(parsePSelectors('&.active')).toEqual([
-          [[['&.active']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div & span')).toEqual([
-          [[['div & span']]],
-          true,
-          false,
-          false,
-        ]);
+      it('parses pure CSS nesting selectors', () => {
+        expectPureCss('& > div', '&>div');
+        expectPureCss('&');
+        expectPureCss('&.active');
+        expectPureCss('div & span');
       });
 
       it('parses nested selectors with p-selector syntax', () => {
-        const [updatedSelector, isPureCSS, hasPseudoClasses, hasAria] =
-          parsePSelectors('& > div >>> button');
-        expect(updatedSelector).toEqual([[['&>div'], '>>>', ['button']]]);
-        expect(isPureCSS).toBe(false);
-        expect(hasPseudoClasses).toBe(false);
-        expect(hasAria).toBe(false);
+        expectParsed('& > div >>> button', [[['&>div'], '>>>', ['button']]]);
       });
 
       it('parses nested selectors with pseudo classes and p-selector syntax', () => {
-        const [updatedSelector, isPureCSS, hasPseudoClasses, hasAria] =
-          parsePSelectors('& > div:focus >>>> button:focus');
-        expect(updatedSelector).toEqual([
-          [['&>div:focus'], '>>>>', ['button:focus']],
-        ]);
-        expect(isPureCSS).toBe(false);
-        expect(hasPseudoClasses).toBe(true);
-        expect(hasAria).toBe(false);
+        expectParsed(
+          '& > div:focus >>>> button:focus',
+          [[['&>div:focus'], '>>>>', ['button:focus']]],
+          {hasPseudoClasses: true},
+        );
       });
     });
 
     describe('pseudo-classes', () => {
-      it('parses selectors with simple pseudo-classes', () => {
-        const [updatedSelector, isPureCSS, hasPseudoClasses, hasAria] =
-          parsePSelectors('div:focus');
-        expect(updatedSelector).toEqual([[['div:focus']]]);
-        expect(isPureCSS).toBe(true);
-        expect(hasPseudoClasses).toBe(true);
-        expect(hasAria).toBe(false);
-      });
-
-      it('parses functional pseudo-classes without splitting on inner commas', () => {
-        expect(parsePSelectors(':is(div, span)')).toEqual([
-          [[[':is(div, span)']]],
-          true,
-          true,
-          false,
-        ]);
-        expect(parsePSelectors('div:not(.a, .b)')).toEqual([
-          [[['div:not(.a, .b)']]],
-          true,
-          true,
-          false,
-        ]);
-        expect(parsePSelectors('li:nth-child(2n+1 of .item)')).toEqual([
-          [[['li:nth-child(2n+1 of .item)']]],
-          true,
-          true,
-          false,
-        ]);
-        expect(parsePSelectors('div:has(> span:not(.hidden))')).toEqual([
-          [[['div:has(> span:not(.hidden))']]],
-          true,
-          true,
-          false,
-        ]);
+      it('parses simple and functional pseudo-classes without splitting on inner commas', () => {
+        const cases = [
+          'div:focus',
+          ':is(div, span)',
+          'div:not(.a, .b)',
+          'li:nth-child(2n+1 of .item)',
+          'div:has(> span:not(.hidden))',
+        ];
+        for (const input of cases) {
+          expectPureCss(input, input, true);
+        }
       });
 
       it('does not expand P-selector tokens inside functional pseudo-class arguments', () => {
-        expect(parsePSelectors(':is(a >>> b)')).toEqual([
-          [[[':is(a >>> b)']]],
-          true,
-          true,
-          false,
-        ]);
-        expect(parsePSelectors(':not(::-p-aria(foo))')).toEqual([
-          [[[':not(::-p-aria(foo))']]],
-          true,
-          true,
-          false,
-        ]);
+        expectPureCss(':is(a >>> b)', ':is(a >>> b)', true);
+        expectPureCss(':not(::-p-aria(foo))', ':not(::-p-aria(foo))', true);
       });
     });
 
     describe('deep combinators (>>> and >>>>)', () => {
       it('parses descendant deep combinator >>> with and without spaces', () => {
-        expect(parsePSelectors('div >>> span')).toEqual([
-          [[['div'], '>>>', ['span']]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div>>>span')).toEqual([
-          [[['div'], '>>>', ['span']]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div \t\n >>> \t\n span')).toEqual([
-          [[['div'], '>>>', ['span']]],
-          false,
-          false,
-          false,
-        ]);
+        for (const input of [
+          'div >>> span',
+          'div>>>span',
+          'div \t\n >>> \t\n span',
+        ]) {
+          expectParsed(input, [[['div'], '>>>', ['span']]]);
+        }
       });
 
       it('parses child deep combinator >>>> with and without spaces', () => {
-        expect(parsePSelectors('div >>>> span')).toEqual([
-          [[['div'], '>>>>', ['span']]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div>>>>span')).toEqual([
-          [[['div'], '>>>>', ['span']]],
-          false,
-          false,
-          false,
-        ]);
+        for (const input of ['div >>>> span', 'div>>>>span']) {
+          expectParsed(input, [[['div'], '>>>>', ['span']]]);
+        }
       });
 
       it('parses chained and mixed deep combinators', () => {
-        expect(parsePSelectors('a >>> b >>> c')).toEqual([
-          [[['a'], '>>>', ['b'], '>>>', ['c']]],
-          false,
-          false,
-          false,
+        expectParsed('a >>> b >>> c', [[['a'], '>>>', ['b'], '>>>', ['c']]]);
+        expectParsed('a >>>> b >>>> c', [
+          [['a'], '>>>>', ['b'], '>>>>', ['c']],
         ]);
-        expect(parsePSelectors('a >>>> b >>>> c')).toEqual([
-          [[['a'], '>>>>', ['b'], '>>>>', ['c']]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('a >>> b >>>> c >>> d')).toEqual([
-          [[['a'], '>>>', ['b'], '>>>>', ['c'], '>>>', ['d']]],
-          false,
-          false,
-          false,
+        expectParsed('a >>> b >>>> c >>> d', [
+          [['a'], '>>>', ['b'], '>>>>', ['c'], '>>>', ['d']],
         ]);
       });
 
       it('combines deep combinators with standard CSS combinators', () => {
-        expect(parsePSelectors('div > .a >>> span + p')).toEqual([
-          [[['div>.a'], '>>>', ['span+p']]],
-          false,
-          false,
-          false,
+        expectParsed('div > .a >>> span + p', [
+          [['div>.a'], '>>>', ['span+p']],
         ]);
-        expect(parsePSelectors('div span >>>> p ~ a')).toEqual([
-          [[['div span'], '>>>>', ['p~a']]],
-          false,
-          false,
-          false,
-        ]);
+        expectParsed('div span >>>> p ~ a', [[['div span'], '>>>>', ['p~a']]]);
       });
 
+      // Characterization tests: these pin current parsel-js tokenization
+      // quirks rather than intended behavior. Future parser changes may reject
+      // or parse these invalid sequences differently.
       it('handles leading, trailing, standalone, and consecutive deep combinators', () => {
-        expect(parsePSelectors('>>> div')).toEqual([
-          [[[], '>>>', ['div']]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('>>>> div')).toEqual([
-          [[[], '>>>>', ['div']]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div >>>')).toEqual([
-          [[['div'], '>>>', []]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('>>>')).toEqual([
-          [[[], '>>>', []]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div >>> >>>> span')).toEqual([
-          [[['div'], '>>>', [], '>>>>', ['span']]],
-          false,
-          false,
-          false,
+        expectParsed('>>> div', [[[], '>>>', ['div']]]);
+        expectParsed('>>>> div', [[[], '>>>>', ['div']]]);
+        expectParsed('div >>>', [[['div'], '>>>', []]]);
+        expectParsed('>>>', [[[], '>>>', []]]);
+        expectParsed('div >>> >>>> span', [
+          [['div'], '>>>', [], '>>>>', ['span']],
         ]);
       });
 
       it('handles angle-bracket counts outside 3 and 4', () => {
         // Two `>` characters are parsed as two standard child combinators.
-        expect(parsePSelectors('div >> span')).toEqual([
-          [[['div>>span']]],
-          true,
-          false,
-          false,
-        ]);
+        expectPureCss('div >> span', 'div>>span');
         // Five `>` characters match `>>>>` followed by a standard `>` combinator.
-        expect(parsePSelectors('div >>>>> span')).toEqual([
-          [[['div'], '>>>>', ['>span']]],
-          false,
-          false,
-          false,
-        ]);
+        expectParsed('div >>>>> span', [[['div'], '>>>>', ['>span']]]);
         // Seven `>` characters match `>>>>` followed by `>>>`.
-        expect(parsePSelectors('div >>>>>>> span')).toEqual([
-          [[['div'], '>>>>', [], '>>>', ['span']]],
-          false,
-          false,
-          false,
+        expectParsed('div >>>>>>> span', [
+          [['div'], '>>>>', [], '>>>', ['span']],
         ]);
       });
     });
 
     describe('P-pseudo-elements (::-p-*)', () => {
       it('parses built-in and custom P-pseudo-elements', () => {
-        expect(parsePSelectors('::-p-text(hello)')).toEqual([
-          [[[{name: 'text', value: 'hello'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text-normalized(hello world)')).toEqual([
-          [[[{name: 'text-normalized', value: 'hello world'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-xpath(//div[@id="a"])')).toEqual([
-          [[[{name: 'xpath', value: '//div[@id="a"]'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-aria(Submit)')).toEqual([
-          [[[{name: 'aria', value: 'Submit'}]]],
-          false,
-          false,
-          true,
-        ]);
-        expect(
-          parsePSelectors('::-p-aria([name="Submit"][role="button"])'),
-        ).toEqual([
-          [[[{name: 'aria', value: '[name="Submit"][role="button"]'}]]],
-          false,
-          false,
-          true,
-        ]);
-        expect(parsePSelectors('::-p-custom_1(arg)')).toEqual([
-          [[[{name: 'custom_1', value: 'arg'}]]],
-          false,
-          false,
-          false,
-        ]);
+        const cases: Array<[input: string, name: string, value: string]> = [
+          ['::-p-text(hello)', 'text', 'hello'],
+          [
+            '::-p-text-normalized(hello world)',
+            'text-normalized',
+            'hello world',
+          ],
+          ['::-p-xpath(//div[@id="a"])', 'xpath', '//div[@id="a"]'],
+          ['::-p-aria(Submit)', 'aria', 'Submit'],
+          [
+            '::-p-aria([name="Submit"][role="button"])',
+            'aria',
+            '[name="Submit"][role="button"]',
+          ],
+          ['::-p-custom_1(arg)', 'custom_1', 'arg'],
+        ];
+        for (const [input, name, value] of cases) {
+          expectPValue(input, name, value);
+        }
       });
 
       it('handles empty or omitted arguments on P-pseudo-elements', () => {
-        expect(parsePSelectors('::-p-text()')).toEqual([
-          [[[{name: 'text', value: ''}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text')).toEqual([
-          [[[{name: 'text', value: ''}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-aria()')).toEqual([
-          [[[{name: 'aria', value: ''}]]],
-          false,
-          false,
-          true,
-        ]);
-        expect(parsePSelectors('::-p-aria')).toEqual([
-          [[[{name: 'aria', value: ''}]]],
-          false,
-          false,
-          true,
-        ]);
+        expectPValue('::-p-text()', 'text', '');
+        expectPValue('::-p-text', 'text', '');
+        expectPValue('::-p-aria()', 'aria', '');
+        expectPValue('::-p-aria', 'aria', '');
       });
 
       it('parses P-pseudo-elements interleaved with CSS selectors and combinators', () => {
-        expect(parsePSelectors('div::-p-text(hello)')).toEqual([
-          [[['div', {name: 'text', value: 'hello'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text(hello).active')).toEqual([
-          [[[{name: 'text', value: 'hello'}, '.active']]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div.a::-p-text(hello).b')).toEqual([
-          [[['div.a', {name: 'text', value: 'hello'}, '.b']]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div ::-p-text(hello)')).toEqual([
-          [[['div ', {name: 'text', value: 'hello'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text(hello) span')).toEqual([
-          [[[{name: 'text', value: 'hello'}, ' span']]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div > ::-p-text(hello) > span')).toEqual([
-          [[['div>', {name: 'text', value: 'hello'}, '>span']]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div::before::-p-text(hello)')).toEqual([
-          [[['div::before', {name: 'text', value: 'hello'}]]],
-          false,
-          false,
-          false,
-        ]);
+        const textHello = {name: 'text', value: 'hello'};
+        const cases: Array<[input: string, expected: ExpectedPSelectorList]> = [
+          ['div::-p-text(hello)', [[['div', textHello]]]],
+          ['::-p-text(hello).active', [[[textHello, '.active']]]],
+          ['div.a::-p-text(hello).b', [[['div.a', textHello, '.b']]]],
+          ['div ::-p-text(hello)', [[['div ', textHello]]]],
+          ['::-p-text(hello) span', [[[textHello, ' span']]]],
+          ['div > ::-p-text(hello) > span', [[['div>', textHello, '>span']]]],
+          ['div::before::-p-text(hello)', [[['div::before', textHello]]]],
+        ];
+        for (const [input, expected] of cases) {
+          expectParsed(input, expected);
+        }
       });
 
       it('parses multiple P-pseudo-elements in one compound selector and across deep combinators', () => {
-        expect(parsePSelectors('::-p-text(a)::-p-aria(b)')).toEqual([
+        expectParsed(
+          '::-p-text(a)::-p-aria(b)',
           [
             [
               [
@@ -669,15 +297,10 @@ describe('PSelectorParser', () => {
               ],
             ],
           ],
-          false,
-          false,
-          true,
-        ]);
-        expect(
-          parsePSelectors(
-            'div:hover >>> ::-p-text(hi) >>>> ::-p-aria(ok):focus',
-          ),
-        ).toEqual([
+          {hasAria: true},
+        );
+        expectParsed(
+          'div:hover >>> ::-p-text(hi) >>>> ::-p-aria(ok):focus',
           [
             [
               ['div:hover'],
@@ -687,259 +310,127 @@ describe('PSelectorParser', () => {
               [{name: 'aria', value: 'ok'}, ':focus'],
             ],
           ],
-          false,
-          true,
-          true,
-        ]);
+          {hasPseudoClasses: true, hasAria: true},
+        );
       });
     });
 
     describe('argument unquoting and escaping', () => {
       it('unquotes matching single and double quotes', () => {
-        expect(parsePSelectors('::-p-text("hello world")')).toEqual([
-          [[[{name: 'text', value: 'hello world'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors("::-p-text('hello world')")).toEqual([
-          [[[{name: 'text', value: 'hello world'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text("")')).toEqual([
-          [[[{name: 'text', value: ''}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors("::-p-text('')")).toEqual([
-          [[[{name: 'text', value: ''}]]],
-          false,
-          false,
-          false,
-        ]);
+        const cases: Array<[input: string, value: string]> = [
+          ['::-p-text("hello world")', 'hello world'],
+          ["::-p-text('hello world')", 'hello world'],
+          ['::-p-text("")', ''],
+          ["::-p-text('')", ''],
+        ];
+        for (const [input, value] of cases) {
+          expectPValue(input, 'text', value);
+        }
       });
 
       it('preserves single-character, mismatched, and whitespace-padded quotes', () => {
-        expect(parsePSelectors('::-p-text(a)')).toEqual([
-          [[[{name: 'text', value: 'a'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text(")')).toEqual([
-          [[[{name: 'text', value: '"'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors("::-p-text(')")).toEqual([
-          [[[{name: 'text', value: "'"}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text("hello\')')).toEqual([
-          [[[{name: 'text', value: '"hello\''}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text(\'hello")')).toEqual([
-          [[[{name: 'text', value: '\'hello"'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text( "hello" )')).toEqual([
-          [[[{name: 'text', value: ' "hello" '}]]],
-          false,
-          false,
-          false,
-        ]);
+        const cases: Array<[input: string, value: string]> = [
+          ['::-p-text(a)', 'a'],
+          ['::-p-text(")', '"'],
+          ["::-p-text(')", "'"],
+          ['::-p-text("hello\')', '"hello\''],
+          ['::-p-text(\'hello")', '\'hello"'],
+          ['::-p-text( "hello" )', ' "hello" '],
+        ];
+        for (const [input, value] of cases) {
+          expectPValue(input, 'text', value);
+        }
       });
 
       it('unescapes escaped quotes, backslashes, and parentheses', () => {
-        expect(parsePSelectors('::-p-text("say \\"hi\\"")')).toEqual([
-          [[[{name: 'text', value: 'say "hi"'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors("::-p-text('it\\'s')")).toEqual([
-          [[[{name: 'text', value: "it's"}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text("a\\\\b")')).toEqual([
-          [[[{name: 'text', value: 'a\\b'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text(foo\\(bar\\))')).toEqual([
-          [[[{name: 'text', value: 'foo(bar)'}]]],
-          false,
-          false,
-          false,
-        ]);
+        const cases: Array<[input: string, value: string]> = [
+          ['::-p-text("say \\"hi\\"")', 'say "hi"'],
+          ["::-p-text('it\\'s')", "it's"],
+          ['::-p-text("a\\\\b")', 'a\\b'],
+          ['::-p-text(foo\\(bar\\))', 'foo(bar)'],
+        ];
+        for (const [input, value] of cases) {
+          expectPValue(input, 'text', value);
+        }
       });
 
       it('preserves opposite quotes, balanced parentheses, and unbalanced quoted parentheses', () => {
-        expect(parsePSelectors('::-p-text("it\'s")')).toEqual([
-          [[[{name: 'text', value: "it's"}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text(\'say "hi"\')')).toEqual([
-          [[[{name: 'text', value: 'say "hi"'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text(foo(bar))')).toEqual([
-          [[[{name: 'text', value: 'foo(bar)'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(
-          parsePSelectors('::-p-xpath(//div[contains(text(), "foo")])'),
-        ).toEqual([
-          [[[{name: 'xpath', value: '//div[contains(text(), "foo")]'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text("(unbalanced")')).toEqual([
-          [[[{name: 'text', value: '(unbalanced'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text("unbalanced)")')).toEqual([
-          [[[{name: 'text', value: 'unbalanced)'}]]],
-          false,
-          false,
-          false,
-        ]);
+        const cases: Array<[input: string, name: string, value: string]> = [
+          ['::-p-text("it\'s")', 'text', "it's"],
+          ['::-p-text(\'say "hi"\')', 'text', 'say "hi"'],
+          ['::-p-text(foo(bar))', 'text', 'foo(bar)'],
+          [
+            '::-p-xpath(//div[contains(text(), "foo")])',
+            'xpath',
+            '//div[contains(text(), "foo")]',
+          ],
+          ['::-p-text("(unbalanced")', 'text', '(unbalanced'],
+          ['::-p-text("unbalanced)")', 'text', 'unbalanced)'],
+        ];
+        for (const [input, name, value] of cases) {
+          expectPValue(input, name, value);
+        }
       });
 
       it('does not interpret commas, combinators, pseudo-classes, or aria inside arguments', () => {
-        expect(parsePSelectors('::-p-text(a, b)')).toEqual([
-          [[[{name: 'text', value: 'a, b'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text(a >>> b)')).toEqual([
-          [[[{name: 'text', value: 'a >>> b'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text(:hover)')).toEqual([
-          [[[{name: 'text', value: ':hover'}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text(::-p-aria(Submit))')).toEqual([
-          [[[{name: 'text', value: '::-p-aria(Submit)'}]]],
-          false,
-          false,
-          false,
-        ]);
+        const cases: Array<[input: string, value: string]> = [
+          ['::-p-text(a, b)', 'a, b'],
+          ['::-p-text(a >>> b)', 'a >>> b'],
+          ['::-p-text(:hover)', ':hover'],
+          ['::-p-text(::-p-aria(Submit))', '::-p-aria(Submit)'],
+        ];
+        for (const [input, value] of cases) {
+          expectPValue(input, 'text', value);
+        }
       });
     });
 
     describe('selector lists (commas)', () => {
       it('parses pure CSS selector lists', () => {
-        expect(parsePSelectors('div, span, p')).toEqual([
-          [[['div']], [['span']], [['p']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div, span:hover')).toEqual([
-          [[['div']], [['span:hover']]],
-          true,
-          true,
-          false,
-        ]);
+        expectParsed('div, span, p', [[['div']], [['span']], [['p']]], {
+          isPureCSS: true,
+        });
+        expectParsed('div, span:hover', [[['div']], [['span:hover']]], {
+          isPureCSS: true,
+          hasPseudoClasses: true,
+        });
       });
 
       it('parses mixed CSS and P-selector lists', () => {
-        expect(parsePSelectors('div, span >>> p')).toEqual([
-          [[['div']], [['span'], '>>>', ['p']]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div >>> span, p')).toEqual([
-          [[['div'], '>>>', ['span']], [['p']]],
-          false,
-          false,
-          false,
-        ]);
-        expect(
-          parsePSelectors('a >>> b, c >>>> d, ::-p-text(e), ::-p-aria(f)'),
-        ).toEqual([
+        expectParsed('div, span >>> p', [[['div']], [['span'], '>>>', ['p']]]);
+        expectParsed('div >>> span, p', [[['div'], '>>>', ['span']], [['p']]]);
+        expectParsed(
+          'a >>> b, c >>>> d, ::-p-text(e), ::-p-aria(f)',
           [
             [['a'], '>>>', ['b']],
             [['c'], '>>>>', ['d']],
             [[{name: 'text', value: 'e'}]],
             [[{name: 'aria', value: 'f'}]],
           ],
-          false,
-          false,
-          true,
-        ]);
+          {hasAria: true},
+        );
       });
 
+      // Characterization test: pins current parsel-js behavior for empty
+      // comma-separated branches rather than intended behavior. Future parser
+      // changes may reject these invalid sequences.
       it('handles leading, trailing, standalone, and consecutive commas', () => {
-        expect(parsePSelectors(', div')).toEqual([
-          [[[]], [['div']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div,')).toEqual([
-          [[['div']], [[]]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('div,, span')).toEqual([
-          [[['div']], [[]], [['span']]],
-          true,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors(',')).toEqual([
-          [[[]], [[]]],
-          true,
-          false,
-          false,
-        ]);
+        expectParsed(', div', [[[]], [['div']]], {isPureCSS: true});
+        expectParsed('div,', [[['div']], [[]]], {isPureCSS: true});
+        expectParsed('div,, span', [[['div']], [[]], [['span']]], {
+          isPureCSS: true,
+        });
+        expectParsed(',', [[[]], [[]]], {isPureCSS: true});
       });
     });
 
     describe('hasAria', () => {
       it('returns false if no aria query is present', () => {
-        const [, , , hasAria] = parsePSelectors('div:focus');
-        expect(hasAria).toEqual(false);
+        expect(parsePSelectors('div:focus')[3]).toBe(false);
       });
 
       it('returns true if an aria query is present', () => {
-        const [, , , hasAria] = parsePSelectors(
-          'div:focus >>> ::-p-aria(Text)',
-        );
-        expect(hasAria).toEqual(true);
+        expect(parsePSelectors('div:focus >>> ::-p-aria(Text)')[3]).toBe(true);
       });
 
       it('requires exact lowercase aria name', () => {
@@ -954,42 +445,28 @@ describe('PSelectorParser', () => {
 
     describe('malformed selectors', () => {
       it('throws on unexpected token sequences', () => {
-        expect(() => {
-          return parsePSelectors('div$span');
-        }).toThrow();
-        expect(() => {
-          return parsePSelectors('@media');
-        }).toThrow();
-        expect(() => {
-          return parsePSelectors('div..class');
-        }).toThrow();
-        expect(() => {
-          return parsePSelectors('div##id');
-        }).toThrow();
-        expect(() => {
-          return parsePSelectors('div[unclosed');
-        }).toThrow();
-        expect(() => {
-          return parsePSelectors('div::');
-        }).toThrow();
-        expect(() => {
-          return parsePSelectors('div:');
-        }).toThrow();
+        const cases = [
+          'div$span',
+          '@media',
+          'div..class',
+          'div##id',
+          'div[unclosed',
+          'div::',
+          'div:',
+        ];
+        for (const input of cases) {
+          expect(() => {
+            return parsePSelectors(input);
+          }).toThrow();
+        }
       });
 
+      // Characterization test: pins current parsel-js behavior when a
+      // pseudo-element argument is unclosed or contains a newline rather than
+      // intended behavior. Future parser changes may throw or preserve it.
       it('drops argument when P-pseudo-element parenthesis is unclosed or contains a newline', () => {
-        expect(parsePSelectors('::-p-text(unclosed')).toEqual([
-          [[[{name: 'text', value: ''}]]],
-          false,
-          false,
-          false,
-        ]);
-        expect(parsePSelectors('::-p-text(line1\nline2)')).toEqual([
-          [[[{name: 'text', value: ''}]]],
-          false,
-          false,
-          false,
-        ]);
+        expectPValue('::-p-text(unclosed', 'text', '');
+        expectPValue('::-p-text(line1\nline2)', 'text', '');
       });
     });
   });

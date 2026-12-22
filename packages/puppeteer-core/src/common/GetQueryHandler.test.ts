@@ -86,6 +86,33 @@ describe('getQueryHandlerAndSelector', () => {
       });
     });
 
+    it('prefers custom query handlers over built-in handlers with the same prefix', () => {
+      customQueryHandlers.register('text', {
+        queryOne: () => {
+          return null;
+        },
+      });
+      const expectedHandler = customQueryHandlers.get('text');
+      expect(getQueryHandlerAndSelector('text/Hello')).toEqual({
+        updatedSelector: 'Hello',
+        polling: PollingOptions.MUTATION,
+        QueryHandler: expectedHandler,
+      });
+      expect(getQueryHandlerAndSelector('text=Hello')).toEqual({
+        updatedSelector: 'Hello',
+        polling: PollingOptions.MUTATION,
+        QueryHandler: expectedHandler,
+      });
+    });
+
+    it('falls back to CSSQueryHandler for unknown prefixes', () => {
+      expect(getQueryHandlerAndSelector('unknown/foo')).toEqual({
+        updatedSelector: 'unknown/foo',
+        polling: PollingOptions.MUTATION,
+        QueryHandler: CSSQueryHandler,
+      });
+    });
+
     it('preserves original selector for pure CSS and serializes P-selectors', () => {
       expect(getQueryHandlerAndSelector('div > span')).toEqual({
         updatedSelector: 'div > span',
