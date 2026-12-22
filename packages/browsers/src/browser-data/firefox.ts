@@ -243,7 +243,6 @@ function defaultProfilePreferences(
     'browser.pagethumbnails.capturing_disabled': true,
 
     // Disable safebrowsing components.
-    'browser.safebrowsing.blockedURIs.enabled': false,
     'browser.safebrowsing.downloads.enabled': false,
     'browser.safebrowsing.malware.enabled': false,
     'browser.safebrowsing.phishing.enabled': false,
