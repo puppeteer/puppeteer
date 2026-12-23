@@ -1248,8 +1248,11 @@ describe('CdpTarget', function () {
         const controller = new AbortController();
         const loadPromise = tabTarget.load({signal: controller.signal});
         await h.flush();
-        controller.abort(new Error('Aborted during navigation'));
-        await expect(loadPromise).rejects.toThrow('Aborted during navigation');
+        const cause = new Error('original cause');
+        const reason = new Error('Aborted during navigation', {cause});
+        controller.abort(reason);
+        await expect(loadPromise).rejects.toBe(reason);
+        expect(reason.cause).toBe(cause);
       }
       {
         const {h, tab, tabTarget, getChild} = await setupDeferredLoad({
