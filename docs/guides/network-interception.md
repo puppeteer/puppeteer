@@ -79,7 +79,7 @@ page.on('request', interceptedRequest => {
     // Continue after 500ms
     setTimeout(() => {
       // Inside, check synchronously to verify that the intercept wasn't handled already.
-      // It might have been handled during the 500ms while the other handler awaited an async op of its own.
+      // Another handler might have handled it while this one waited.
       if (interceptedRequest.isInterceptResolutionHandled()) {
         resolve();
         return;
@@ -90,11 +90,11 @@ page.on('request', interceptedRequest => {
   });
 });
 page.on('request', async interceptedRequest => {
-  // The interception has not been handled yet. Control will pass through this guard.
+  // If the first handler has already continued the request, this guard returns early.
   if (interceptedRequest.isInterceptResolutionHandled()) return;
 
   await someLongAsyncOperation();
-  // The interception *MIGHT* have been handled by the first handler, we can't be sure.
+  // Another handler might have handled the interception during the await.
   // Therefore, we must check again before calling continue() or we risk Puppeteer raising an exception.
   if (interceptedRequest.isInterceptResolutionHandled()) return;
   interceptedRequest.continue();
@@ -122,7 +122,7 @@ page.on('request', interceptedRequest => {
     // Continue after 500ms
     setTimeout(() => {
       // Inside, check synchronously to verify that the intercept wasn't handled already.
-      // It might have been handled during the 500ms while the other handler awaited an async op of its own.
+      // Another handler might have handled it while this one waited.
       const {action} = interceptedRequest.interceptResolutionState();
       if (action === InterceptResolutionAction.AlreadyHandled) {
         resolve();
@@ -134,7 +134,7 @@ page.on('request', interceptedRequest => {
   });
 });
 page.on('request', async interceptedRequest => {
-  // The interception has not been handled yet. Control will pass through this guard.
+  // If the first handler has already continued the request, this guard returns early.
   if (
     interceptedRequest.interceptResolutionState().action ===
     InterceptResolutionAction.AlreadyHandled
@@ -142,7 +142,7 @@ page.on('request', async interceptedRequest => {
     return;
 
   await someLongAsyncOperation();
-  // The interception *MIGHT* have been handled by the first handler, we can't be sure.
+  // Another handler might have handled the interception during the await.
   // Therefore, we must check again before calling continue() or we risk Puppeteer raising an exception.
   if (
     interceptedRequest.interceptResolutionState().action ===
