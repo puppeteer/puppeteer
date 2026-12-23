@@ -304,6 +304,20 @@ describe('navigation', function () {
       abortController.abort();
       await expect(navigation).rejects.toThrow(/aborted/);
     });
+    it('should preserve the original abort reason cause', async () => {
+      const {page, server} = await getTestState();
+      server.setRoute('/empty.html', () => {});
+      const cause = new Error('original cause');
+      const reason = new Error('aborted', {cause});
+      const controller = new AbortController();
+      const navigation = page.goto(server.PREFIX + '/empty.html', {
+        signal: controller.signal,
+      });
+      await server.waitForRequest('/empty.html');
+      controller.abort(reason);
+      await expect(navigation).rejects.toBe(reason);
+      expect(reason.cause).toBe(cause);
+    });
     it('should not navigate when the signal is already aborted', async () => {
       const {page, server} = await getTestState();
 
