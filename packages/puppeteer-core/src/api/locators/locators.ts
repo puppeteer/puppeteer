@@ -650,8 +650,10 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
                         }
 
                         // Clear the input if the current value does not match the filled
-                        // out value.
+                        // out value. Setting innerText does not move the caret to the
+                        // end, so contenteditable elements are always typed out in full.
                         if (
+                          element.isContentEditable ||
                           !valString.startsWith(currentValue) ||
                           !currentValue
                         ) {
@@ -665,13 +667,8 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
 
                         // If the value is partially filled out, only type the rest. Move
                         // cursor to the end of the common prefix.
-                        if (element.isContentEditable) {
-                          element.innerText = '';
-                          element.innerText = currentValue;
-                        } else {
-                          (input as HTMLInputElement).value = '';
-                          (input as HTMLInputElement).value = currentValue;
-                        }
+                        (input as HTMLInputElement).value = '';
+                        (input as HTMLInputElement).value = currentValue;
                         return valString.substring(currentValue.length);
                       }, value),
                     ).pipe(

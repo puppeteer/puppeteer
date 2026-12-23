@@ -718,6 +718,17 @@ describe('Locator', function () {
       ).toBe(true);
     });
 
+    it('should work for pre-filled contenteditable', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html` <div contenteditable="true">te</div> `);
+      await page.locator('div').fill('test');
+      expect(
+        await page.evaluate(() => {
+          return document.querySelector('div')?.innerText;
+        }),
+      ).toBe('test');
+    });
+
     it('should override pre-filled inputs', async () => {
       const {page} = await getTestState();
       await page.setContent(html` <input value="wrong prefix" /> `);
