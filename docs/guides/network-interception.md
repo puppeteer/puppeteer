@@ -195,7 +195,7 @@ because at least one handler omits `priority` when resolving the intercept:
 
 ```ts
 // Final outcome: immediate abort()
-page.setRequestInterception(true);
+await page.setRequestInterception(true);
 page.on('request', request => {
   if (request.isInterceptResolutionHandled()) return;
 
@@ -216,7 +216,7 @@ least one handler does not specify a `priority`:
 
 ```ts
 // Final outcome: immediate continue()
-page.setRequestInterception(true);
+await page.setRequestInterception(true);
 page.on('request', request => {
   if (request.isInterceptResolutionHandled()) return;
 
@@ -246,11 +246,11 @@ specify a `priority`. `continue()` wins because it has a higher priority than
 
 ```ts
 // Final outcome: cooperative continue() @ 5
-page.setRequestInterception(true);
+await page.setRequestInterception(true);
 page.on('request', request => {
   if (request.isInterceptResolutionHandled()) return;
 
-  // Cooperative Intercept Mode: votes to abort at priority 10
+  // Cooperative Intercept Mode: votes to abort at priority 0
   request.abort('failed', 0);
 });
 page.on('request', request => {
@@ -271,7 +271,7 @@ specify `priority`. `respond()` wins because its priority ties with
 
 ```ts
 // Final outcome: cooperative respond() @ 15
-page.setRequestInterception(true);
+await page.setRequestInterception(true);
 page.on('request', request => {
   if (request.isInterceptResolutionHandled()) return;
 
@@ -288,13 +288,13 @@ page.on('request', request => {
   if (request.isInterceptResolutionHandled()) return;
 
   // Cooperative Intercept Mode: votes to respond at priority 15
-  request.respond(request.responseForRequest(), 15);
+  request.respond({status: 200, body: 'mocked'}, 15);
 });
 page.on('request', request => {
   if (request.isInterceptResolutionHandled()) return;
 
   // Cooperative Intercept Mode: votes to respond at priority 12
-  request.respond(request.responseForRequest(), 12);
+  request.respond({status: 404}, 12);
 });
 page.on('request', request => {
   // { action: InterceptResolutionAction.Respond, priority: 15 }, because respond @ 15 > continue @ 15 > respond @ 12 > abort @ 10
@@ -312,10 +312,10 @@ With the introduction of Cooperative Intercept Mode, two use cases arise for
 cooperative request continuations: Unopinionated and Opinionated.
 
 The first case (common) is that your handler means to opt out of doing anything
-special the request. It has no opinion on further action and simply intends to
-continue by default and/or defer to other handlers that might have an opinion.
-But in case there are no other handlers, we must call `request.continue()` to
-ensure that the request doesn't hang.
+special with the request. It has no opinion on further action and simply intends
+to continue by default and/or defer to other handlers that might have an
+opinion. But in case there are no other handlers, we must call
+`request.continue()` to ensure that the request doesn't hang.
 
 We call this an **Unopinionated continuation** because the intent is to continue
 the request if nobody else has a better idea. Use
@@ -342,7 +342,7 @@ have the following existing handler:
 
 ```ts
 page.on('request', interceptedRequest => {
-  if (request.isInterceptResolutionHandled()) return;
+  if (interceptedRequest.isInterceptResolutionHandled()) return;
   if (
     interceptedRequest.url().endsWith('.png') ||
     interceptedRequest.url().endsWith('.jpg')
@@ -356,7 +356,7 @@ To use Cooperative Intercept Mode, upgrade `continue()` and `abort()`:
 
 ```ts
 page.on('request', interceptedRequest => {
-  if (request.isInterceptResolutionHandled()) return;
+  if (interceptedRequest.isInterceptResolutionHandled()) return;
   if (
     interceptedRequest.url().endsWith('.png') ||
     interceptedRequest.url().endsWith('.jpg')
@@ -408,7 +408,7 @@ export const setInterceptResolutionConfig = (priority = 0) =>
  * the default priority when your handler has no opinion on the request and the intent is to continue() by default.
  */
 page.on('request', interceptedRequest => {
-  if (request.isInterceptResolutionHandled()) return;
+  if (interceptedRequest.isInterceptResolutionHandled()) return;
   if (
     interceptedRequest.url().endsWith('.png') ||
     interceptedRequest.url().endsWith('.jpg')
@@ -447,7 +447,7 @@ export const setInterceptResolutionConfig = (
 ) => (_config = {...DEFAULT_CONFIG, ...config});
 
 page.on('request', interceptedRequest => {
-  if (request.isInterceptResolutionHandled()) return;
+  if (interceptedRequest.isInterceptResolutionHandled()) return;
   if (
     interceptedRequest.url().endsWith('.png') ||
     interceptedRequest.url().endsWith('.jpg')
