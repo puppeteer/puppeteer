@@ -652,7 +652,8 @@ describe('network', function () {
       {html: 'one-script.html', resource: 'one-script.js', type: 'script'},
     ]) {
       it(`should work for ${type}`, async () => {
-        const {page, server} = await getTestState();
+        const {page, server, browser} = await getTestState();
+        const isCdp = browser.protocol === 'cdp';
 
         const responses = new Map();
         page.on('response', r => {
@@ -670,10 +671,46 @@ describe('network', function () {
         expect(responses.size).toBe(2);
         expect(responses.get(resource).status()).toBe(200);
         expect(responses.get(resource).fromCache()).toBe(true);
-        expect(responses.get(html).status()).toBe(304);
-        expect(responses.get(html).fromCache()).toBe(false);
+        // On CDP a response revalidated in the HTTP cache is reported as the
+        // cached response (otherwise Chromium reports the raw 304).
+        expect(responses.get(html).status()).toBe(isCdp ? 200 : 304);
+        expect(responses.get(html).fromCache()).toBe(isCdp);
       });
     }
+
+    it('should report the cached headers for a revalidated response', async () => {
+      const {page, server, browser} = await getTestState();
+      if (browser.protocol !== 'cdp') {
+        return;
+      }
+
+      server.setRoute('/revalidated.html', (req, res) => {
+        if (req.headers['if-none-match'] === '"revalidated"') {
+          res.statusCode = 304;
+          res.end();
+          return;
+        }
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('ETag', '"revalidated"');
+        res.end('<div>revalidated</div>');
+      });
+
+      const firstResponse = (await page.goto(
+        server.PREFIX + '/revalidated.html',
+      ))!;
+      expect(firstResponse.status()).toBe(200);
+      expect(firstResponse.fromCache()).toBe(false);
+
+      const response = (await page.goto(server.PREFIX + '/revalidated.html'))!;
+      expect(response.status()).toBe(200);
+      expect(response.statusText()).toBe('OK');
+      expect(response.headers()['content-type']).toBe(
+        'text/html; charset=utf-8',
+      );
+      expect(response.fromCache()).toBe(true);
+      expect(await response.text()).toBe('<div>revalidated</div>');
+    });
   });
 
   describe('Response.fromServiceWorker', function () {
@@ -1725,7 +1762,8 @@ describe('network', function () {
       {html: 'one-script.html', resource: 'one-script.js', type: 'script'},
     ]) {
       it(`should not disable caching for ${type}`, async () => {
-        const {page, server} = await getTestState();
+        const {page, server, browser} = await getTestState();
+        const isCdp = browser.protocol === 'cdp';
 
         // Use unique user/password since Chrome caches credentials per origin.
         const user = `user4-${type};`;
@@ -1749,8 +1787,10 @@ describe('network', function () {
 
         expect(responses.get(resource).status()).toBe(200);
         expect(responses.get(resource).fromCache()).toBe(true);
-        expect(responses.get(html).status()).toBe(304);
-        expect(responses.get(html).fromCache()).toBe(false);
+        // On CDP a response revalidated in the HTTP cache is reported as the
+        // cached response (otherwise Chromium reports the raw 304).
+        expect(responses.get(html).status()).toBe(isCdp ? 200 : 304);
+        expect(responses.get(html).fromCache()).toBe(isCdp);
       });
     }
   });

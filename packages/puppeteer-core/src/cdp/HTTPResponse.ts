@@ -41,6 +41,18 @@ export class CdpHTTPResponse extends HTTPResponse {
     super();
     this.#request = request;
 
+    // Chromium reports a response that was revalidated in the HTTP cache as
+    // the cached response in Network.responseReceived (with the headers from
+    // the revalidation merged in) and as the raw 304 in
+    // Network.responseReceivedExtraInfo. The cached response is what the page
+    // actually received, so prefer it over the raw 304 metadata.
+    // See https://github.com/puppeteer/puppeteer/issues/10145.
+    const revalidatedFromCache =
+      extraInfo?.statusCode === 304 && responsePayload.status !== 304;
+    if (revalidatedFromCache) {
+      extraInfo = null;
+    }
+
     this.#remoteAddress = {
       ip: responsePayload.remoteIPAddress,
       port: responsePayload.remotePort,
@@ -48,7 +60,8 @@ export class CdpHTTPResponse extends HTTPResponse {
     this.#statusText =
       this.#parseStatusTextFromExtraInfo(extraInfo) ||
       responsePayload.statusText;
-    this.#fromDiskCache = !!responsePayload.fromDiskCache;
+    this.#fromDiskCache =
+      !!responsePayload.fromDiskCache || revalidatedFromCache;
     this.#fromServiceWorker = !!responsePayload.fromServiceWorker;
 
     this.#status = extraInfo ? extraInfo.statusCode : responsePayload.status;
