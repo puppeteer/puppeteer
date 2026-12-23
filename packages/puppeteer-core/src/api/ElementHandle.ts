@@ -1250,7 +1250,7 @@ export abstract class ElementHandle<
         // background tab, gets no rendering updates, so an observer would never
         // report there, also when the page is hidden while waiting for it: the
         // box is then only clipped to the viewport.
-        const getVisibleRect = () => {
+        const getVisibleRect = (root?: Document) => {
           return new Promise<DOMRectReadOnly | null>(resolve => {
             if (document.visibilityState === 'hidden') {
               resolve(null);
@@ -1269,14 +1269,27 @@ export abstract class ElementHandle<
                 done(null);
               }
             };
-            const observer = new IntersectionObserver(entries => {
-              done(entries[0]!.intersectionRect);
-            });
+            const observer = new IntersectionObserver(
+              entries => {
+                done(entries[0]!.intersectionRect);
+              },
+              {root},
+            );
             document.addEventListener('visibilitychange', onVisibilityChange);
             observer.observe(element);
           });
         };
-        const visibleRect = await getVisibleRect();
+        let visibleRect = await getVisibleRect();
+        // An out-of-process frame can report every element as not visible until
+        // it knows its position in the parent frame. Only this frame is taken
+        // into account then. The parent frames are checked below.
+        if (
+          visibleRect &&
+          (visibleRect.width === 0 || visibleRect.height === 0) &&
+          window.parent !== window
+        ) {
+          visibleRect = await getVisibleRect(document);
+        }
         // Read after the wait, as the element can move or go away during it.
         const rects = [...element.getClientRects()];
         if (rects.length === 0) {
