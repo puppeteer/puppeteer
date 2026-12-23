@@ -225,9 +225,9 @@ describe('input tests', function () {
         }),
       ).rejects.toThrow(TimeoutError);
 
-      expect(
-        getEventListeners(abortController.signal, 'abort'),
-      ).toHaveLength(0);
+      expect(getEventListeners(abortController.signal, 'abort')).toHaveLength(
+        0,
+      );
     });
 
     it('should not throw unhandled rejection when file picker is opened without an input element', async () => {
