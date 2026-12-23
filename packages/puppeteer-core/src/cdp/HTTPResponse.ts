@@ -49,7 +49,12 @@ export class CdpHTTPResponse extends HTTPResponse {
     // See https://github.com/puppeteer/puppeteer/issues/10145.
     const revalidatedFromCache =
       extraInfo?.statusCode === 304 && responsePayload.status !== 304;
-    if (revalidatedFromCache) {
+    let revalidatedHeaders: Record<string, string> = {};
+    if (revalidatedFromCache && extraInfo) {
+      // Chromium only sends some headers on the raw 304, such as set-cookie on
+      // a 304 response. Merge them into the cached response headers instead of
+      // dropping them.
+      revalidatedHeaders = extraInfo.headers;
       extraInfo = null;
     }
 
@@ -65,7 +70,10 @@ export class CdpHTTPResponse extends HTTPResponse {
     this.#fromServiceWorker = !!responsePayload.fromServiceWorker;
 
     this.#status = extraInfo ? extraInfo.statusCode : responsePayload.status;
-    const headers = extraInfo ? extraInfo.headers : responsePayload.headers;
+    const headers = {
+      ...revalidatedHeaders,
+      ...(extraInfo ? extraInfo.headers : responsePayload.headers),
+    };
     for (const [key, value] of Object.entries(headers)) {
       const headerName = key.toLowerCase();
       // See https://www.rfc-editor.org/rfc/rfc9110.html#name-field-order for
