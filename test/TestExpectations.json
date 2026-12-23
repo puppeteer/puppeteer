@@ -909,6 +909,13 @@
     "comment": "WebDriver BiDi does not populate blockedReason in network.fetchError errorText"
   },
   {
+    "testIdPattern": "[network.test] network Page.authenticate should not disable caching for *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "WebDriver BiDi reports the raw 304 metadata for a response revalidated in the HTTP cache instead of the cached response."
+  },
+  {
     "testIdPattern": "[network.test] network Request.fetchPostData should work for intercepted form submissions*",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome", "webDriverBiDi"],
@@ -937,11 +944,25 @@
     "comment": "https://bugzilla.mozilla.org/show_bug.cgi?id=1879402 - Wrong order for CORS preflight requests"
   },
   {
+    "testIdPattern": "[network.test] network Response.fromCache should report the cached headers for a revalidated response",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "WebDriver BiDi reports the raw 304 metadata for a response revalidated in the HTTP cache instead of the cached response."
+  },
+  {
     "testIdPattern": "[network.test] network Response.fromCache should work for *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome", "webDriverBiDi"],
     "expectations": ["FAIL", "PASS"],
     "comment": "Flaky in Chrome with WebDriver BiDi. The expectation went from FAIL to flaky when the chromium-bidi 0.5.12 network module rewrite landed in https://github.com/puppeteer/puppeteer/pull/12027. Needs investigation."
+  },
+  {
+    "testIdPattern": "[network.test] network Response.fromCache should work for *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "WebDriver BiDi reports the raw 304 metadata for a response revalidated in the HTTP cache instead of the cached response."
   },
   {
     "testIdPattern": "[network.test] network Response.fromServiceWorker Response.fromServiceWorker",
