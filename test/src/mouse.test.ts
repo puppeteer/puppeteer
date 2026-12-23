@@ -529,6 +529,25 @@ describe('Mouse', function () {
     }, options);
   };
 
+  it('should move once when steps is zero or negative', async () => {
+    const {page} = await getTestState();
+    await addMouseDataListeners(page, {includeMove: true});
+
+    await page.mouse.move(100, 100);
+    await page.mouse.move(200, 300, {steps: 0});
+    await page.mouse.move(300, 200, {steps: -1});
+    await page.mouse.down();
+    const events = await page.evaluate('clicks');
+    await page.mouse.up();
+
+    expect(events).toMatchObject([
+      {type: 'mousemove', clientX: 100, clientY: 100},
+      {type: 'mousemove', clientX: 200, clientY: 300},
+      {type: 'mousemove', clientX: 300, clientY: 200},
+      {type: 'mousedown', clientX: 300, clientY: 200},
+    ]);
+  });
+
   it('should not throw if clicking in parallel', async () => {
     const {page, server} = await getTestState();
 
