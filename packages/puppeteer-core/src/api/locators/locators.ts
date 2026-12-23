@@ -13,12 +13,12 @@ import {
   defaultIfEmpty,
   defer,
   filter,
+  finalize,
   first,
   firstValueFrom,
   from,
   identity,
   ignoreElements,
-  map,
   merge,
   mergeMap,
   noop,
@@ -47,6 +47,7 @@ import type {
   ElementHandle,
 } from '../ElementHandle.js';
 import type {Frame} from '../Frame.js';
+import type {JSHandle} from '../JSHandle.js';
 import type {Page} from '../Page.js';
 
 /**
@@ -111,6 +112,13 @@ export interface LocatorEvents extends Record<EventType, unknown> {
 }
 
 /**
+ * Handles passed to {@link NodeLocator.createFromHandle}. They belong to the
+ * caller, so a failed attempt must not dispose them: the next attempt uses the
+ * same handle.
+ */
+const callerOwnedHandles = new WeakSet<object>();
+
+/**
  * Locators describe a strategy of locating objects and performing an action on
  * them. If the action fails because the object is not ready for the action, the
  * whole operation is retried. Various preconditions for a successful action are
@@ -132,6 +140,15 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
   constructor(logger: Logger) {
     super(undefined, logger);
     this.#logger = logger;
+  }
+
+  #disposeIfOwned(handle: HandleFor<unknown>): void {
+    if (callerOwnedHandles.has(handle)) {
+      return;
+    }
+    void handle.dispose().catch(error => {
+      this.#logger?.(DEBUG_PREFIXES.error)?.(error);
+    });
   }
 
   /**
@@ -327,7 +344,8 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
             'OPTION',
             'OPTGROUP',
           ].includes(element.nodeName);
-          return !isNativeFormControl || !element.hasAttribute('disabled');
+          // `:disabled` also covers controls in a disabled <fieldset>.
+          return !isNativeFormControl || !element.matches(':disabled');
         },
         {
           timeout: this._timeout,
@@ -435,9 +453,7 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
       mergeMap(handle => {
         return from(handle.click(options)).pipe(
           catchError(err => {
-            void handle.dispose().catch(error => {
-              this.#logger?.(DEBUG_PREFIXES.error)?.(error);
-            });
+            this.#disposeIfOwned(handle);
             throw err;
           }),
         );
@@ -634,8 +650,10 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
                         }
 
                         // Clear the input if the current value does not match the filled
-                        // out value.
+                        // out value. Setting innerText does not move the caret to the
+                        // end, so contenteditable elements are always typed out in full.
                         if (
+                          element.isContentEditable ||
                           !valString.startsWith(currentValue) ||
                           !currentValue
                         ) {
@@ -649,13 +667,8 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
 
                         // If the value is partially filled out, only type the rest. Move
                         // cursor to the end of the common prefix.
-                        if (element.isContentEditable) {
-                          element.innerText = '';
-                          element.innerText = currentValue;
-                        } else {
-                          (input as HTMLInputElement).value = '';
-                          (input as HTMLInputElement).value = currentValue;
-                        }
+                        (input as HTMLInputElement).value = '';
+                        (input as HTMLInputElement).value = currentValue;
                         return valString.substring(currentValue.length);
                       }, value),
                     ).pipe(
@@ -677,9 +690,7 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
           )
           .pipe(
             catchError(err => {
-              void handle.dispose().catch(error => {
-                this.#logger?.(DEBUG_PREFIXES.error)?.(error);
-              });
+              this.#disposeIfOwned(handle);
               throw err;
             }),
           );
@@ -708,9 +719,7 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
       mergeMap(handle => {
         return from(handle.hover()).pipe(
           catchError(err => {
-            void handle.dispose().catch(error => {
-              this.#logger?.(DEBUG_PREFIXES.error)?.(error);
-            });
+            this.#disposeIfOwned(handle);
             throw err;
           }),
         );
@@ -752,9 +761,7 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
           ),
         ).pipe(
           catchError(err => {
-            void handle.dispose().catch(error => {
-              this.#logger?.(DEBUG_PREFIXES.error)?.(error);
-            });
+            this.#disposeIfOwned(handle);
             throw err;
           }),
         );
@@ -832,15 +839,24 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
     predicate: Predicate<T, S, Args>,
     ...args: Args
   ): Locator<S> {
-    return new FilteredLocator(this._clone(), async (handle, signal) => {
-      await (handle as ElementHandle<Node>).frame.waitForFunction(
-        predicate,
-        {signal, timeout: this._timeout},
-        handle,
-        ...args,
-      );
-      return true;
-    });
+    return new FilteredLocator(
+      this._clone(),
+      async (handle, signal, timeout) => {
+        const frame = handle.asElement()?.frame;
+        if (!frame) {
+          return Boolean(
+            await (handle as JSHandle<T>).evaluate(predicate, ...args),
+          );
+        }
+        await frame.waitForFunction(
+          predicate as Predicate<Node, Node, Args>,
+          {signal, timeout},
+          handle as ElementHandle<Node>,
+          ...args,
+        );
+        return true;
+      },
+    );
   }
 
   /**
@@ -969,8 +985,16 @@ export type Predicate<
  * @internal
  */
 export type HandlePredicate<From, To extends From = From> =
-  | ((value: HandleFor<From>, signal?: AbortSignal) => value is HandleFor<To>)
-  | ((value: HandleFor<From>, signal?: AbortSignal) => Awaitable<boolean>);
+  | ((
+      value: HandleFor<From>,
+      signal?: AbortSignal,
+      timeout?: number,
+    ) => value is HandleFor<To>)
+  | ((
+      value: HandleFor<From>,
+      signal?: AbortSignal,
+      timeout?: number,
+    ) => Awaitable<boolean>);
 
 /**
  * @internal
@@ -1073,15 +1097,26 @@ export class FilteredLocator<From, To extends From> extends DelegatedLocator<
   override _wait(options?: Readonly<ActionOptions>): Observable<HandleFor<To>> {
     return this.delegate._wait(options).pipe(
       mergeMap(handle => {
+        let handled = false;
         return from(
-          Promise.resolve(this.#predicate(handle, options?.signal)),
-        ).pipe(
-          filter(value => {
-            return value;
+          Promise.resolve().then(() => {
+            return this.#predicate(handle, options?.signal, this._timeout);
           }),
-          map(() => {
+        ).pipe(
+          mergeMap(value => {
+            if (!value || options?.signal?.aborted) {
+              return EMPTY;
+            }
+            handled = true;
             // SAFETY: It passed the predicate, so this is correct.
-            return handle as HandleFor<To>;
+            return of(handle as HandleFor<To>);
+          }),
+          finalize(() => {
+            if (!handled) {
+              void handle.dispose().catch(error => {
+                this.logger?.(DEBUG_PREFIXES.error)?.(error);
+              });
+            }
           }),
         );
       }),
@@ -1156,6 +1191,7 @@ export class NodeLocator<T extends Node> extends Locator<T> {
     pageOrFrame: Page | Frame,
     handle: ElementHandle<T>,
   ): Locator<T> {
+    callerOwnedHandles.add(handle);
     return new NodeLocator<T>(pageOrFrame, handle).setTimeout(
       'getDefaultTimeout' in pageOrFrame
         ? pageOrFrame.getDefaultTimeout()

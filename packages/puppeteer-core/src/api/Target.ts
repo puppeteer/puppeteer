@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import type {PuppeteerLifeCycleEvent} from '../cdp/LifecycleWatcher.js';
 import type {Logger} from '../common/Debug.js';
 import {UnsupportedOperation} from '../common/Errors.js';
 
@@ -44,6 +45,14 @@ export interface LoadTargetOptions {
    * @defaultValue `30_000`
    */
   timeout?: number;
+
+  /**
+   * When to consider loading succeeded. Given an array of event strings,
+   * loading is considered to be successful after all events have been fired.
+   *
+   * @defaultValue `'load'`
+   */
+  waitUntil?: PuppeteerLifeCycleEvent | PuppeteerLifeCycleEvent[];
 
   /**
    * A signal object that allows you to cancel the load wait.
@@ -227,13 +236,14 @@ export abstract class Target {
   }
 
   /**
-   * Loads an unloaded `"tab"` target without focusing the tab, and returns its
-   * {@link Page}.
+   * Loads an unloaded `"tab"` target without focusing the tab, waits for its
+   * initial navigation to finish, and returns its {@link Page}.
    *
    * @remarks
    *
    * If the tab already has a primary page target (for example, it is already
-   * loaded or crashed), returns its {@link Page} without reloading.
+   * loaded or crashed), returns its {@link Page} without reloading or waiting
+   * for a navigation.
    *
    * Throws if the target is not of type `"tab"` or is already closed. Rejects
    * if the tab closes or the browser disconnects while loading, if the load

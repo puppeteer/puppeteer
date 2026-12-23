@@ -23,7 +23,7 @@ See https://github.com/puppeteer/puppeteer/tree/main/examples/puppeteer-in-exten
 
 To run Puppeteer in an extension, first you need to produce a browser-compatible build using a bundler such as rollup or webpack:
 
-1. When importing Puppeteer use the browser-specific entrypoint from puppeteer-core `puppeteer-core/lib/puppeteer/puppeteer-core-browser.js'`:
+1. When importing Puppeteer use the browser-specific entrypoint from puppeteer-core `puppeteer-core/lib/puppeteer/puppeteer-core-browser.js`:
 
 ```ts
 import {
@@ -44,7 +44,7 @@ const browser = await connect({
 const [page] = await browser.pages();
 // Perform the usual operations with Puppeteer page.
 console.log(await page.evaluate('document.title'));
-browser.disconnect();
+await browser.disconnect();
 ```
 
 2. Build your extension using a bundler. For example, the following configuration can be used with rollup:

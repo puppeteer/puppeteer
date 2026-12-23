@@ -5,7 +5,8 @@
  */
 
 import expect from 'expect';
-import {TimeoutError} from 'puppeteer-core';
+import {ElementCoveredError, TimeoutError} from 'puppeteer-core';
+import type {JSHandle} from 'puppeteer-core/internal/api/JSHandle.js';
 import {
   Locator,
   LocatorEvent,
@@ -222,6 +223,36 @@ describe('Locator', function () {
       ).toBe('clicked');
     });
 
+    it('should wait for a disabled fieldset to enable the element', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 500, height: 500});
+      await page.setContent(html`
+        <fieldset disabled>
+          <legend>
+            <button onclick="this.innerText = 'clicked';">legend</button>
+          </legend>
+          <button onclick="this.innerText = 'clicked';">body</button>
+        </fieldset>
+      `);
+      // A control in the first legend of a disabled fieldset stays enabled.
+      await page.locator('legend button').click();
+      await expect(
+        page.locator('legend + button').setTimeout(500).click(),
+      ).rejects.toEqual(new TimeoutError('Timed out after waiting 500ms'));
+      await page.$eval('fieldset', el => {
+        el.disabled = false;
+      });
+      await page.locator('legend + button').click();
+      expect(
+        await page.$$eval('button', buttons => {
+          return buttons.map(button => {
+            return button.innerText;
+          });
+        }),
+      ).toEqual(['clicked', 'clicked']);
+    });
+
     it('should work if multiple conditions are satisfied later', async () => {
       const {page} = await getTestState();
 
@@ -341,11 +372,9 @@ describe('Locator', function () {
     });
 
     describe('when the element is covered', function () {
-      const coveredMessage =
-        'Node is covered by <div#overlay> at the click point';
       // The locator emits an action event before every attempt, so the second
       // one means that a covered attempt failed and was retried.
-      const waitForSecondAttempt = (locator: Locator<HTMLButtonElement>) => {
+      const waitForSecondAttempt = <T>(locator: Locator<T>) => {
         return new Promise<void>(resolve => {
           let attempts = 0;
           locator.on(LocatorEvent.Action, () => {
@@ -385,7 +414,7 @@ describe('Locator', function () {
           expect(error).toBeInstanceOf(TimeoutError);
           expect(error.message).toBe('Timed out after waiting 5000ms');
           expect(error.cause.message).toBe('Locator.click');
-          expect(error.cause.cause.message).toBe(coveredMessage);
+          expect(error.cause.cause).toBeInstanceOf(ElementCoveredError);
         } finally {
           clock.restore();
         }
@@ -415,7 +444,97 @@ describe('Locator', function () {
         const error = await result;
         expect(error).toBe(abortController.signal.reason);
         expect(error.cause.message).toBe('Locator.click');
-        expect(error.cause.cause.message).toBe(coveredMessage);
+        expect(error.cause.cause).toBeInstanceOf(ElementCoveredError);
+      });
+
+      it('should retry the click until the element is no longer covered', async () => {
+        const {page} = await getTestState();
+
+        await page.setViewport({width: 500, height: 500});
+        await page.setContent(html`
+          <button onclick="this.innerText = 'clicked';">test</button>
+          <div
+            id="overlay"
+            style="position: fixed; inset: 0;"
+          ></div>
+        `);
+        const locator = page.locator('button');
+        const retried = waitForSecondAttempt(locator);
+        const result = locator.click();
+        await retried;
+        await page.evaluate(() => {
+          document.querySelector('#overlay')!.remove();
+        });
+        await result;
+        expect(
+          await page.evaluate(() => {
+            return document.querySelector('button')!.innerText;
+          }),
+        ).toBe('clicked');
+      });
+
+      it('should keep the handle of ElementHandle.asLocator between attempts', async () => {
+        const {page} = await getTestState();
+
+        await page.setViewport({width: 500, height: 500});
+        await page.setContent(html`
+          <button onclick="this.innerText = 'clicked';">test</button>
+          <div
+            id="overlay"
+            style="position: fixed; inset: 0;"
+          ></div>
+        `);
+        using button = (await page.$('button'))!;
+        const locator = button.asLocator();
+        const retried = waitForSecondAttempt(locator);
+        const result = locator.click();
+        await retried;
+        await page.evaluate(() => {
+          document.querySelector('#overlay')!.remove();
+        });
+        await result;
+        expect(button.disposed).toBe(false);
+        expect(
+          await button.evaluate(el => {
+            return el.innerText;
+          }),
+        ).toBe('clicked');
+      });
+
+      it('should include the error of the last attempt for ElementHandle.asLocator', async () => {
+        const {page} = await getTestState();
+
+        await page.setViewport({width: 500, height: 500});
+        await page.setContent(html`
+          <button onclick="this.innerText = 'clicked';">test</button>
+          <div
+            id="overlay"
+            style="position: fixed; inset: 0;"
+          ></div>
+        `);
+        using button = (await page.$('button'))!;
+        const abortController = new AbortController();
+        const locator = button.asLocator();
+        let attempts = 0;
+        const thirdAttempt = new Promise<void>(resolve => {
+          locator.on(LocatorEvent.Action, () => {
+            if (++attempts === 3) {
+              resolve();
+            }
+          });
+        });
+        const result = locator
+          .click({signal: abortController.signal})
+          .catch(error_ => {
+            return error_;
+          });
+        await thirdAttempt;
+        abortController.abort();
+        const error = await result;
+        expect(error).toBe(abortController.signal.reason);
+        expect(error.cause.message).toBe('Locator.click');
+        expect(error.cause.cause).toBeInstanceOf(ElementCoveredError);
+        expect(button.disposed).toBe(false);
       });
     });
 
@@ -597,6 +716,17 @@ describe('Locator', function () {
           return document.querySelector('input')?.value === 'test';
         }),
       ).toBe(true);
+    });
+
+    it('should work for pre-filled contenteditable', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html` <div contenteditable="true">te</div> `);
+      await page.locator('div').fill('test');
+      expect(
+        await page.evaluate(() => {
+          return document.querySelector('div')?.innerText;
+        }),
+      ).toBe('test');
     });
 
     it('should override pre-filled inputs', async () => {
@@ -1304,6 +1434,99 @@ describe('Locator', function () {
       } finally {
         clock.restore();
       }
+    });
+    it('should work with mapped non-element values', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html`<div>test</div>`);
+      const result = page
+        .locator('div')
+        .setTimeout(2000)
+        .map(element => {
+          return element.getAttribute('clickable');
+        })
+        .filter((value, expected) => {
+          return value === expected;
+        }, 'true')
+        .wait();
+      await page.evaluate(() => {
+        document.querySelector('div')?.setAttribute('clickable', 'true');
+      });
+      await expect(result).resolves.toEqual('true');
+    });
+    it('should work with FunctionLocator non-element values', async () => {
+      const {page} = await getTestState();
+      await page.evaluate(() => {
+        (globalThis as unknown as {count: number}).count = 1;
+      });
+      const result = page
+        .locator(() => {
+          return {
+            count: (globalThis as unknown as {count: number}).count,
+          };
+        })
+        .setTimeout(2000)
+        .filter(state => {
+          return state.count >= 2;
+        })
+        .wait();
+      await page.evaluate(() => {
+        (globalThis as unknown as {count: number}).count = 2;
+      });
+      await expect(result).resolves.toEqual({count: 2});
+    });
+    it('should honor setTimeout called after filter', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html`<div>test</div>`);
+      const result = page
+        .locator('div')
+        .setTimeout(50)
+        .filter(async element => {
+          await new Promise(resolve => {
+            setTimeout(resolve, 150);
+          });
+          return element.textContent === 'test';
+        })
+        .setTimeout(2000)
+        .hover();
+      await expect(result).resolves.toEqual(undefined);
+    });
+    it('should dispose handles rejected by the filter predicate', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html`<div>test</div>`);
+      const handles: JSHandle[] = [];
+      const locator = page
+        .locator('div')
+        .setTimeout(200)
+        .filterHandle(handle => {
+          handles.push(handle);
+          return false;
+        });
+      await expect(locator.waitHandle()).rejects.toThrow();
+      expect(handles.length).toBeGreaterThan(0);
+      expect(
+        handles.every(handle => {
+          return handle.disposed;
+        }),
+      ).toBe(true);
+    });
+    it('should dispose handles when the filter predicate throws', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html`<div>test</div>`);
+      const handles: JSHandle[] = [];
+      const locator = page
+        .locator('div')
+        .setTimeout(200)
+        .filterHandle(handle => {
+          handles.push(handle);
+          throw new Error('predicate failed');
+        });
+      await expect(locator.waitHandle()).rejects.toThrow();
+      expect(handles.length).toBeGreaterThan(0);
+      expect(
+        handles.every(handle => {
+          return handle.disposed;
+        }),
+      ).toBe(true);
     });
   });
 

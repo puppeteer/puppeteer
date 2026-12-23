@@ -13,6 +13,7 @@ export {
   distinctUntilChanged,
   EMPTY,
   filter,
+  finalize,
   first,
   firstValueFrom,
   forkJoin,

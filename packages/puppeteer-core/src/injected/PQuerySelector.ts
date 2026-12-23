@@ -105,7 +105,13 @@ class PQueryEngine {
           this.elements = AsyncIterableUtil.flatMap(
             this.elements,
             async function* (element) {
-              if (!element.parentElement) {
+              // The parent of a direct child of a shadow root is the shadow root,
+              // which is not an element and is represented by `:host`.
+              const parent =
+                element.parentNode instanceof ShadowRoot
+                  ? element.parentNode
+                  : element.parentElement;
+              if (!parent) {
                 if (!isQueryableNode(element)) {
                   return;
                 }
@@ -114,14 +120,15 @@ class PQueryEngine {
               }
 
               let index = 0;
-              for (const child of element.parentElement.children) {
+              for (const child of parent.children) {
                 ++index;
                 if (child === element) {
                   break;
                 }
               }
-              yield* element.parentElement.querySelectorAll(
-                `:scope>:nth-child(${index})${selector}`,
+              const scope = parent instanceof ShadowRoot ? ':host' : ':scope';
+              yield* parent.querySelectorAll(
+                `${scope}>:nth-child(${index})${selector}`,
               );
             },
           );

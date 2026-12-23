@@ -86,7 +86,6 @@
       ],
       "files": [
         "{src,third_party}/**",
-        "../../versions.js",
         "!src/generated",
         "Herebyfile.mjs"
       ],
@@ -155,7 +154,7 @@
     "devtools-protocol": "0.0.1756183",
     "typed-query-selector": "^2.12.4",
     "webdriver-bidi-protocol": "1.0.2",
-    "ws": "^8.23.1"
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@types/chrome": "0.3.10",

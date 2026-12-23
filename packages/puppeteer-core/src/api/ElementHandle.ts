@@ -8,6 +8,7 @@ import type {Protocol} from 'devtools-protocol';
 
 import type {Frame} from '../api/Frame.js';
 import {DEBUG_PREFIXES, type Logger} from '../common/Debug.js';
+import {ElementCoveredError} from '../common/Errors.js';
 import {getQueryHandlerAndSelector} from '../common/GetQueryHandler.js';
 import {LazyArg} from '../common/LazyArg.js';
 import type {
@@ -749,9 +750,6 @@ export abstract class ElementHandle<
     checkCovered: boolean,
   ): Promise<Point & {coveredBy: string | null}> {
     const box = await this.#clickableBox(offset, checkCovered);
-    if (!box) {
-      throw new Error('Node is either not clickable or not an Element');
-    }
     const {coveredBy} = box;
     if (offset !== undefined) {
       return {
@@ -785,9 +783,10 @@ export abstract class ElementHandle<
    * uses {@link Page.mouse} to click in the center of the element.
    * If the element is detached from DOM, the method throws an error.
    * If another element covers the click point, the element is scrolled to the
-   * center of the viewport, and the method throws an error if the click point
-   * is still covered. The covered check does not run for elements in child
-   * frames and can be turned off with
+   * center of the viewport, and the method throws an
+   * {@link ElementCoveredError} if the click point is still covered. The
+   * covered check does not run for elements in child frames and can be turned
+   * off with
    * {@link ClickOptions.checkCoverage | `options.checkCoverage`}.
    */
   @throwIfDisposed()
@@ -819,7 +818,9 @@ export abstract class ElementHandle<
         checkCovered,
       ));
       if (coveredBy) {
-        throw new Error(`Node is covered by ${coveredBy} at the click point`);
+        throw new ElementCoveredError(
+          `Node is covered by ${coveredBy} at the click point`,
+        );
       }
     }
     try {
@@ -1158,7 +1159,7 @@ export abstract class ElementHandle<
   @bindIsolatedHandle
   async focus(): Promise<void> {
     await this.evaluate(element => {
-      if (!(element instanceof HTMLElement)) {
+      if (!(element instanceof HTMLElement || element instanceof SVGElement)) {
         throw new Error('Cannot focus non-HTMLElement');
       }
       return element.focus();
@@ -1227,15 +1228,20 @@ export abstract class ElementHandle<
   async #clickableBox(
     offset: Offset | undefined,
     checkCovered: boolean,
-  ): Promise<(BoundingBox & {coveredBy: string | null}) | null> {
+  ): Promise<BoundingBox & {coveredBy: string | null}> {
+    const notClickable = (reason: string) => {
+      return new Error(
+        `Node is either not clickable or not an Element: ${reason}`,
+      );
+    };
     // The covered check is only reliable when the click point is computed in
     // the frame of the element itself. For elements in child frames the point
     // is also clipped by the parent frames, which is not known here.
     const shouldCheckCovered = checkCovered && !this.frame.parentFrame();
-    const boxes = await this.evaluate(
+    const result = await this.evaluate(
       async (element, offset, checkCovered) => {
         if (!(element instanceof Element)) {
-          return null;
+          return {reason: 'the node is not an Element'};
         }
         // The part of the element that the overflow of its ancestors, for
         // example a scroll container narrower than the element, does not
@@ -1244,8 +1250,8 @@ export abstract class ElementHandle<
         // background tab, gets no rendering updates, so an observer would never
         // report there, also when the page is hidden while waiting for it: the
         // box is then only clipped to the viewport.
-        const visibleRect = await new Promise<DOMRectReadOnly | null>(
-          resolve => {
+        const getVisibleRect = () => {
+          return new Promise<DOMRectReadOnly | null>(resolve => {
             if (document.visibilityState === 'hidden') {
               resolve(null);
               return;
@@ -1268,8 +1274,27 @@ export abstract class ElementHandle<
             });
             document.addEventListener('visibilitychange', onVisibilityChange);
             observer.observe(element);
-          },
-        );
+          });
+        };
+        const visibleRect = await getVisibleRect();
+        // Read after the wait, as the element can move or go away during it.
+        const rects = [...element.getClientRects()];
+        if (rects.length === 0) {
+          return {
+            reason:
+              'the element has no layout box (for example, display: none)',
+          };
+        }
+        if (
+          rects.every(rect => {
+            return rect.width < 1 || rect.height < 1;
+          })
+        ) {
+          const {width, height} = rects[0]!;
+          return {
+            reason: `the element has a dimension smaller than 1px (${width}x${height})`,
+          };
+        }
         const visibleLeft = visibleRect?.left ?? -Infinity;
         const visibleTop = visibleRect?.top ?? -Infinity;
         const visibleRight = visibleRect?.right ?? Infinity;
@@ -1312,7 +1337,7 @@ export abstract class ElementHandle<
           height: number;
           coveredBy: string | null;
         }> = [];
-        for (const rect of element.getClientRects()) {
+        for (const rect of rects) {
           // Clip the rect to the viewport of the frame of the element and to
           // the visible part of the element. The click point and the covered
           // check are computed from this box.
@@ -1373,14 +1398,33 @@ export abstract class ElementHandle<
           const id = topElement.id ? `#${topElement.id}` : '';
           box.coveredBy = `<${topElement.localName}${id}>`;
         }
-        return boxes;
+        if (
+          !boxes.some(box => {
+            return box.width >= 1 && box.height >= 1;
+          })
+        ) {
+          const isInViewport = rects.some(rect => {
+            return (
+              Math.min(rect.right, viewportWidth) - Math.max(rect.left, 0) >=
+                1 &&
+              Math.min(rect.bottom, viewportHeight) - Math.max(rect.top, 0) >= 1
+            );
+          });
+          return {
+            reason: isInViewport
+              ? 'the element is clipped by an ancestor'
+              : 'the element is outside the viewport',
+          };
+        }
+        return {boxes};
       },
       offset,
       shouldCheckCovered,
     );
-    if (!boxes?.length) {
-      return null;
+    if (result.reason !== undefined) {
+      throw notClickable(result.reason);
     }
+    const {boxes} = result;
     let frame = this.frame;
     let parentFrame: Frame | null | undefined;
     while ((parentFrame = frame?.parentFrame())) {
@@ -1388,30 +1432,15 @@ export abstract class ElementHandle<
       if (!handle) {
         throw new Error('Unsupported frame type');
       }
-      const parentBox = await handle.evaluate(element => {
-        // Element is not visible.
-        if (element.getClientRects().length === 0) {
-          return null;
-        }
-        const rect = element.getBoundingClientRect();
-        const style = window.getComputedStyle(element);
-        return {
-          left:
-            rect.left +
-            parseInt(style.paddingLeft, 10) +
-            parseInt(style.borderLeftWidth, 10),
-          top:
-            rect.top +
-            parseInt(style.paddingTop, 10) +
-            parseInt(style.borderTopWidth, 10),
-        };
-      });
+      const parentBox = await handle.#getFrameOwnerBox();
       if (!parentBox) {
-        return null;
+        throw notClickable('a frame element has no layout box');
       }
       for (const box of boxes) {
-        box.x += parentBox.left;
-        box.y += parentBox.top;
+        box.x = parentBox.left + box.x * parentBox.scaleX;
+        box.y = parentBox.top + box.y * parentBox.scaleY;
+        box.width *= parentBox.scaleX;
+        box.height *= parentBox.scaleY;
       }
       await handle.#intersectBoundingBoxesWithFrame(boxes);
       frame = parentFrame;
@@ -1420,7 +1449,9 @@ export abstract class ElementHandle<
       return box.width >= 1 && box.height >= 1;
     });
     if (!box) {
-      return null;
+      throw notClickable(
+        'the element is outside the viewport of a parent frame',
+      );
     }
     return {
       x: box.x,
@@ -1429,6 +1460,45 @@ export abstract class ElementHandle<
       width: box.width,
       coveredBy: box.coveredBy,
     };
+  }
+
+  /**
+   * Returns the position of the frame's content area (inside padding and
+   * border) in the parent frame, and the scale the frame is rendered at.
+   */
+  async #getFrameOwnerBox(this: ElementHandle<HTMLIFrameElement>) {
+    return await this.evaluate(element => {
+      // Element is not visible.
+      if (element.getClientRects().length === 0) {
+        return null;
+      }
+      const rect = element.getBoundingClientRect();
+      const style = window.getComputedStyle(element);
+      // The frame can be scaled by CSS `zoom` or `transform`. The rendered
+      // size differs from the layout size then. `offsetWidth` is rounded,
+      // so differences below one pixel are not treated as scaling.
+      const getScale = (rendered: number, layout: number) => {
+        return layout > 0 && Math.abs(rendered - layout) >= 1
+          ? rendered / layout
+          : 1;
+      };
+      const scaleX = getScale(rect.width, element.offsetWidth);
+      const scaleY = getScale(rect.height, element.offsetHeight);
+      return {
+        left:
+          rect.left +
+          (parseInt(style.paddingLeft, 10) +
+            parseInt(style.borderLeftWidth, 10)) *
+            scaleX,
+        top:
+          rect.top +
+          (parseInt(style.paddingTop, 10) +
+            parseInt(style.borderTopWidth, 10)) *
+            scaleY,
+        scaleX,
+        scaleY,
+      };
+    });
   }
 
   async #intersectBoundingBoxesWithFrame(boxes: BoundingBox[]) {
@@ -1475,10 +1545,10 @@ export abstract class ElementHandle<
       return null;
     }
     return {
-      x: box.x + offset.x,
-      y: box.y + offset.y,
-      height: box.height,
-      width: box.width,
+      x: box.x * offset.scaleX + offset.x,
+      y: box.y * offset.scaleY + offset.y,
+      height: box.height * offset.scaleY,
+      width: box.width * offset.scaleX,
     };
   }
 
@@ -1581,15 +1651,17 @@ export abstract class ElementHandle<
       'margin',
     ] as const) {
       for (const point of model[attribute]) {
-        point.x += offset.x;
-        point.y += offset.y;
+        point.x = point.x * offset.scaleX + offset.x;
+        point.y = point.y * offset.scaleY + offset.y;
       }
     }
+    model.width *= offset.scaleX;
+    model.height *= offset.scaleY;
     return model;
   }
 
   async #getTopLeftCornerOfFrame() {
-    const point = {x: 0, y: 0};
+    const point = {x: 0, y: 0, scaleX: 1, scaleY: 1};
     let frame = this.frame;
     let parentFrame: Frame | null | undefined;
     while ((parentFrame = frame?.parentFrame())) {
@@ -1597,29 +1669,14 @@ export abstract class ElementHandle<
       if (!handle) {
         throw new Error('Unsupported frame type');
       }
-      const parentBox = await handle.evaluate(element => {
-        // Element is not visible.
-        if (element.getClientRects().length === 0) {
-          return null;
-        }
-        const rect = element.getBoundingClientRect();
-        const style = window.getComputedStyle(element);
-        return {
-          left:
-            rect.left +
-            parseInt(style.paddingLeft, 10) +
-            parseInt(style.borderLeftWidth, 10),
-          top:
-            rect.top +
-            parseInt(style.paddingTop, 10) +
-            parseInt(style.borderTopWidth, 10),
-        };
-      });
+      const parentBox = await handle.#getFrameOwnerBox();
       if (!parentBox) {
         return null;
       }
-      point.x += parentBox.left;
-      point.y += parentBox.top;
+      point.x = parentBox.left + point.x * parentBox.scaleX;
+      point.y = parentBox.top + point.y * parentBox.scaleY;
+      point.scaleX *= parentBox.scaleX;
+      point.scaleY *= parentBox.scaleY;
       frame = parentFrame;
     }
     return point;
