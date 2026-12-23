@@ -29,11 +29,13 @@ void new CLI({
       buildId:
         config.chrome?.version || PUPPETEER_REVISIONS['chrome'] || 'latest',
       skipDownload: config.chrome?.skipDownload ?? false,
+      downloadBaseUrl: config.chrome?.downloadBaseUrl,
     },
     [Browser.FIREFOX]: {
       buildId:
         config.firefox?.version || PUPPETEER_REVISIONS['firefox'] || 'latest',
       skipDownload: config.firefox?.skipDownload ?? true,
+      downloadBaseUrl: config.firefox?.downloadBaseUrl,
     },
     [Browser.CHROMEHEADLESSSHELL]: {
       buildId:
@@ -41,6 +43,7 @@ void new CLI({
         PUPPETEER_REVISIONS['chrome-headless-shell'] ||
         'latest',
       skipDownload: config['chrome-headless-shell']?.skipDownload ?? false,
+      downloadBaseUrl: config['chrome-headless-shell']?.downloadBaseUrl,
     },
   },
 }).run(process.argv);
