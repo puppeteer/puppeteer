@@ -1852,20 +1852,6 @@
     "comment": "Disabling auth interception leaves an unhandled HTTP Basic Auth modal in Firefox. Blocked on https://github.com/w3c/webdriver-bidi/issues/719."
   },
   {
-    "testIdPattern": "[network.test] network Page.authenticate should error if authentication is required but not enabled",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["chrome", "webDriverBiDi"],
-    "expectations": ["FAIL", "PASS"],
-    "comment": "Flaky see https://github.com/puppeteer/puppeteer/issues/12253"
-  },
-  {
-    "testIdPattern": "[network.test] network Page.authenticate should error if authentication is required but not enabled",
-    "platforms": ["darwin", "linux", "win32"],
-    "parameters": ["firefox", "webDriverBiDi"],
-    "expectations": ["SKIP"],
-    "comment": "When navigating to a page with authentication the navigate command does not error and never resolves due to the auth dialog being shown https://github.com/w3c/webdriver-bidi/issues/719"
-  },
-  {
     "testIdPattern": "[network.test] network Page.authenticate should not disable caching for script",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["firefox", "webDriverBiDi"],
@@ -1878,6 +1864,20 @@
     "parameters": ["firefox", "webDriverBiDi"],
     "expectations": ["SKIP"],
     "comment": "Needs Firefox support for network events for cached stylesheets https://bugzilla.mozilla.org/show_bug.cgi?id=1879438"
+  },
+  {
+    "testIdPattern": "[network.test] network Page.authenticate should return the response if authentication is required but not enabled",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["FAIL", "PASS"],
+    "comment": "Flaky see https://github.com/puppeteer/puppeteer/issues/12253"
+  },
+  {
+    "testIdPattern": "[network.test] network Page.authenticate should return the response if authentication is required but not enabled",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "When navigating to a page with authentication the navigate command does not error and never resolves due to the auth dialog being shown https://github.com/w3c/webdriver-bidi/issues/719"
   },
   {
     "testIdPattern": "[network.test] network raw network headers Cross-origin set-cookie",
