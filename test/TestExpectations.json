@@ -1935,6 +1935,13 @@
     "comment": "The test uses page.createCDPSession() and CDP Target/Network commands. Firefox does not support CDP sessions over WebDriver BiDi."
   },
   {
+    "testIdPattern": "[oopif.test] OOPIF should keep track of a frames OOP state",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "With WebDriver BiDi in Chrome, the Frame is detached when an OOPIF moves back to the parent process, so its URL does not update."
+  },
+  {
     "testIdPattern": "[oopif.test] OOPIF should load oopif iframes with subresources and request interception",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome", "webDriverBiDi"],
