@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import {getEventListeners} from 'node:events';
 import path from 'node:path';
 
 import expect from 'expect';
@@ -212,6 +213,21 @@ describe('input tests', function () {
 
       abortController.abort();
       await expect(task).rejects.toThrow(/aborted/);
+    });
+    it('should remove the abort listener once the wait settles', async () => {
+      const {page} = await getTestState();
+
+      const abortController = new AbortController();
+      await expect(
+        page.waitForFileChooser({
+          signal: abortController.signal,
+          timeout: 1,
+        }),
+      ).rejects.toThrow(TimeoutError);
+
+      expect(
+        getEventListeners(abortController.signal, 'abort'),
+      ).toHaveLength(0);
     });
 
     it('should not throw unhandled rejection when file picker is opened without an input element', async () => {
