@@ -1995,6 +1995,13 @@
     "comment": "https://bugzilla.mozilla.org/show_bug.cgi?id=1862018 - Requires multiple session support"
   },
   {
+    "testIdPattern": "[oopif.test] OOPIF should support evaluateOnNewDocument in OOP iframes that become OOP iframes again",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "With WebDriver BiDi in Chrome, the Frame is detached or its browsing context is not found after the frame moves to a different process."
+  },
+  {
     "testIdPattern": "[page.test] Page Page.addScriptTag should work after JavaScript is re-enabled",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["firefox", "webDriverBiDi"],
