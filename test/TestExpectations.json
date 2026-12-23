@@ -947,7 +947,7 @@
     "testIdPattern": "[network.test] network Response.fromCache should report the cached headers for a revalidated response",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["webDriverBiDi"],
-    "expectations": ["SKIP"],
+    "expectations": ["FAIL"],
     "comment": "WebDriver BiDi reports the raw 304 metadata for a response revalidated in the HTTP cache instead of the cached response."
   },
   {
