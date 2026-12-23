@@ -90,11 +90,7 @@ export class CdpFrame extends Frame {
       ),
     };
 
-    this.accessibility = new Accessibility(
-      this.worlds[MAIN_WORLD],
-      frameId,
-      logger,
-    );
+    this.accessibility = new Accessibility(this.worlds[MAIN_WORLD], logger);
 
     this.on(FrameEvent.FrameSwappedByActivation, () => {
       // Emulate loading process for swapped frames.

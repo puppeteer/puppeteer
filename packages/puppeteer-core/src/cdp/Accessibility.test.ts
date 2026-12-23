@@ -132,7 +132,7 @@ describe('Accessibility', () => {
       },
     } as unknown as Realm;
 
-    const accessibility = new Accessibility(mockRealm, '', () => {
+    const accessibility = new Accessibility(mockRealm, () => {
       return error => {
         logged.push(error);
       };
