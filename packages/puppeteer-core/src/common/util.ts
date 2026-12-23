@@ -502,7 +502,9 @@ export function fromAbortSignal(
       }).pipe(
         map(() => {
           if (signal.reason instanceof Error) {
-            signal.reason.cause = cause;
+            if (cause !== undefined && signal.reason.cause === undefined) {
+              signal.reason.cause = cause;
+            }
             throw signal.reason;
           }
 
