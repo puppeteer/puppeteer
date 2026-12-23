@@ -17,7 +17,7 @@ async function onConnectClick() {
 
   alert('Browser has ' + (await browser.pages()).length + ' pages');
 
-  browser.disconnect();
+  await browser.disconnect();
 }
 
 globalThis.onConnectClick = onConnectClick;
