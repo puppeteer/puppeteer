@@ -189,15 +189,13 @@ export interface SnapshotOptions {
  */
 export class Accessibility {
   #realm: Realm;
-  #frameId: string;
   #logger?: Logger;
 
   /**
    * @internal
    */
-  constructor(realm: Realm, frameId = '', logger?: Logger) {
+  constructor(realm: Realm, logger?: Logger) {
     this.#realm = realm;
-    this.#frameId = frameId;
     this.#logger = logger;
   }
 
@@ -251,7 +249,8 @@ export class Accessibility {
     const {nodes} = await this.#realm.environment.client.send(
       'Accessibility.getFullAXTree',
       {
-        frameId: this.#frameId,
+        // The ID of the main frame changes when a prerendered page activates.
+        frameId: (this.#realm.environment as CdpFrame)._id,
       },
     );
     let backendNodeId: number | undefined;
