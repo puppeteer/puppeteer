@@ -121,17 +121,13 @@ export function createEvaluationError(
 
 const getErrorDetails = (details: Protocol.Runtime.ExceptionDetails) => {
   let name = '';
-  let message: string;
-  const lines = details.exception?.description?.split('\n    at ') ?? [];
-  const size = Math.min(
-    details.stackTrace?.callFrames.length ?? 0,
-    lines.length - 1,
-  );
-  lines.splice(-size, size);
+  // The description contains the message followed by the stack, if any. The
+  // stack can have more lines than `details.stackTrace` has call frames, because
+  // the latter does not include built-in functions and async frames.
+  let message = (details.exception?.description ?? '').split('\n    at ')[0]!;
   if (details.exception?.className) {
     name = details.exception.className;
   }
-  message = lines.join('\n');
   if (name && message.startsWith(`${name}: `)) {
     message = message.slice(name.length + 2);
   }
