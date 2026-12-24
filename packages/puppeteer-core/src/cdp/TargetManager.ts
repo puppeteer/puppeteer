@@ -503,7 +503,11 @@ export class TargetManager
     this.#setupAttachmentListeners(session);
 
     if (isExistingTarget) {
-      session.setTarget(target);
+      // Chrome does not report that a target is detached if it was attached
+      // through a session that is detached itself, for example an OOP iframe in
+      // an OOP iframe of a page that enters the back-forward cache. The previous
+      // session of such a target is dead.
+      target._setSession(session);
       this.#attachedTargetsBySessionId.set(session.id(), target);
     } else {
       target._initialize();

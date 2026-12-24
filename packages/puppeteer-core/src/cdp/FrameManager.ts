@@ -589,12 +589,18 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
       frameTree.frame.id,
       frameTree.frame.parentId,
     );
+    const isNewFrame = !this.frame(frameTree.frame.id);
     if (parentId) {
       this.#onFrameAttached(session, frameTree.frame.id, parentId);
     }
     const navigatedFrames = this.#navigatedFrames(session);
     if (!navigatedFrames.has(frameTree.frame.id)) {
-      void this.#onFrameNavigated(session, frameTree.frame, 'Navigation');
+      void this.#onFrameNavigated(
+        session,
+        frameTree.frame,
+        'Navigation',
+        isNewFrame,
+      );
     } else {
       navigatedFrames.delete(frameTree.frame.id);
     }
@@ -668,6 +674,7 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
     session: CDPSession,
     framePayload: Protocol.Page.Frame,
     navigationType: Protocol.Page.NavigationType,
+    isNewFrame = false,
   ): Promise<void> {
     const frameId = framePayload.id;
 
@@ -692,29 +699,36 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
       isMainFrame,
     );
 
-    // Detach all child frames first.
-    if (frame) {
+    // Detach the child frames of the previous document first. A frame that was
+    // not known had no previous document: if it has child frames already, they
+    // are OOP iframes whose sessions returned their frame trees earlier, because
+    // the order of the responses of different sessions is not defined.
+    if (frame && !isNewFrame) {
       for (const child of frame.childFrames()) {
+        // When a page is restored from the back-forward cache, the browser
+        // process detaches the iframe targets of the previous page and
+        // attaches the ones of the restored page before the renderer process
+        // reports the navigation. Thus, a child frame that has a target of its
+        // own already belongs to the restored page.
+        if (
+          navigationType === 'BackForwardCacheRestore' &&
+          this.#targetSession(child._id)
+        ) {
+          continue;
+        }
         this.#removeFramesRecursively(child);
       }
     }
 
-    // Update or create main frame.
-    if (isMainFrame) {
-      if (frame) {
-        // Update frame id to retain frame identity on cross-process navigation.
-        this._frameTree.removeFrame(frame);
-        frame._id = frameId;
-      } else {
-        // Initial main frame navigation.
-        frame = new CdpFrame(
-          this,
-          frameId,
-          undefined,
-          this.#client,
-          this.#logger,
-        );
-      }
+    if (isMainFrame && !frame) {
+      // Initial main frame navigation.
+      frame = new CdpFrame(
+        this,
+        frameId,
+        undefined,
+        this.#client,
+        this.#logger,
+      );
       this._frameTree.addFrame(frame);
     }
 
