@@ -169,7 +169,7 @@ export interface WaitForTargetOptions {
  *
  * @public
  */
-export const enum BrowserEvent {
+export enum BrowserEvent {
   /**
    * Emitted when Puppeteer gets disconnected from the browser instance. This
    * might happen because either:

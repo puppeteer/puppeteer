@@ -9,7 +9,7 @@ All the events that a page instance may emit.
 ### Signature
 
 ```typescript
-export declare const enum PageEvent
+export declare enum PageEvent
 ```
 
 ## Enumeration Members

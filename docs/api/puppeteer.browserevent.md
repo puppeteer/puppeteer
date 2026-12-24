@@ -9,7 +9,7 @@ All the events a [browser instance](./puppeteer.browser.md) may emit.
 ### Signature
 
 ```typescript
-export declare const enum BrowserEvent
+export declare enum BrowserEvent
 ```
 
 ## Enumeration Members

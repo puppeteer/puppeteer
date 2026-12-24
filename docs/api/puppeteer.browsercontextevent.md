@@ -7,7 +7,7 @@ sidebar_label: BrowserContextEvent
 ### Signature
 
 ```typescript
-export declare const enum BrowserContextEvent
+export declare enum BrowserContextEvent
 ```
 
 ## Enumeration Members
