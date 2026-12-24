@@ -1043,6 +1043,40 @@ describe('request interception', function () {
         /Invalid header|Expected "header"|invalid argument/,
       );
     });
+    it('should receive responses from service workers', async () => {
+      const {page, server} = await getTestState();
+
+      await page.goto(server.PREFIX + '/serviceworkers/fetch/sw.html', {
+        waitUntil: 'networkidle2',
+      });
+      await page.evaluate(async () => {
+        return (globalThis as any).activationPromise;
+      });
+
+      const responses = new Map();
+      page.on('response', r => {
+        if (!isFavicon(r)) {
+          responses.set(r.url().split('/').pop(), r);
+        }
+      });
+
+      await page.setRequestInterception(true);
+      page.on('request', request => {
+        void request.continue();
+      });
+
+      const response = await page.reload({
+        waitUntil: 'networkidle2',
+      });
+
+      expect(response).toBeTruthy();
+      expect(response!.status()).toBe(200);
+      expect(response!.fromServiceWorker()).toBe(true);
+      expect(responses.get('sw.html')?.status()).toBe(200);
+      expect(responses.get('sw.html')?.fromServiceWorker()).toBe(true);
+      expect(responses.get('style.css')?.status()).toBe(200);
+      expect(responses.get('style.css')?.fromServiceWorker()).toBe(true);
+    });
   });
 
   describe('Request.respond', function () {
