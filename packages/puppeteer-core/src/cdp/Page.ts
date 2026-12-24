@@ -190,7 +190,9 @@ export class CdpPage extends Page {
     this.#primaryTarget = target;
     this.#targetManager = target._targetManager();
     this.#keyboard = new CdpKeyboard(client);
-    this.#mouse = new CdpMouse(client, this.#keyboard);
+    this.#mouse = new CdpMouse(client, this.#keyboard, () => {
+      return this.isDragInterceptionEnabled();
+    });
     this.#touchscreen = new CdpTouchscreen(client, this.#keyboard);
     this.#frameManager = new FrameManager(
       client,
@@ -394,6 +396,7 @@ export class CdpPage extends Page {
     this.#coverage.updateClient(newSession);
     await this.#frameManager.swapFrameTree(newSession);
     this.#setupPrimaryTargetListeners();
+    this.#attachExistingTargets();
   }
 
   async #onSecondaryTarget(session: CDPSession): Promise<void> {

@@ -1,6 +1,7 @@
 {
   "last-release-sha": "2d05dfcfa321f7e6289e4658cd6f0cced3d62fe2",
   "separate-pull-requests": false,
+  "ignore-pull-request-overrides": true,
 
   "changelog-sections": [
     {"type": "feat", "section": "🎉 Features", "hidden": false},
@@ -26,10 +27,6 @@
         {
           "type": "generic",
           "path": "src/util/version.ts"
-        },
-        {
-          "type": "generic",
-          "path": "Herebyfile.mjs"
         }
       ]
     },

@@ -75,4 +75,25 @@ Maximum wait time in milliseconds. Pass `0` to disable the timeout.
 `30_000`
 
 </td></tr>
+<tr><td>
+
+<span id="waituntil">waitUntil</span>
+
+</td><td>
+
+`optional`
+
+</td><td>
+
+[PuppeteerLifeCycleEvent](./puppeteer.puppeteerlifecycleevent.md) \| [PuppeteerLifeCycleEvent](./puppeteer.puppeteerlifecycleevent.md)\[\]
+
+</td><td>
+
+When to consider loading succeeded. Given an array of event strings, loading is considered to be successful after all events have been fired.
+
+</td><td>
+
+`'load'`
+
+</td></tr>
 </tbody></table>

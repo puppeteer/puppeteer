@@ -200,6 +200,8 @@ describe('followSymlinks', () => {
       }
       expect(error).toBeDefined();
       expect((error as NodeJS.ErrnoException).code).toBe('EEXIST');
+      // The error must be about the file, not about its directory.
+      expect((error as NodeJS.ErrnoException).path).toBe(targetFile);
     });
   });
 

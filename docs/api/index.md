@@ -185,6 +185,15 @@ The constructor for this class is marked as internal. Third-party code should no
 </td></tr>
 <tr><td>
 
+<span id="elementcoverederror">[ElementCoveredError](./puppeteer.elementcoverederror.md)</span>
+
+</td><td>
+
+ElementCoveredError is thrown when [ElementHandle.click()](./puppeteer.elementhandle.click.md) finds that another element covers the click point, even after the element has been scrolled to the center of the viewport.
+
+</td></tr>
+<tr><td>
+
 <span id="elementhandle">[ElementHandle](./puppeteer.elementhandle.md)</span>
 
 </td><td>
@@ -388,6 +397,8 @@ The constructor for this class is marked as internal. Third-party code should no
 </td><td>
 
 Locators describe a strategy of locating objects and performing an action on them. If the action fails because the object is not ready for the action, the whole operation is retried. Various preconditions for a successful action are checked automatically.
+
+If the operation times out or is aborted, the error of the last failed attempt, if any, is included in the cause chain of the thrown error.
 
 See [https://pptr.dev/guides/page-interactions\#locators](https://pptr.dev/guides/page-interactions#locators) for details.
 

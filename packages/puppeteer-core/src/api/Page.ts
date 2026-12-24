@@ -1806,6 +1806,12 @@ export abstract class Page extends EventEmitter<PageEvents> {
    * Shortcut for
    * {@link Frame.addScriptTag | page.mainFrame().addScriptTag(options)}.
    *
+   * Rejects when the page's content security policy blocks an inline script,
+   * besides the usual errors for invalid options, an unreadable `path` or a
+   * failed `url` load. If JavaScript is disabled in the page, the call still
+   * resolves. Use {@link Page.setBypassCSP | page.setBypassCSP(true)} to
+   * bypass the page's CSP.
+   *
    * @param options - Options for the script.
    * @returns An {@link ElementHandle | element handle} to the injected
    * `<script>` element.
@@ -2848,7 +2854,7 @@ export abstract class Page extends EventEmitter<PageEvents> {
     if (options.path && environment.value.path) {
       await environment.value.mkdir(
         environment.value.path.dirname(options.path),
-        {recursive: options.overwrite ?? true},
+        {recursive: true},
       );
     }
 
@@ -2946,7 +2952,7 @@ export abstract class Page extends EventEmitter<PageEvents> {
     if (options.path && environment.value.path) {
       await environment.value.mkdir(
         environment.value.path.dirname(options.path),
-        {recursive: options.overwrite ?? true},
+        {recursive: true},
       );
     }
 

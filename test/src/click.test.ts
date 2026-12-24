@@ -5,14 +5,63 @@
  */
 
 import expect from 'expect';
-import {KnownDevices} from 'puppeteer';
+import {ElementCoveredError, KnownDevices} from 'puppeteer';
 
 import {getTestState, setupTestBrowserHooks} from './mocha-utils.js';
-import {attachFrame, html, waitEvent} from './utils.js';
+import {attachFrame, html, htmlRaw, waitEvent} from './utils.js';
 
 describe('Page.click', function () {
   setupTestBrowserHooks();
 
+  it('should click a fixed element in quirks mode', async () => {
+    const {page} = await getTestState();
+
+    await page.setContent(htmlRaw`
+      <p>text</p>
+      <button
+        style="position: fixed; bottom: 10px; right: 10px"
+        onclick="globalThis.result = 'Clicked'"
+      >
+        Click
+      </button>
+    `);
+    expect(
+      await page.evaluate(() => {
+        return document.compatMode;
+      }),
+    ).toBe('BackCompat');
+    await page.click('button');
+    expect(
+      await page.evaluate(() => {
+        return (globalThis as any).result;
+      }),
+    ).toBe('Clicked');
+  });
+  it('should click an element in a fixed iframe of a quirks mode page', async () => {
+    const {page, server} = await getTestState();
+
+    await page.setContent(htmlRaw`
+      <style>
+        iframe {
+          position: fixed;
+          bottom: 10px;
+          left: 10px;
+        }
+      </style>
+      <p>text</p>
+    `);
+    const frame = await attachFrame(
+      page,
+      'frame1',
+      server.PREFIX + '/input/button.html',
+    );
+    await frame.click('button');
+    expect(
+      await frame.evaluate(() => {
+        return (globalThis as any).result;
+      }),
+    ).toBe('Clicked');
+  });
   it('should click the button', async () => {
     const {page, server} = await getTestState();
 
@@ -489,7 +538,11 @@ describe('Page.click', function () {
         );
       </script>
     `);
-    await expect(page.click('#target')).rejects.toThrow(
+    const error = await page.click('#target').catch(error_ => {
+      return error_;
+    });
+    expect(error).toBeInstanceOf(ElementCoveredError);
+    expect(error.message).toBe(
       'Node is covered by <div#overlay> at the click point',
     );
     expect(
@@ -626,7 +679,11 @@ describe('Page.click', function () {
         return (globalThis as any).clicked;
       }),
     ).toEqual(['target']);
-    await expect(handle!.click()).rejects.toThrow(
+    const error = await handle!.click().catch(error_ => {
+      return error_;
+    });
+    expect(error).toBeInstanceOf(ElementCoveredError);
+    expect(error.message).toBe(
       'Node is covered by <div#overlay> at the click point',
     );
   });
@@ -937,6 +994,28 @@ describe('Page.click', function () {
         return (globalThis as any).result;
       }),
     ).toBe('Clicked');
+  });
+  it('should click the button inside a scaled iframe', async () => {
+    const {page} = await getTestState();
+
+    const srcdoc =
+      "<button style='position: absolute; left: 100px; top: 100px; width: 50px; height: 50px' onclick='window.result = 1'></button>";
+    for (const style of ['zoom: 2', 'transform: scale(1.5)']) {
+      await page.setContent(
+        html`<iframe
+          style="${style}; width: 300px; height: 300px"
+          srcdoc="${srcdoc}"
+        ></iframe>`,
+      );
+      const frame = page.frames()[1]!;
+      using button = (await frame.$('button'))!;
+      await button.click();
+      expect(
+        await frame.evaluate(() => {
+          return (globalThis as any).result;
+        }),
+      ).toBe(1);
+    }
   });
   // @see https://github.com/puppeteer/puppeteer/issues/4110
   it('should click the button with fixed position inside an iframe', async () => {

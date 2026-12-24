@@ -303,6 +303,10 @@ export class CdpHTTPRequest extends HTTPRequest {
     return this._redirectChain.slice();
   }
 
+  override initiatorRequest(): HTTPRequest | null {
+    return this._initiatorRequest;
+  }
+
   override failure(): {errorText: string} | null {
     if (!this._failureText) {
       return null;

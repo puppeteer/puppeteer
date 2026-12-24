@@ -545,34 +545,35 @@ export class BidiMouse extends Mouse {
       x: Math.round(x),
       y: Math.round(y),
     };
-    const actions: Bidi.Input.PointerSourceAction[] = [];
-    const steps = options.steps ?? 0;
-    for (let i = 0; i < steps; ++i) {
-      actions.push({
-        type: ActionType.PointerMove,
-        x: from.x + (to.x - from.x) * (i / steps),
-        y: from.y + (to.y - from.y) * (i / steps),
-        origin: options.origin,
+    const steps = Math.max(1, options.steps ?? 1);
+    for (let i = 1; i <= steps; ++i) {
+      const point =
+        i === steps
+          ? to
+          : {
+              x: from.x + (to.x - from.x) * (i / steps),
+              y: from.y + (to.y - from.y) * (i / steps),
+            };
+      // https://w3c.github.io/webdriver-bidi/#command-input-performActions:~:text=input.PointerMoveAction%20%3D%20%7B%0A%20%20type%3A%20%22pointerMove%22%2C%0A%20%20x%3A%20js%2Dint%2C
+      await this.#state.withTransaction(updateState => {
+        if (isViewportOrigin(options.origin)) {
+          updateState({position: point});
+        }
+        return this.#page.mainFrame().browsingContext.performActions([
+          {
+            type: SourceActionsType.Pointer,
+            id: InputId.Mouse,
+            actions: [
+              {
+                type: ActionType.PointerMove,
+                ...point,
+                origin: options.origin,
+              },
+            ],
+          },
+        ]);
       });
     }
-    actions.push({
-      type: ActionType.PointerMove,
-      ...to,
-      origin: options.origin,
-    });
-    // https://w3c.github.io/webdriver-bidi/#command-input-performActions:~:text=input.PointerMoveAction%20%3D%20%7B%0A%20%20type%3A%20%22pointerMove%22%2C%0A%20%20x%3A%20js%2Dint%2C
-    await this.#state.withTransaction(updateState => {
-      if (isViewportOrigin(options.origin)) {
-        updateState({position: to});
-      }
-      return this.#page.mainFrame().browsingContext.performActions([
-        {
-          type: SourceActionsType.Pointer,
-          id: InputId.Mouse,
-          actions,
-        },
-      ]);
-    });
   }
 
   override async down(options: Readonly<MouseOptions> = {}): Promise<void> {

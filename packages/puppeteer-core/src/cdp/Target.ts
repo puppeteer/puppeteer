@@ -33,6 +33,7 @@ import {Deferred} from '../util/Deferred.js';
 
 import type {CdpBrowser} from './Browser.js';
 import type {CdpCDPSession} from './CdpSession.js';
+import {LifecycleWatcher} from './LifecycleWatcher.js';
 import {CdpPage} from './Page.js';
 import type {TargetManager} from './TargetManager.js';
 import {CdpWebWorker} from './WebWorker.js';
@@ -170,7 +171,8 @@ export class CdpTarget extends Target {
       return page;
     }
 
-    const {timeout: ms = 30_000, signal} = options;
+    const {timeout: ms = 30_000, waitUntil = 'load', signal} = options;
+    const startTime = Date.now();
     const childTarget$ = merge(
       fromEmitterEvent(browser, BrowserEvent.TargetCreated),
       fromEmitterEvent(browser, BrowserEvent.TargetChanged),
@@ -199,9 +201,48 @@ export class CdpTarget extends Target {
         merge(childTarget$, loadCommand$),
       ),
     );
-    const page = await childTarget.page();
+    const page = (await childTarget.page()) as CdpPage | null;
     if (!page) {
       throw new Error('Failed to create a page for the tab target.');
+    }
+    const isClosed = (): boolean => {
+      return (
+        this._isClosedDeferred.resolved() ||
+        (childTarget as CdpTarget)._isClosedDeferred.resolved() ||
+        !browser.connected ||
+        page.isClosed()
+      );
+    };
+    if (isClosed()) {
+      throw new TargetCloseError('Target closed');
+    }
+
+    const mainFrame = page.mainFrame();
+    const watcher = new LifecycleWatcher(
+      mainFrame._frameManager.networkManager,
+      mainFrame,
+      waitUntil,
+      ms === 0 ? 0 : Math.max(1, ms - (Date.now() - startTime)),
+      signal,
+    );
+    try {
+      const error = await Deferred.race<void | Error | undefined>([
+        watcher.terminationPromise(),
+        this._isClosedDeferred.valueOrThrow().then(() => {
+          return new TargetCloseError('Target closed');
+        }),
+        mainFrame._loaderId === ''
+          ? watcher.newDocumentNavigationPromise()
+          : watcher.lifecyclePromise(),
+      ]);
+      if (error) {
+        if (isClosed()) {
+          throw new TargetCloseError('Target closed');
+        }
+        throw error;
+      }
+    } finally {
+      watcher.dispose();
     }
     return page;
   }

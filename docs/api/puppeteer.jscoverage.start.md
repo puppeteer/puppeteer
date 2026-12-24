@@ -13,6 +13,7 @@ class JSCoverage {
     reportAnonymousScripts?: boolean;
     includeRawScriptCoverage?: boolean;
     useBlockCoverage?: boolean;
+    includeScriptSource?: boolean;
   }): Promise<void>;
 }
 ```
@@ -38,7 +39,7 @@ options
 
 </td><td>
 
-&#123; resetOnNavigation?: boolean; reportAnonymousScripts?: boolean; includeRawScriptCoverage?: boolean; useBlockCoverage?: boolean; &#125;
+&#123; resetOnNavigation?: boolean; reportAnonymousScripts?: boolean; includeRawScriptCoverage?: boolean; useBlockCoverage?: boolean; includeScriptSource?: boolean; &#125;
 
 </td><td>
 

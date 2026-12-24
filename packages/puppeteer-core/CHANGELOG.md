@@ -1,5 +1,21 @@
 # Changelog
 
+## [26.3.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-core-v26.2.0...puppeteer-core-v26.3.0) (2026-12-17)
+
+
+### 🎉 Features
+
+* add onResponseHeaders to wsOptions ([#15988](https://github.com/puppeteer/puppeteer/issues/15988)) ([0841465](https://github.com/puppeteer/puppeteer/commit/0841465faf9f29a9ea08455694ba0f02e53a3bf6))
+* **cdp:** set blockP2P for network restrictions ([#15989](https://github.com/puppeteer/puppeteer/issues/15989)) ([34a1e7b](https://github.com/puppeteer/puppeteer/commit/34a1e7bc59b464b0c2640db88a6fdcdeffd6e740))
+
+
+### 🛠️ Fixes
+
+* **bidi:** emit popup for windows opened from iframes ([#15929](https://github.com/puppeteer/puppeteer/issues/15929)) ([152f549](https://github.com/puppeteer/puppeteer/commit/152f549ca91f0b71eb4647e7867be4c539cf830d))
+* **bidi:** resolve waitForFileChooser for file inputs in iframes ([#15928](https://github.com/puppeteer/puppeteer/issues/15928)) ([5c35776](https://github.com/puppeteer/puppeteer/commit/5c35776d21dbd5129d135654792407c9d2b9cce2))
+* **locators:** include why the last attempt failed in timeout and abort errors ([#15967](https://github.com/puppeteer/puppeteer/issues/15967)) ([41fc3cc](https://github.com/puppeteer/puppeteer/commit/41fc3cc45340f22f68d78db736ce09aadd7b0f07))
+* return live URL from Target.url() for tab targets ([#15992](https://github.com/puppeteer/puppeteer/issues/15992)) ([aee1443](https://github.com/puppeteer/puppeteer/commit/aee14430ade23829c5127fed8207d561f4220694))
+
 ## [26.2.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-core-v26.1.0...puppeteer-core-v26.2.0) (2026-12-15)
 
 
