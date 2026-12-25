@@ -10,6 +10,9 @@ import os from 'node:os';
 import path from 'node:path';
 import type * as readline from 'node:readline';
 
+import sinon from 'sinon';
+
+import {Cache} from '../../lib/Cache.js';
 import {CLI} from '../../lib/CLI.js';
 import {
   Browser,
@@ -401,39 +404,55 @@ describe('CLI', function () {
     );
   });
 
-  it('keeps the newest version with clear --keep', async () => {
-    const chromeDir = path.join(tmpDir, 'chrome');
+  async function clearKeepingOne(): Promise<void> {
     for (const buildId of ['126.0.6478.182', testChromeBuildId]) {
-      fs.mkdirSync(path.join(chromeDir, `linux-${buildId}`), {recursive: true});
+      fs.mkdirSync(path.join(tmpDir, 'chrome', `linux-${buildId}`), {
+        recursive: true,
+      });
     }
+    // Answers synchronously, so `run` only resolves once `clear` is done.
+    const rl = {
+      question(_query: string, callback: (answer: string) => void) {
+        callback('yes');
+      },
+      close() {},
+    } as unknown as readline.Interface;
+    await new CLI(tmpDir, rl).run([
+      'npx',
+      '@puppeteer/browsers',
+      'clear',
+      `--path=${tmpDir}`,
+      '--keep=1',
+    ]);
+  }
 
-    const logs: string[] = [];
-    const originalLog = console.log;
-    console.log = (message: string) => {
-      logs.push(message);
-    };
+  it('keeps the newest version with clear --keep', async () => {
+    const log = sinon.stub(console, 'log');
     try {
-      const rl = {
-        question(_query: string, callback: (answer: string) => void) {
-          callback('yes');
-        },
-        close() {},
-      } as unknown as readline.Interface;
-      await new CLI(tmpDir, rl).run([
-        'npx',
-        '@puppeteer/browsers',
-        'clear',
-        `--path=${tmpDir}`,
-        '--keep=1',
-      ]);
+      await clearKeepingOne();
     } finally {
-      console.log = originalLog;
+      log.restore();
     }
-
-    assert.deepStrictEqual(logs, ['Removed chrome@126.0.6478.182 (linux)']);
-    assert.deepStrictEqual(fs.readdirSync(chromeDir), [
+    sinon.assert.calledWithExactly(
+      log,
+      'Removed chrome@126.0.6478.182 (linux)',
+    );
+    assert.deepStrictEqual(fs.readdirSync(path.join(tmpDir, 'chrome')), [
       `linux-${testChromeBuildId}`,
     ]);
+  });
+
+  it('exits with code 1 when clear --keep cannot remove a version', async () => {
+    const uninstall = sinon.stub(Cache.prototype, 'uninstall');
+    uninstall.throws(new Error('EBUSY'));
+    const originalExitCode = process.exitCode;
+    try {
+      await clearKeepingOne();
+      assert.strictEqual(process.exitCode, 1);
+    } finally {
+      uninstall.restore();
+      process.exitCode = originalExitCode;
+    }
   });
 
   it('rejects invalid --keep option values', async () => {

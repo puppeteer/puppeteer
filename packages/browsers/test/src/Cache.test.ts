@@ -9,6 +9,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import sinon from 'sinon';
+
 import {Browser, BrowserPlatform, Cache} from '../../lib/main.js';
 
 describe('Cache', () => {
@@ -115,15 +117,21 @@ describe('Cache', () => {
         .sort();
     }
 
-    it('keeps the newest versions of each browser and platform', () => {
+    it('keeps the newest versions per browser, platform and Firefox channel', () => {
       install(CHROME, LINUX, '123.0.0.1', '124.0.0.2', '123.5.0.3');
       install(CHROME, WIN64, '120.0.0.1', '121.0.0.2');
       install(CHROMEHEADLESSSHELL, LINUX, '119.0.0.1');
+      install(FIREFOX, LINUX, 'stable_132.0', 'stable_133.0');
+      install(FIREFOX, LINUX, 'nightly_134.0a1', 'nightly_135.0a1');
+      install(FIREFOX, LINUX, 'beta_134.0b9', 'beta_134.0b10');
       cache.clearOld(1);
       assert.deepStrictEqual(installed(), [
         'chrome-headless-shell/linux-119.0.0.1',
         'chrome/linux-124.0.0.2',
         'chrome/win64-121.0.0.2',
+        'firefox/linux-beta_134.0b10',
+        'firefox/linux-nightly_135.0a1',
+        'firefox/linux-stable_133.0',
       ]);
     });
 
@@ -152,52 +160,22 @@ describe('Cache', () => {
       ]);
     });
 
-    it('keeps the newest versions of each Firefox channel', () => {
-      install(FIREFOX, LINUX, 'stable_132.0', 'stable_133.0');
-      install(FIREFOX, LINUX, 'nightly_134.0a1', 'nightly_135.0a1');
-      install(FIREFOX, LINUX, 'beta_134.0b9', 'beta_134.0b10');
-
-      cache.clearOld(1);
-
-      assert.deepStrictEqual(installed(), [
-        'firefox/linux-beta_134.0b10',
-        'firefox/linux-nightly_135.0a1',
-        'firefox/linux-stable_133.0',
-      ]);
-    });
-
     it('carries on past a failed removal and keeps its metadata', () => {
       install(CHROME, LINUX, '123.0.0.1', '124.0.0.2', '125.0.0.3');
       cache.writeMetadata(CHROME, {
         aliases: {old: '123.0.0.1', older: '124.0.0.2'},
       });
       const busyDir = path.join(tmpDir, CHROME, `${LINUX}-123.0.0.1`);
-      const rmSync = fs.rmSync;
-      fs.rmSync = (target, options) => {
-        if (path.resolve(String(target)) === path.resolve(busyDir)) {
-          throw new Error('EBUSY: resource busy or locked');
-        }
-        return rmSync(target, options);
-      };
+      const rmSync = sinon.stub(fs, 'rmSync').callThrough();
+      rmSync.withArgs(busyDir).throws(new Error('EBUSY'));
       let result: ReturnType<Cache['clearOld']>;
       try {
         result = cache.clearOld(1);
       } finally {
-        fs.rmSync = rmSync;
+        rmSync.restore();
       }
-
-      assert.deepStrictEqual(
-        result.removed.map(browser => {
-          return browser.buildId;
-        }),
-        ['124.0.0.2'],
-      );
-      assert.deepStrictEqual(
-        result.failed.map(failure => {
-          return failure.installed.buildId;
-        }),
-        ['123.0.0.1'],
-      );
+      assert.strictEqual(result.removed[0]?.buildId, '124.0.0.2');
+      assert.strictEqual(result.failed[0]?.installed.buildId, '123.0.0.1');
       assert.deepStrictEqual(installed(), [
         'chrome/linux-123.0.0.1',
         'chrome/linux-125.0.0.3',

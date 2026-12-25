@@ -526,6 +526,9 @@ export class CLI {
                   `Failed to remove ${installed.browser}@${installed.buildId} (${installed.platform}): ${error instanceof Error ? error.message : String(error)}`,
                 );
               }
+              if (failed.length > 0) {
+                process.exitCode = 1;
+              }
             },
           );
         },
