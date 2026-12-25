@@ -228,6 +228,76 @@ describe('waittask specs', function () {
         'Cannot poll with non-positive interval',
       );
     });
+    for (const polling of ['raf', 'mutation', 10] as const) {
+      it(`should reject when the predicate throws on the first ${polling} poll`, async () => {
+        const {page} = await getTestState();
+
+        const error = await Promise.race([
+          page
+            .waitForFunction(
+              () => {
+                throw new Error('oh my');
+              },
+              {polling},
+            )
+            .catch(error_ => {
+              return error_;
+            }),
+          createTimeout(1000, 'hung'),
+        ]);
+        expect(error).toBeInstanceOf(Error);
+        expect(error).not.toBeInstanceOf(TimeoutError);
+        expect(error.message).toBe('Waiting failed');
+        expect((error.cause as Error).message).toContain('oh my');
+      });
+      it(`should reject when the predicate throws on a later ${polling} poll`, async () => {
+        const {page} = await getTestState();
+
+        let done = false;
+        const task = page
+          .waitForFunction(
+            () => {
+              const calls = ((globalThis as any).__calls =
+                ((globalThis as any).__calls ?? 0) + 1);
+              if (calls === 2) {
+                throw new Error('oh my, later');
+              }
+              return calls >= 4;
+            },
+            {polling, timeout: 5000},
+          )
+          .catch(error_ => {
+            return error_;
+          })
+          .finally(() => {
+            done = true;
+          });
+        // The mutation poller only runs the predicate again as the DOM changes.
+        while (polling === 'mutation' && !done) {
+          await page.evaluate(() => {
+            document.body.append(document.createElement('div'));
+          });
+          await createTimeout(10);
+        }
+        const error = await Promise.race([task, createTimeout(1000, 'hung')]);
+        expect(error).toBeInstanceOf(Error);
+        expect(error).not.toBeInstanceOf(TimeoutError);
+        expect(error.message).toBe('Waiting failed');
+        expect((error.cause as Error).message).toContain('oh my, later');
+        // Nothing runs the predicate after it threw.
+        await page.evaluate(async () => {
+          document.body.append(document.createElement('div'));
+          await new Promise(resolve => {
+            setTimeout(resolve, 100);
+          });
+        });
+        expect(
+          await page.evaluate(() => {
+            return (globalThis as any).__calls;
+          }),
+        ).toBe(2);
+      });
+    }
     it('should return the success value as a JSHandle', async () => {
       const {page} = await getTestState();
 
