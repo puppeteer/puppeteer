@@ -1419,4 +1419,66 @@ describe('CdpTarget', function () {
       expect(targetIds(h.browser.targets())).not.toContain('sw-1');
     });
   });
+
+  describe('page initialization failure', () => {
+    it('should retry page() after page initialization fails', async () => {
+      const h = createHarness();
+      await h.attach();
+      h.attachTab('main');
+      await h.flush();
+
+      let shouldFail = true;
+      h.transport.errorFor = msg => {
+        if (
+          msg.method === 'Network.enable' &&
+          msg.sessionId === 'session-page-main' &&
+          shouldFail
+        ) {
+          shouldFail = false;
+          return 'Network.enable timed out';
+        }
+        return undefined;
+      };
+
+      const pageTarget = findTarget(h, 'page-main');
+      await expect(pageTarget.page()).rejects.toThrow(
+        'Network.enable timed out',
+      );
+
+      const page = await pageTarget.page();
+      expect(page).toBeTruthy();
+      expect(page!.isClosed()).toBe(false);
+      expect(await pageTarget.asPage()).toBe(page);
+    });
+
+    it('should retry asPage() after page initialization fails', async () => {
+      const h = createHarness();
+      await h.attach();
+      h.attachTab('main');
+      await h.flush();
+
+      let shouldFail = true;
+      h.transport.errorFor = msg => {
+        if (
+          msg.method === 'Network.enable' &&
+          msg.sessionId === 'session-page-main' &&
+          shouldFail
+        ) {
+          shouldFail = false;
+          return 'Network.enable timed out';
+        }
+        return undefined;
+      };
+
+      const pageTarget = findTarget(h, 'page-main');
+      await expect(pageTarget.asPage()).rejects.toThrow(
+        'Network.enable timed out',
+      );
+
+      const page = await pageTarget.asPage();
+      expect(page).toBeTruthy();
+      expect(page.isClosed()).toBe(false);
+      expect(await pageTarget.page()).toBe(page);
+    });
+  });
 });

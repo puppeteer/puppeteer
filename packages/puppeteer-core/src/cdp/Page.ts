@@ -135,20 +135,24 @@ export class CdpPage extends Page {
     logger: Logger,
   ): Promise<CdpPage> {
     const page = new CdpPage(client, target, logger);
-    await page.#initialize();
-    if (defaultViewport) {
-      try {
-        await page.setViewport(defaultViewport);
-      } catch (err) {
-        if (isErrorLike(err) && isTargetClosedError(err)) {
-          page.logger?.(DEBUG_PREFIXES.error)?.(err);
-        } else {
-          // The page cannot be used. Remove it so that the tab target does
-          // not give it to other targets.
-          page.#tabTarget._removeTabPage(page);
-          throw err;
+    try {
+      await page.#initialize();
+      if (defaultViewport) {
+        try {
+          await page.setViewport(defaultViewport);
+        } catch (err) {
+          if (isErrorLike(err) && isTargetClosedError(err)) {
+            page.logger?.(DEBUG_PREFIXES.error)?.(err);
+          } else {
+            throw err;
+          }
         }
       }
+    } catch (err) {
+      // The page cannot be used. Remove it so that the tab target does
+      // not give it to other targets, and clean up its listeners.
+      page.#markClosed();
+      throw err;
     }
     return page;
   }
