@@ -137,6 +137,8 @@ export abstract class BrowserLauncher {
       handleSIGINT = true,
       handleSIGTERM = true,
       handleSIGHUP = true,
+      handleExit = true,
+      pipe = false,
       acceptInsecureCerts = false,
       networkEnabled = true,
       issuesEnabled = true,
@@ -166,6 +168,12 @@ export abstract class BrowserLauncher {
       blocklist,
       protocol,
     });
+
+    if (!handleExit && pipe) {
+      throw new Error(
+        '`handleExit: false` cannot be used with `pipe: true` because the pipe transport ends when the Node process exits. Reconnect with the WebSocket endpoint from `browser.wsEndpoint()`.',
+      );
+    }
 
     if (protocol === 'webDriverBiDi' && options.targetFilter) {
       throw new UnsupportedOperation(
@@ -218,6 +226,15 @@ export abstract class BrowserLauncher {
       );
     }
 
+    if (!handleExit && usePipe) {
+      await this.cleanUserDataDir(launchArgs.userDataDir, {
+        isTemp: launchArgs.isTempUserDataDir,
+      });
+      throw new Error(
+        '`handleExit: false` cannot be used with `pipe: true` because the pipe transport ends when the Node process exits. Reconnect with the WebSocket endpoint from `browser.wsEndpoint()`.',
+      );
+    }
+
     let removeTempUserDataDirOnExit: (() => void) | undefined;
 
     let browserProcess: ReturnType<typeof launch>;
@@ -228,6 +245,7 @@ export abstract class BrowserLauncher {
         handleSIGHUP,
         handleSIGTERM,
         handleSIGINT,
+        handleExit,
         dumpio,
         env,
         pipe: usePipe,
@@ -239,9 +257,13 @@ export abstract class BrowserLauncher {
       // Register after @puppeteer/browsers has installed its process-exit
       // dispatcher. That dispatcher kills the browser before this synchronous
       // fallback removes the profile directory.
-      removeTempUserDataDirOnExit = launchArgs.isTempUserDataDir
-        ? registerProcessExitCleanup(launchArgs.userDataDir, this.#logger)
-        : undefined;
+      // When the browser is meant to outlive the Node process, the temporary
+      // profile must not be removed on process exit: the browser is still
+      // using it.
+      removeTempUserDataDirOnExit =
+        launchArgs.isTempUserDataDir && handleExit
+          ? registerProcessExitCleanup(launchArgs.userDataDir, this.#logger)
+          : undefined;
     } catch (error) {
       removeTempUserDataDirOnExit?.();
       await this.cleanUserDataDir(launchArgs.userDataDir, {

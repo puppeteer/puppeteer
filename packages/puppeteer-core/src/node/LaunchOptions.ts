@@ -86,6 +86,36 @@ export interface LaunchOptions extends ConnectOptions {
    */
   handleSIGHUP?: boolean;
   /**
+   * Close the browser process when the Node process exits.
+   *
+   * @remarks
+   * Set this to `false` together with {@link LaunchOptions.handleSIGINT},
+   * {@link LaunchOptions.handleSIGTERM}, and {@link LaunchOptions.handleSIGHUP}
+   * set to `false` to keep the browser running after the script exits. Save
+   * {@link https://pptr.dev/api/puppeteer.browser.wsendpoint | browser.wsEndpoint()}
+   * and reconnect later with
+   * {@link https://pptr.dev/api/puppeteer.puppeteernode.connect | puppeteer.connect()}.
+   * Call `browser.disconnect()` rather than `browser.close()` before the
+   * script exits.
+   *
+   * Use an explicit {@link LaunchOptions.userDataDir}. A temporary profile is
+   * not removed when the Node process exits while the browser is still running,
+   * and the caller owns that directory.
+   *
+   * This option is incompatible with {@link LaunchOptions.pipe}: pipe transport
+   * ends when the parent process exits. Reconnect using the WebSocket endpoint.
+   *
+   * Firefox reconnect requires `protocol: 'webDriverBiDi'` because the saved
+   * endpoint is a BiDi session URL.
+   *
+   * Keep the WebSocket endpoint private. The caller is responsible for calling
+   * `browser.close()` from an owner process when the browser is no longer
+   * needed.
+   *
+   * @defaultValue `true`
+   */
+  handleExit?: boolean;
+  /**
    * Maximum time in milliseconds to wait for the browser to start.
    * Pass `0` to disable the timeout.
    * @defaultValue `30_000` (30 seconds).

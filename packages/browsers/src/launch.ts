@@ -183,6 +183,32 @@ export interface LaunchOptions {
    */
   handleSIGHUP?: boolean;
   /**
+   * Whether to kill the browser process when the Node process exits.
+   *
+   * @remarks
+   * Set this to `false` together with {@link LaunchOptions.handleSIGINT},
+   * {@link LaunchOptions.handleSIGTERM}, and {@link LaunchOptions.handleSIGHUP}
+   * set to `false` when the browser should keep running after the Node script
+   * exits. The child process and its stdio streams are unreferenced so the
+   * script can exit naturally. Reconnect later using the WebSocket endpoint
+   * printed by the browser.
+   *
+   * Provide an explicit user data directory. A temporary profile is not
+   * cleaned up when the Node process exits while the browser is still running.
+   *
+   * This option is incompatible with {@link LaunchOptions.pipe}: pipe
+   * transport ends when the parent process exits. Use the WebSocket endpoint.
+   *
+   * Firefox prints a WebDriver BiDi endpoint. Reconnect with
+   * `protocol: 'webDriverBiDi'`.
+   *
+   * On Windows, also set {@link LaunchOptions.detached} to `true` so the
+   * browser is not tied to the parent console.
+   *
+   * @defaultValue `true`.
+   */
+  handleExit?: boolean;
+  /**
    * Whether to spawn process in the {@link https://nodejs.org/api/child_process.html#optionsdetached | detached}
    * mode.
    *
@@ -335,6 +361,7 @@ export class Process {
     opts.handleSIGINT ??= true;
     opts.handleSIGTERM ??= true;
     opts.handleSIGHUP ??= true;
+    opts.handleExit ??= true;
     // On non-windows platforms, `detached: true` makes child process a
     // leader of a new process group, making it possible to kill child
     // process tree with `.kill(-pid)` command. @see
@@ -383,7 +410,16 @@ export class Process {
       this.#browserProcess.stderr?.pipe(process.stderr);
       this.#browserProcess.stdout?.pipe(process.stdout);
     }
-    subscribeToProcessEvent('exit', this.#onDriverProcessExit);
+    if (opts.handleExit) {
+      subscribeToProcessEvent('exit', this.#onDriverProcessExit);
+    } else {
+      // Let the browser outlive the Node process. Unreference the child and
+      // its stdio streams so they do not keep the event loop alive.
+      this.#browserProcess.unref();
+      for (const stream of this.#browserProcess.stdio) {
+        (stream as unknown as {unref?: () => void} | null)?.unref?.();
+      }
+    }
     if (opts.handleSIGINT) {
       subscribeToProcessEvent('SIGINT', this.#onDriverProcessSignal);
     }

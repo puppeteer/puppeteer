@@ -4,11 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import assert from 'node:assert';
+import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import {mkdtemp, readFile, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type {TLSSocket} from 'node:tls';
+import {fileURLToPath} from 'node:url';
 
 import expect from 'expect';
 import {TimeoutError} from 'puppeteer';
@@ -651,6 +653,197 @@ describe('Launcher specs', function () {
         controller.abort();
         await closed;
         await close();
+      });
+    });
+
+    describe('handleExit', function () {
+      this.timeout(60_000);
+
+      function pidAlive(pid: number): boolean {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
+      async function waitForPidExit(
+        pid: number,
+        timeoutMs = 10_000,
+      ): Promise<boolean> {
+        const start = Date.now();
+        while (Date.now() - start < timeoutMs) {
+          if (!pidAlive(pid)) {
+            return true;
+          }
+          await new Promise(resolve => {
+            return setTimeout(resolve, 50);
+          });
+        }
+        return !pidAlive(pid);
+      }
+
+      async function runLauncherScript(
+        script: string,
+        timeoutMs = 30_000,
+      ): Promise<{status: number | null; stderr: string}> {
+        return await new Promise((resolve, reject) => {
+          const child = spawn(
+            process.execPath,
+            ['--input-type=module', '-e', script],
+            {
+              cwd: path.resolve(
+                fileURLToPath(new URL('../..', import.meta.url)),
+              ),
+              env: process.env,
+              stdio: ['ignore', 'pipe', 'pipe'],
+            },
+          );
+          let stderr = '';
+          child.stderr?.on('data', chunk => {
+            stderr += String(chunk);
+          });
+          const timer = setTimeout(() => {
+            child.kill('SIGKILL');
+            reject(new Error(`launcher script timed out after ${timeoutMs}ms`));
+          }, timeoutMs);
+          child.on('error', error => {
+            clearTimeout(timer);
+            reject(error);
+          });
+          child.on('exit', status => {
+            clearTimeout(timer);
+            resolve({status, stderr});
+          });
+        });
+      }
+
+      it('kills the browser when the launcher process exits by default', async () => {
+        const {defaultBrowserOptions, puppeteer} = await getTestState({
+          skipLaunch: true,
+        });
+        const tmpDir = await mkdtemp(TMP_FOLDER);
+        const pidFile = path.join(tmpDir, 'pid.txt');
+        const userDataDir = await mkdtemp(TMP_FOLDER);
+        const executablePath =
+          defaultBrowserOptions.executablePath ??
+          (await puppeteer.executablePath());
+        const puppeteerEntry = fileURLToPath(
+          new URL(
+            '../../packages/puppeteer/lib/puppeteer/puppeteer.js',
+            import.meta.url,
+          ),
+        );
+        try {
+          const script = `
+            import fs from 'node:fs';
+            import puppeteer from ${JSON.stringify(puppeteerEntry)};
+            const browser = await puppeteer.launch(${JSON.stringify({
+              executablePath,
+              args: defaultBrowserOptions.args ?? [],
+              headless: defaultBrowserOptions.headless,
+              userDataDir,
+              pipe: false,
+            })});
+            fs.writeFileSync(${JSON.stringify(pidFile)}, String(browser.process()?.pid ?? ''));
+            await browser.disconnect();
+            process.exit(0);
+          `;
+          const result = await runLauncherScript(script);
+          if (result.status !== 0) {
+            throw new Error(
+              `launcher exited ${result.status}: ${result.stderr}`,
+            );
+          }
+          const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+          expect(pid).toBeGreaterThan(0);
+          expect(await waitForPidExit(pid)).toBe(true);
+        } finally {
+          rmSync(userDataDir);
+          rmSync(tmpDir);
+        }
+      });
+
+      it('keeps Chrome alive and reconnects after the launcher exits', async function () {
+        const {defaultBrowserOptions, puppeteer, isFirefox} =
+          await getTestState({
+            skipLaunch: true,
+          });
+        const protocol = defaultBrowserOptions.protocol;
+        if (isFirefox) {
+          this.skip();
+        }
+        if (defaultBrowserOptions.pipe) {
+          this.skip();
+        }
+
+        const tmpDir = await mkdtemp(TMP_FOLDER);
+        const pidFile = path.join(tmpDir, 'pid.txt');
+        const endpointFile = path.join(tmpDir, 'endpoint.txt');
+        const userDataDir = await mkdtemp(TMP_FOLDER);
+        const executablePath =
+          defaultBrowserOptions.executablePath ??
+          (await puppeteer.executablePath());
+        const puppeteerEntry = fileURLToPath(
+          new URL(
+            '../../packages/puppeteer/lib/puppeteer/puppeteer.js',
+            import.meta.url,
+          ),
+        );
+        let browserPid = 0;
+        try {
+          const script = `
+            import fs from 'node:fs';
+            import puppeteer from ${JSON.stringify(puppeteerEntry)};
+            const browser = await puppeteer.launch(${JSON.stringify({
+              executablePath,
+              args: defaultBrowserOptions.args ?? [],
+              headless: defaultBrowserOptions.headless,
+              userDataDir,
+              pipe: false,
+              handleExit: false,
+              handleSIGINT: false,
+              handleSIGTERM: false,
+              handleSIGHUP: false,
+            })});
+            fs.writeFileSync(${JSON.stringify(pidFile)}, String(browser.process()?.pid ?? ''));
+            fs.writeFileSync(${JSON.stringify(endpointFile)}, browser.wsEndpoint());
+            await browser.disconnect();
+          `;
+          const result = await runLauncherScript(script);
+          if (result.status !== 0) {
+            throw new Error(
+              `launcher exited ${result.status}: ${result.stderr}`,
+            );
+          }
+          browserPid = Number(fs.readFileSync(pidFile, 'utf8'));
+          expect(browserPid).toBeGreaterThan(0);
+          expect(pidAlive(browserPid)).toBe(true);
+          expect(fs.readdirSync(userDataDir).length).toBeGreaterThan(0);
+
+          const endpoint = fs.readFileSync(endpointFile, 'utf8');
+          using remote = await puppeteer.connect({
+            browserWSEndpoint: endpoint,
+            protocol,
+          });
+          const page = await remote.newPage();
+          expect(
+            await page.evaluate(() => {
+              return 2 + 2;
+            }),
+          ).toBe(4);
+          await remote.close();
+          expect(await waitForPidExit(browserPid)).toBe(true);
+        } finally {
+          if (browserPid && pidAlive(browserPid)) {
+            try {
+              process.kill(browserPid, 'SIGKILL');
+            } catch {}
+          }
+          rmSync(userDataDir);
+          rmSync(tmpDir);
+        }
       });
     });
 
