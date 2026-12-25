@@ -193,6 +193,44 @@ describe('Query handler tests', function () {
           }),
         ).toBe('a b');
       });
+      it('should clear caches when form values are changed by a script', async () => {
+        const {page} = await getTestState();
+
+        await page.setContent(
+          html`<form>
+            <input value="input-old" />
+            <textarea>textarea-old</textarea>
+            <select>
+              <option value="select-old"></option>
+              <option value="select-new"></option>
+            </select>
+          </form>`,
+        );
+        const names = ['input', 'textarea', 'select'];
+        for (const name of names) {
+          expect(await page.$(`text/${name}-old`)).toBeTruthy();
+          expect(await page.$(`text/${name}-new`)).toBeNull();
+        }
+
+        await page.evaluate(names => {
+          for (const name of names) {
+            const control = document.querySelector(name) as HTMLInputElement;
+            control.value = `${name}-new`;
+          }
+        }, names);
+        for (const name of names) {
+          expect(await page.$(`text/${name}-old`)).toBeNull();
+          expect(await page.$(`text/${name}-new`)).toBeTruthy();
+        }
+
+        await page.$eval('form', form => {
+          form.reset();
+        });
+        for (const name of names) {
+          expect(await page.$(`text/${name}-old`)).toBeTruthy();
+          expect(await page.$(`text/${name}-new`)).toBeNull();
+        }
+      });
       it('should clear caches', async () => {
         const {page} = await getTestState();
 

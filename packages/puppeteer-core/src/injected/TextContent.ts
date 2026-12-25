@@ -55,6 +55,10 @@ export interface TextContent {
   // Contains the full text of the node with collapsed whitespace. Computed on
   // demand by `createNormalizedTextContent`.
   normalized?: string;
+  // Contains the form controls below (or at) the node with the values used in
+  // `full`. Changing a value does not trigger mutation observers and, if done by
+  // a script, does not dispatch any events, so it has to be checked on use.
+  controls: Array<[control: NonTrivialValueNode, value: string]>;
 }
 
 const ASCII_WHITESPACE = /[ \t\r\n\f]+/g;
@@ -116,9 +120,18 @@ const getTextChangeObserver = () => {
 export const createTextContent = (root: Node): TextContent => {
   let value = textContentCache.get(root);
   if (value) {
-    return value;
+    let stale = false;
+    for (const [control, controlValue] of value.controls) {
+      if (control.value !== controlValue) {
+        eraseFromCache(control);
+        stale = true;
+      }
+    }
+    if (!stale) {
+      return value;
+    }
   }
-  value = {full: '', immediate: []};
+  value = {full: '', immediate: [], controls: []};
   if (!isSuitableNodeForTextMatching(root)) {
     return value;
   }
@@ -127,14 +140,7 @@ export const createTextContent = (root: Node): TextContent => {
   if (isNonTrivialValueNode(root)) {
     value.full = root.value;
     value.immediate.push(root.value);
-
-    root.addEventListener(
-      'input',
-      event => {
-        eraseFromCache(event.target as HTMLInputElement);
-      },
-      {once: true, capture: true},
-    );
+    value.controls.push([root, root.value]);
   } else {
     for (let child = root.firstChild; child; child = child.nextSibling) {
       if (child.nodeType === Node.TEXT_NODE) {
@@ -147,14 +153,18 @@ export const createTextContent = (root: Node): TextContent => {
       }
       currentImmediate = '';
       if (child.nodeType === Node.ELEMENT_NODE) {
-        value.full += createTextContent(child).full;
+        const childContent = createTextContent(child);
+        value.full += childContent.full;
+        value.controls.push(...childContent.controls);
       }
     }
     if (currentImmediate) {
       value.immediate.push(currentImmediate);
     }
     if (root instanceof Element && root.shadowRoot) {
-      value.full += createTextContent(root.shadowRoot).full;
+      const shadowContent = createTextContent(root.shadowRoot);
+      value.full += shadowContent.full;
+      value.controls.push(...shadowContent.controls);
     }
 
     if (!observedNodes.has(root)) {
