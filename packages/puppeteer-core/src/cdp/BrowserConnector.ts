@@ -36,6 +36,7 @@ export async function _connectToCdpBrowser(
     slowMo = 0,
     protocolTimeout,
     handleDevToolsAsPage,
+    forcePopupPages,
     idGenerator = createIncrementalIdGenerator(),
     blocklist,
     allowlist,
@@ -77,6 +78,7 @@ export async function _connectToCdpBrowser(
     blocklist,
     allowlist,
     log,
+    forcePopupPages,
   );
   return browser;
 }

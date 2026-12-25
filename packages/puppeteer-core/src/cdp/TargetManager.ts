@@ -21,8 +21,7 @@ import {DisposableStack} from '../util/disposable.js';
 
 import {CdpCDPSession} from './CdpSession.js';
 import type {Connection} from './Connection.js';
-import type {CdpTarget} from './Target.js';
-import {InitializationStatus} from './Target.js';
+import {type CdpTarget, InitializationStatus, PageTarget} from './Target.js';
 import type {TargetManagerEvents} from './TargetManageEvents.js';
 import {TargetManagerEvent} from './TargetManageEvents.js';
 
@@ -112,6 +111,11 @@ export class TargetManager
   // done. It indicates whethere we are running the initial auto-attach step or
   // if we are handling targets after that.
   #initialAttachDone = false;
+  #popupGates = new Map<
+    string,
+    {ready: Deferred<void>; resumed: Promise<void>}
+  >();
+  readonly #forcePopupPages: boolean;
   #blocklist: Array<{pattern: URLPattern; rule: string}> = [];
   #allowlist: Array<{pattern: URLPattern; rule: string}> = [];
   /**
@@ -134,6 +138,7 @@ export class TargetManager
     blocklist?: string[],
     allowlist?: string[],
     logger?: Logger,
+    forcePopupPages = false,
   ) {
     super(undefined, logger);
     if (blocklist?.length && allowlist?.length) {
@@ -141,6 +146,7 @@ export class TargetManager
     }
 
     this.#connection = connection;
+    this.#forcePopupPages = forcePopupPages;
     this.#targetFilterCallback = targetFilterCallback;
     this.#targetFactory = targetFactory;
     this.#waitForInitiallyDiscoveredTargets = waitForInitiallyDiscoveredTargets;
@@ -185,6 +191,37 @@ export class TargetManager
     await this.#initializeDeferred.valueOrThrow();
   }
 
+  #pausePopup(targetId: string, session: CdpCDPSession) {
+    const ready = Deferred.create<void>({
+      timeout: 1000,
+      message: 'Timed out creating popup page',
+    });
+    const wait = ready.valueOrThrow().catch(error => {
+      this.#logger?.(DEBUG_PREFIXES.error)?.(error);
+    });
+    const resumed = wait
+      .then(() => {
+        return session.send('Runtime.runIfWaitingForDebugger', undefined, {
+          timeout: 1000,
+        });
+      })
+      .catch(error => {
+        this.#logger?.(DEBUG_PREFIXES.error)?.(error);
+      })
+      .finally(() => {
+        this.#popupGates.delete(targetId);
+      });
+    this.#popupGates.set(targetId, {ready, resumed});
+    return {ready, resumed};
+  }
+
+  releasePopupGate(targetId: string): Promise<void> | undefined {
+    // Closing a paused popup before resume can block the opener's window.open.
+    const gate = this.#popupGates.get(targetId);
+    gate?.ready.resolve();
+    return gate?.resumed;
+  }
+
   addToIgnoreTarget(targetId: string): void {
     this.#ignoredTargets.add(targetId);
   }
@@ -194,6 +231,9 @@ export class TargetManager
   }
 
   dispose(): void {
+    for (const {ready} of this.#popupGates.values()) {
+      ready.resolve();
+    }
     this.#subscriptions.dispose();
     this.#removeAttachmentListeners(this.#connection);
   }
@@ -265,10 +305,12 @@ export class TargetManager
   #silentDetach = async (
     session: CdpCDPSession,
     parentSession: Connection | CDPSession,
+    resumed?: Promise<void>,
   ): Promise<void> => {
-    await session.send('Runtime.runIfWaitingForDebugger').catch(error => {
-      this.#logger?.(DEBUG_PREFIXES.error)?.(error);
-    });
+    await (resumed ??
+      session.send('Runtime.runIfWaitingForDebugger').catch(error => {
+        this.#logger?.(DEBUG_PREFIXES.error)?.(error);
+      }));
     // We don't use `session.detach()` because that dispatches all commands on
     // the connection instead of the parent session.
     await parentSession
@@ -315,6 +357,7 @@ export class TargetManager
   };
 
   #onTargetDestroyed = (event: Protocol.Target.TargetDestroyedEvent) => {
+    void this.releasePopupGate(event.targetId);
     const targetInfo = this.#discoveredTargetsByTargetId.get(event.targetId);
     this.#discoveredTargetsByTargetId.delete(event.targetId);
     this.#finishInitializationIfReady(event.targetId);
@@ -483,12 +526,26 @@ export class TargetManager
 
     const parentTarget = this.#getParentTarget(parentSession);
 
+    // For popups with opener access, the page's resume command releases
+    // navigation even when the tab attachment reports the debugger wait.
+    const popupGate =
+      !isExistingTarget &&
+      this.#forcePopupPages &&
+      this.#initialAttachDone &&
+      target instanceof PageTarget &&
+      targetInfo.type === 'page' &&
+      targetInfo.openerId &&
+      targetInfo.canAccessOpener &&
+      !targetInfo.subtype
+        ? this.#pausePopup(targetInfo.targetId, session)
+        : undefined;
     if (this.#targetFilterCallback && !this.#targetFilterCallback(target)) {
+      popupGate?.ready.resolve();
       this.#ignoredTargets.add(targetInfo.targetId);
       if (parentTarget?.type() === 'tab') {
         this.#finishInitializationIfReady(parentTarget._targetId);
       }
-      await this.#silentDetach(session, parentSession);
+      await this.#silentDetach(session, parentSession, popupGate?.resumed);
       return;
     }
 
@@ -506,7 +563,9 @@ export class TargetManager
       session.setTarget(target);
       this.#attachedTargetsBySessionId.set(session.id(), target);
     } else {
-      target._initialize();
+      if (!popupGate || popupGate.ready.finished()) {
+        target._initialize();
+      }
       this.#attachedTargetsByTargetId.set(targetInfo.targetId, target);
       this.#attachedTargetsBySessionId.set(session.id(), target);
     }
@@ -523,6 +582,21 @@ export class TargetManager
     }
 
     this.#networkConditionsSessions.set(session, targetInfo);
+
+    if (
+      popupGate &&
+      target instanceof PageTarget &&
+      !popupGate.ready.finished()
+    ) {
+      void target
+        ._initializePopup(popupGate.resumed)
+        .catch(error => {
+          this.#logger?.(DEBUG_PREFIXES.error)?.(error);
+        })
+        .finally(() => {
+          popupGate.ready.resolve();
+        });
+    }
 
     // The browser might be shutting down here, so we
     // ignore potential errors.
@@ -544,7 +618,7 @@ export class TargetManager
           }
         }),
       this.#maybeSetupNetworkConditions(session, targetInfo),
-      session.send('Runtime.runIfWaitingForDebugger'),
+      popupGate?.resumed ?? session.send('Runtime.runIfWaitingForDebugger'),
     ]).catch(error => {
       this.#logger?.(DEBUG_PREFIXES.error)?.(error);
     });
