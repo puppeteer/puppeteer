@@ -131,13 +131,21 @@ export class CdpTarget extends Target {
     }
     if (!this._asPagePromise) {
       const session = this._session();
-      this._asPagePromise = (
+      const asPagePromise = (
         session
           ? Promise.resolve(session)
           : this._sessionFactory()(/* isAutoAttachEmulated=*/ false)
-      ).then(client => {
-        return CdpPage._create(client, this, null, this.#logger);
-      });
+      )
+        .then(client => {
+          return CdpPage._create(client, this, null, this.#logger);
+        })
+        .catch(error => {
+          if (this._asPagePromise === asPagePromise) {
+            this._asPagePromise = undefined;
+          }
+          throw error;
+        });
+      this._asPagePromise = asPagePromise;
     }
     return (await this._asPagePromise) ?? null;
   }
@@ -547,18 +555,26 @@ export class PageTarget extends CdpTarget {
     this._adoptExistingPage();
     if (!this.pagePromise) {
       const session = this._session();
-      this.pagePromise = (
+      const pagePromise = (
         session
           ? Promise.resolve(session)
           : this._sessionFactory()(/* isAutoAttachEmulated=*/ false)
-      ).then(client => {
-        return CdpPage._create(
-          client,
-          this,
-          this.#defaultViewport ?? null,
-          this.logger,
-        );
-      });
+      )
+        .then(client => {
+          return CdpPage._create(
+            client,
+            this,
+            this.#defaultViewport ?? null,
+            this.logger,
+          );
+        })
+        .catch(error => {
+          if (this.pagePromise === pagePromise) {
+            this.pagePromise = undefined;
+          }
+          throw error;
+        });
+      this.pagePromise = pagePromise;
     }
     return (await this.pagePromise) ?? null;
   }
