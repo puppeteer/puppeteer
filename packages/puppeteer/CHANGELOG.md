@@ -1,5 +1,20 @@
 # Changelog
 
+## [26.4.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-v26.3.0...puppeteer-v26.4.0) (2026-12-25)
+
+
+### 🛠️ Fixes
+
+* **browsers:** use the configured downloadBaseUrl in the install command ([#16051](https://github.com/puppeteer/puppeteer/issues/16051)) ([189b479](https://github.com/puppeteer/puppeteer/commit/189b47945dfbb6d09a574ebcb862304e8ce1118d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @puppeteer/browsers bumped from 3.3.3 to 3.3.4
+    * puppeteer-core bumped from 26.3.0 to 26.4.0
+
 ## [26.3.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-v26.2.0...puppeteer-v26.3.0) (2026-12-17)
 
 
