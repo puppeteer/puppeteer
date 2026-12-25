@@ -32,7 +32,9 @@ class MockCDPSession extends EventEmitter<CDPSessionEvents> {
   ) {
     super();
   }
-  async send(method: string): Promise<any> {
+  readonly sent: Array<{method: string; params?: unknown}> = [];
+  async send(method: string, params?: unknown): Promise<any> {
+    this.sent.push({method, params});
     return this.responses[method];
   }
   connection() {
@@ -426,6 +428,46 @@ describe('FrameManager', () => {
       const frame = frameManager.frame('late')!;
       expect(frame.client).toBe(session);
       expect(frame.parentFrame()).toBe(frameManager.mainFrame());
+    });
+  });
+
+  describe('preload scripts', () => {
+    it('should add preload scripts to the session that takes over the main frame', async () => {
+      const {frameManager, pageSession, oopifSession} = await setup();
+      const method = 'Page.addScriptToEvaluateOnNewDocument';
+      pageSession.responses[method] = {identifier: 'page'};
+      oopifSession.responses[method] = {identifier: 'oopif'};
+      await frameManager.evaluateOnNewDocument('preload');
+
+      // On prerender activation, the session of the prerendered page takes
+      // over the main frame.
+      const session = new MockCDPSession('prerendered', {
+        [method]: {identifier: 'prerendered'},
+        'Page.getFrameTree': {
+          frameTree: {
+            frame: {
+              id: 'prerendered',
+              loaderId: 'prerendered-loader',
+              url: 'https://main.test/prerendered',
+            },
+          },
+        },
+      });
+      session.pageTarget = {
+        ...pageSession.pageTarget,
+        _targetId: 'prerendered',
+      } as unknown as CdpTarget;
+      await frameManager.swapFrameTree(session as unknown as CdpCDPSession);
+
+      expect(session.sent).toContainEqual({
+        method,
+        params: {source: 'preload'},
+      });
+      await frameManager.removeScriptToEvaluateOnNewDocument('page');
+      expect(session.sent).toContainEqual({
+        method: 'Page.removeScriptToEvaluateOnNewDocument',
+        params: {identifier: 'prerendered'},
+      });
     });
   });
 });
