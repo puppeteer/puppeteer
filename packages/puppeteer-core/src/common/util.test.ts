@@ -280,6 +280,44 @@ describe('util', () => {
       await expect(result).rejects.toThrow('aborted');
     });
 
+    it('preserves the original cause of an already aborted signal', async () => {
+      const cause = new Error('original cause');
+      const reason = new Error('aborted', {cause});
+      await expect(
+        firstValueFrom(fromAbortSignal(AbortSignal.abort(reason))),
+      ).rejects.toBe(reason);
+      expect(reason.cause).toBe(cause);
+    });
+
+    it('preserves the original cause when aborted after subscribing', async () => {
+      const cause = new Error('original cause');
+      const reason = new Error('aborted', {cause});
+      const controller = new AbortController();
+      const result = firstValueFrom(
+        fromAbortSignal(controller.signal, new Error('operation')),
+      );
+      controller.abort(reason);
+      await expect(result).rejects.toBe(reason);
+      expect(reason.cause).toBe(cause);
+    });
+
+    it('attaches the operation cause if the reason has no cause', async () => {
+      const cause = new Error('operation');
+      const reason = new Error('aborted');
+      await expect(
+        firstValueFrom(fromAbortSignal(AbortSignal.abort(reason), cause)),
+      ).rejects.toBe(reason);
+      expect(reason.cause).toBe(cause);
+    });
+
+    it('does not add an undefined cause to the reason', async () => {
+      const reason = new Error('aborted');
+      await expect(
+        firstValueFrom(fromAbortSignal(AbortSignal.abort(reason))),
+      ).rejects.toBe(reason);
+      expect(Object.hasOwn(reason, 'cause')).toBe(false);
+    });
+
     it('does not emit while the signal is not aborted', async () => {
       const controller = new AbortController();
       await expect(
