@@ -313,7 +313,7 @@ export class CdpMouse extends Mouse {
     y: number,
     options: Readonly<MouseMoveOptions> = {},
   ): Promise<void> {
-    const {steps = 1} = options;
+    const steps = Math.max(1, options.steps ?? 1);
     const from = this.#state.position;
     const to = {x, y};
     for (let i = 1; i <= steps; i++) {
