@@ -79,4 +79,42 @@ describe('Accessibility loaderId', function () {
     using handle = await button.elementHandle();
     expect(handle).toBeNull();
   });
+
+  it('should not resolve an element handle after a page is restored from bfcache', async () => {
+    const {page, server} = await getTestState();
+    await page.goto(server.PREFIX + '/cached/bfcache/index.html');
+    // Assigns backend node IDs in the renderer process of the first page.
+    await page.accessibility.snapshot();
+
+    await page.goto(server.CROSS_PROCESS_PREFIX + '/cached/bfcache/index.html');
+    const snapshot = await page.accessibility.snapshot();
+    const link = snapshot!.children!.find(node => {
+      return node.role === 'link';
+    })!;
+
+    await Promise.all([page.waitForNavigation(), page.goBack()]);
+
+    using handle = await link.elementHandle();
+    expect(handle).toBeNull();
+  });
+
+  it('should not resolve an element handle after a prerendered page activates', async () => {
+    const {page, server} = await getTestState();
+    await page.goto(server.PREFIX + '/prerender/index.html');
+    const snapshot = await page.accessibility.snapshot();
+    const link = snapshot!.children!.find(node => {
+      return node.role === 'link';
+    })!;
+
+    await page.click('button');
+    await Promise.all([page.waitForNavigation(), page.click('a')]);
+    expect(
+      await page.evaluate(() => {
+        return document.querySelector('div')?.innerText;
+      }),
+    ).toBe('true');
+
+    using handle = await link.elementHandle();
+    expect(handle).toBeNull();
+  });
 });

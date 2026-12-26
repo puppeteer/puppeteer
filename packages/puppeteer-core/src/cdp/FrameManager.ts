@@ -175,9 +175,15 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
         this.#logger?.(DEBUG_PREFIXES.error)?.(error);
       });
     });
-    await this.initialize(client, frame);
+    const frameTree = await this.initialize(client, frame);
     await this.#networkManager.addClient(client);
     if (frame) {
+      if (frameTree) {
+        // The prerendered document is already loaded, so Chrome does not send
+        // the `init` lifecycle event for it. A LifecycleWatcher resolves when
+        // the loader ID changes, so only update it after the swap is complete.
+        frame._loaderId = frameTree.frame.loaderId;
+      }
       frame.emit(FrameEvent.FrameSwappedByActivation, undefined);
     }
   }
@@ -303,7 +309,14 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
     }
   }
 
-  async initialize(client: CDPSession, frame?: CdpFrame | null): Promise<void> {
+  /**
+   * Returns the frame tree of the client, or `undefined` if the target is
+   * closed.
+   */
+  async initialize(
+    client: CDPSession,
+    frame?: CdpFrame | null,
+  ): Promise<Protocol.Page.FrameTree | undefined> {
     try {
       this.#frameTreeHandled?.resolve();
       this.#frameTreeHandled = Deferred.create();
@@ -311,12 +324,13 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
       // therefore, it needs to happen synchronously. At the same time we
       // should not start processing execution context and frame events before
       // we received the initial information about the frame tree.
-      await Promise.all([
+      const [, , frameTree] = await Promise.all([
         this.#networkManager.addClient(client),
         client.send('Page.enable'),
         client.send('Page.getFrameTree').then(({frameTree}) => {
           this.#handleFrameTree(client, frameTree);
           this.#frameTreeHandled?.resolve();
+          return frameTree;
         }),
         client.send('Page.setLifecycleEventsEnabled', {enabled: true}),
         client.send('Runtime.enable').then(() => {
@@ -335,11 +349,12 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
         this.#inputVisualization.clicks &&
           client.send('Page.setInputVisualization', this.#inputVisualization),
       ]);
+      return frameTree;
     } catch (error) {
       this.#frameTreeHandled?.resolve();
       // The target might have been closed before the initialization finished.
       if (isErrorLike(error) && isTargetClosedError(error)) {
-        return;
+        return undefined;
       }
 
       throw error;
@@ -723,6 +738,10 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
       return;
     }
     frame._navigated(framePayload);
+    if (navigationType === 'BackForwardCacheRestore') {
+      // Chrome does not send the `init` lifecycle event for a restored document.
+      frame._loaderId = framePayload.loaderId;
+    }
     this.emit(FrameManagerEvent.FrameNavigated, frame);
     this.emit(FrameManagerEvent.FrameNavigatedNewDocument, frame);
     frame.emit(FrameEvent.FrameNavigated, navigationType);
