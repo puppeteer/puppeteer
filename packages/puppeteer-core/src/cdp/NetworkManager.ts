@@ -88,7 +88,12 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
   #credentials: Credentials | null = null;
   #attemptedAuthentications = new Set<string>();
   #userRequestInterceptionEnabled = false;
-  #protocolRequestInterceptionEnabled?: boolean;
+  /**
+   * Whether every request is intercepted. Without request interception and
+   * credentials the Fetch domain stays enabled for document requests only, to
+   * answer HTTP authentication challenges.
+   */
+  #protocolRequestInterceptionEnabled = false;
   #userCacheDisabled?: boolean;
   #emulatedNetworkConditions?: InternalNetworkConditions;
   #userAgent?: string;
@@ -418,27 +423,23 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
   }
 
   async #applyProtocolRequestInterception(client: CDPSession): Promise<void> {
-    if (this.#protocolRequestInterceptionEnabled === undefined) {
-      return;
-    }
     if (this.#userCacheDisabled === undefined) {
       this.#userCacheDisabled = false;
     }
     try {
-      if (this.#protocolRequestInterceptionEnabled) {
-        await Promise.all([
-          this.#applyProtocolCacheDisabled(client),
-          client.send('Fetch.enable', {
-            handleAuthRequests: true,
-            patterns: [{urlPattern: '*'}],
-          }),
-        ]);
-      } else {
-        await Promise.all([
-          this.#applyProtocolCacheDisabled(client),
-          client.send('Fetch.disable'),
-        ]);
-      }
+      await Promise.all([
+        this.#applyProtocolCacheDisabled(client),
+        client.send('Fetch.enable', {
+          handleAuthRequests: true,
+          // The Fetch domain is always enabled to answer authentication
+          // challenges. Unless every request has to be intercepted, only
+          // document requests are paused, which keeps the overhead to one
+          // paused request per navigation.
+          patterns: this.#protocolRequestInterceptionEnabled
+            ? [{urlPattern: '*'}]
+            : [{urlPattern: '*', resourceType: 'Document'}],
+        }),
+      ]);
     } catch (error) {
       if (this.#canIgnoreError(error)) {
         return;
@@ -517,10 +518,17 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     client: CDPSession,
     event: Protocol.Fetch.AuthRequiredEvent,
   ): void {
-    let response: Protocol.Fetch.AuthChallengeResponse['response'] = 'Default';
-    if (this.#attemptedAuthentications.has(event.requestId)) {
-      response = 'CancelAuth';
-    } else if (this.#credentials) {
+    // An authentication dialog cannot be answered from automation (and is
+    // never shown in headless, where the navigation fails with
+    // net::ERR_INVALID_AUTH_CREDENTIALS instead of returning the 401/407
+    // response). Cancelling the challenge lets the browser render the
+    // response page, so the navigation resolves with the response.
+    let response: Protocol.Fetch.AuthChallengeResponse['response'] =
+      'CancelAuth';
+    if (
+      this.#credentials &&
+      !this.#attemptedAuthentications.has(event.requestId)
+    ) {
       response = 'ProvideCredentials';
       this.#attemptedAuthentications.add(event.requestId);
     }
@@ -549,10 +557,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     client: CDPSession,
     event: Protocol.Fetch.RequestPausedEvent,
   ): void {
-    if (
-      !this.#userRequestInterceptionEnabled &&
-      this.#protocolRequestInterceptionEnabled
-    ) {
+    if (!this.#userRequestInterceptionEnabled) {
       void client
         .send('Fetch.continueRequest', {
           requestId: event.requestId,

@@ -1650,16 +1650,41 @@ describe('network', function () {
       expect(response.status()).toBe(200);
     });
 
-    it('should error if authentication is required but not enabled', async () => {
-      const {page, server} = await getTestState();
+    it('should return the response if interception is on and no credentials are set', async () => {
+      const {page, server, defaultBrowserOptions} = await getTestState();
+      if (defaultBrowserOptions.protocol !== 'cdp') {
+        // BiDi implementations do not cancel the authentication challenge.
+        return;
+      }
+
+      await page.setRequestInterception(true);
+      page.on('request', req => {
+        void req.continue();
+      });
+      // Use unique user/password since Chrome caches credentials per origin.
+      server.setAuth('/empty.html', 'user402', 'pass402');
+      const response = (await page.goto(server.EMPTY_PAGE))!;
+      expect(response.status()).toBe(401);
+    });
+
+    it('should return the response if authentication is required but not enabled', async () => {
+      const {page, server, defaultBrowserOptions} = await getTestState();
 
       server.setAuth('/empty.html', 'user', 'pass');
       let response;
       try {
         response = (await page.goto(server.EMPTY_PAGE))!;
         expect(response.status()).toBe(401);
+        if (defaultBrowserOptions.protocol === 'cdp') {
+          // CDP implementations cancel the authentication challenge, so the
+          // browser renders the 401 response page instead of failing the
+          // navigation with net::ERR_INVALID_AUTH_CREDENTIALS.
+          expect(await page.content()).toContain(
+            'HTTP Error 401 Unauthorized: Access is denied',
+          );
+        }
       } catch (error) {
-        // In headful, an error is thrown instead of 401.
+        // BiDi implementations throw instead of returning the response.
         if (
           !(error as Error).message?.includes(
             'net::ERR_INVALID_AUTH_CREDENTIALS',
@@ -1706,7 +1731,7 @@ describe('network', function () {
         ))!;
         expect(response.status()).toBe(401);
       } catch (error) {
-        // In headful, an error is thrown instead of 401.
+        // BiDi implementations throw instead of returning the response.
         if (
           !(error as Error).message?.includes(
             'net::ERR_INVALID_AUTH_CREDENTIALS',
