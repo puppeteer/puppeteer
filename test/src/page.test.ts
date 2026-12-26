@@ -1331,6 +1331,25 @@ describe('Page', function () {
         errorMessage: 'negative input',
       });
     });
+
+    it('should replace a global that has the same name', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`<input id="search" />`);
+      await page.exposeFunction('search', () => {
+        return 'search';
+      });
+      await page.exposeFunction('print', () => {
+        return 'print';
+      });
+      const result = await page.evaluate(async () => {
+        return [
+          await (globalThis as any).search(),
+          await (globalThis as any).print(),
+        ];
+      });
+      expect(result).toEqual(['search', 'print']);
+    });
   });
 
   describe('Page.removeExposedFunction', function () {

@@ -317,9 +317,10 @@ export function addPageBinding(
 ): void {
   // Depending on the frame loading state either Runtime.evaluate or
   // Page.addScriptToEvaluateOnNewDocument might succeed. Let's check that we
-  // don't re-wrap Puppeteer's binding.
+  // don't re-wrap Puppeteer's binding. Other globals with the same name, such
+  // as `window.print` or an element with that id, have to be replaced.
   // @ts-expect-error: In a different context.
-  if (globalThis[name]) {
+  if (globalThis[name]?.isPuppeteerBinding) {
     return;
   }
 
@@ -363,6 +364,8 @@ export function addPageBinding(
       });
     },
   });
+  // @ts-expect-error: In a different context.
+  globalThis[name].isPuppeteerBinding = true;
 }
 
 /**
