@@ -799,6 +799,12 @@ export class CdpPage extends Page {
     );
   }
 
+  override async setResponseInterception(value: boolean): Promise<void> {
+    return await this.#frameManager.networkManager.setResponseInterception(
+      value,
+    );
+  }
+
   override async setBypassServiceWorker(bypass: boolean): Promise<void> {
     this.#serviceWorkerBypassed = bypass;
     return await this.#primaryTargetClient.send(

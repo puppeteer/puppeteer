@@ -7,9 +7,18 @@
 import type Protocol from 'devtools-protocol';
 
 import type {SecurityDetails} from '../common/SecurityDetails.js';
+import {assert} from '../util/assert.js';
 
 import type {Frame} from './Frame.js';
-import type {HTTPRequest} from './HTTPRequest.js';
+import {
+  errorReasons,
+  normalizeHeadersInput,
+  type ErrorCode,
+  type HeadersInput,
+  type HTTPRequest,
+  type ResponseForRequest,
+  type ResponseForRequestInternal,
+} from './HTTPRequest.js';
 
 /**
  * @public
@@ -20,12 +29,49 @@ export interface RemoteAddress {
 }
 
 /**
+ * Overrides for an intercepted response that is continued.
+ *
+ * @public
+ */
+export interface ContinueResponseOverrides {
+  status?: number;
+  /**
+   * Defaults to the standard reason phrase for `status`.
+   */
+  statusText?: string;
+  /**
+   * Replaces all response headers. Either a
+   * {@link https://developer.mozilla.org/en-US/docs/Web/API/Headers | Headers}
+   * instance or a plain record of headers.
+   */
+  headers?: HeadersInput;
+}
+
+/**
+ * @internal
+ */
+export type ContinueResponseOverridesInternal = Omit<
+  ContinueResponseOverrides,
+  'headers'
+> & {
+  headers?: Record<string, string | string[]>;
+};
+
+/**
  * The HTTPResponse class represents responses which are received by the
  * {@link Page} class.
  *
  * @public
  */
 export abstract class HTTPResponse {
+  /**
+   * @internal
+   */
+  protected interception = {
+    enabled: false,
+    handled: false,
+  };
+
   /**
    * @internal
    */
@@ -215,4 +261,157 @@ export abstract class HTTPResponse {
    * navigating to error pages.
    */
   abstract frame(): Frame | null;
+
+  /**
+   * @internal
+   */
+  abstract _continue(
+    overrides: ContinueResponseOverridesInternal,
+  ): Promise<void>;
+
+  /**
+   * @internal
+   */
+  abstract _respond(
+    response: Partial<ResponseForRequestInternal>,
+  ): Promise<void>;
+
+  /**
+   * @internal
+   */
+  abstract _abort(
+    errorReason: Protocol.Network.ErrorReason | null,
+  ): Promise<void>;
+
+  /**
+   * @internal
+   */
+  protected abstract canBeIntercepted(): boolean;
+
+  /**
+   * Whether the response is paused and waiting for an interception action.
+   *
+   * @internal
+   */
+  _isPaused(): boolean {
+    return (
+      this.interception.enabled &&
+      !this.interception.handled &&
+      this.canBeIntercepted()
+    );
+  }
+
+  /**
+   * @internal
+   */
+  protected verifyInterception(): void {
+    assert(this.interception.enabled, 'Response Interception is not enabled!');
+    assert(!this.interception.handled, 'Response is already handled!');
+  }
+
+  /**
+   * Continues an intercepted response, optionally changing its status and
+   * headers.
+   *
+   * @example
+   *
+   * ```ts
+   * await page.setResponseInterception(true);
+   * page.on('response', response => {
+   *   response.continue({
+   *     headers: {...response.headers(), 'cache-control': 'no-store'},
+   *   });
+   * });
+   * ```
+   *
+   * @param overrides - optional overrides to apply to the response.
+   *
+   * @remarks
+   *
+   * To use this, response interception should be enabled with
+   * {@link Page.setResponseInterception}.
+   *
+   * Exception is immediately thrown if the response interception is not
+   * enabled.
+   */
+  async continue(overrides: ContinueResponseOverrides = {}): Promise<void> {
+    this.verifyInterception();
+    if (!this.canBeIntercepted()) {
+      return;
+    }
+    const {headers, ...rest} = overrides;
+    const normalizedOverrides: ContinueResponseOverridesInternal = {
+      ...rest,
+      ...(headers && {headers: normalizeHeadersInput(headers)}),
+    };
+    await this._continue(normalizedOverrides);
+  }
+
+  /**
+   * Replaces an intercepted response with the given one.
+   *
+   * @example
+   *
+   * ```ts
+   * await page.setResponseInterception(true);
+   * page.on('response', async response => {
+   *   if (!response.url().endsWith('/data.json')) {
+   *     return await response.continue();
+   *   }
+   *   const data = await response.json();
+   *   await response.respond({
+   *     status: response.status(),
+   *     headers: response.headers(),
+   *     body: JSON.stringify({...data, patched: true}),
+   *   });
+   * });
+   * ```
+   *
+   * @param response - the response to replace the intercepted one with.
+   *
+   * @remarks
+   *
+   * To use this, response interception should be enabled with
+   * {@link Page.setResponseInterception}.
+   *
+   * Exception is immediately thrown if the response interception is not
+   * enabled.
+   */
+  async respond(response: Partial<ResponseForRequest>): Promise<void> {
+    this.verifyInterception();
+    if (!this.canBeIntercepted()) {
+      return;
+    }
+    const normalizedResponse: Partial<ResponseForRequestInternal> = {
+      ...response,
+      headers:
+        response.headers instanceof Headers
+          ? normalizeHeadersInput(response.headers)
+          : response.headers,
+    };
+    await this._respond(normalizedResponse);
+  }
+
+  /**
+   * Aborts an intercepted response. The request fails with the given error.
+   *
+   * @param errorCode - optional error code to provide.
+   *
+   * @remarks
+   *
+   * To use this, response interception should be enabled with
+   * {@link Page.setResponseInterception}.
+   *
+   * Exception is immediately thrown if the response interception is not
+   * enabled.
+   */
+  async abort(errorCode: ErrorCode = 'failed'): Promise<void> {
+    this.verifyInterception();
+    if (!this.canBeIntercepted()) {
+      return;
+    }
+    const errorReason = errorReasons[errorCode];
+    assert(errorReason, 'Unknown error code: ' + errorCode);
+    await this._abort(errorReason);
+  }
 }

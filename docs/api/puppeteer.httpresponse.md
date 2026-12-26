@@ -33,6 +33,23 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
+<span id="abort">[abort(errorCode)](./puppeteer.httpresponse.abort.md)</span>
+
+</td><td>
+
+</td><td>
+
+Aborts an intercepted response. The request fails with the given error.
+
+**Remarks:**
+
+To use this, response interception should be enabled with [Page.setResponseInterception()](./puppeteer.page.setresponseinterception.md).
+
+Exception is immediately thrown if the response interception is not enabled.
+
+</td></tr>
+<tr><td>
+
 <span id="asfetchresponse">[asFetchResponse()](./puppeteer.httpresponse.asfetchresponse.md)</span>
 
 </td><td>
@@ -74,6 +91,23 @@ Promise which resolves to a buffer with response body.
 **Remarks:**
 
 The buffer might be re-encoded by the browser based on HTTP-headers or other heuristics. If the browser failed to detect the correct encoding, the buffer might be encoded incorrectly. See https://github.com/puppeteer/puppeteer/issues/6478.
+
+</td></tr>
+<tr><td>
+
+<span id="continue">[continue(overrides)](./puppeteer.httpresponse.continue.md)</span>
+
+</td><td>
+
+</td><td>
+
+Continues an intercepted response, optionally changing its status and headers.
+
+**Remarks:**
+
+To use this, response interception should be enabled with [Page.setResponseInterception()](./puppeteer.page.setresponseinterception.md).
+
+Exception is immediately thrown if the response interception is not enabled.
 
 </td></tr>
 <tr><td>
@@ -181,6 +215,23 @@ The IP address and port number used to connect to the remote server.
 </td><td>
 
 A matching [HTTPRequest](./puppeteer.httprequest.md) object.
+
+</td></tr>
+<tr><td>
+
+<span id="respond">[respond(response)](./puppeteer.httpresponse.respond.md)</span>
+
+</td><td>
+
+</td><td>
+
+Replaces an intercepted response with the given one.
+
+**Remarks:**
+
+To use this, response interception should be enabled with [Page.setResponseInterception()](./puppeteer.page.setresponseinterception.md).
+
+Exception is immediately thrown if the response interception is not enabled.
 
 </td></tr>
 <tr><td>

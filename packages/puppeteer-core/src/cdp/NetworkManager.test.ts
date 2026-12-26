@@ -17,7 +17,7 @@ import {
 import type {HTTPRequest} from '../api/HTTPRequest.js';
 import type {HTTPResponse} from '../api/HTTPResponse.js';
 import type {WebWorker} from '../api/WebWorker.js';
-import {TargetCloseError} from '../common/Errors.js';
+import {ProtocolError, TargetCloseError} from '../common/Errors.js';
 import {EventEmitter} from '../common/EventEmitter.js';
 import {NetworkManagerEvent} from '../common/NetworkManagerEvents.js';
 
@@ -3195,6 +3195,459 @@ describe('NetworkManager', () => {
       expect(lengthsOnResponse).toEqual([120, 120]);
       expect(responses[0]!.encodedDataLength()).toBe(450);
       expect(responses[1]!.encodedDataLength()).toBe(120);
+    });
+  });
+
+  describe('response interception', () => {
+    const baseRequest = {
+      method: 'GET',
+      headers: {},
+      mixedContentType: 'none' as const,
+      initialPriority: 'VeryHigh' as const,
+      referrerPolicy: 'strict-origin-when-cross-origin' as const,
+      isSameSite: true,
+    };
+    const baseResponse = {
+      charset: 'utf-8',
+      mimeType: 'text/html',
+      connectionReused: false,
+      connectionId: 0,
+      encodedDataLength: 100,
+      fromDiskCache: false,
+      fromServiceWorker: false,
+      fromPrefetchCache: false,
+      protocol: 'http/1.1',
+      securityState: 'unknown' as const,
+    };
+
+    function requestWillBeSent(
+      url: string,
+      redirectResponse?: Protocol.Network.Response,
+    ): Protocol.Network.RequestWillBeSentEvent {
+      return {
+        requestId: '1',
+        loaderId: '1',
+        documentURL: url,
+        request: {...baseRequest, url},
+        timestamp: 1,
+        wallTime: 1,
+        initiator: {type: 'other'},
+        redirectHasExtraInfo: false,
+        redirectResponse,
+        type: 'Document',
+        frameId: 'frame',
+        hasUserGesture: false,
+      };
+    }
+
+    function responsePaused(
+      url: string,
+      status: number,
+      headers: Protocol.Fetch.HeaderEntry[] = [],
+    ): Protocol.Fetch.RequestPausedEvent {
+      return {
+        requestId: `interception-job-${status}`,
+        request: {...baseRequest, url},
+        frameId: 'frame',
+        resourceType: 'Document',
+        networkId: '1',
+        responseStatusCode: status,
+        responseStatusText: 'OK',
+        responseHeaders: headers,
+      };
+    }
+
+    function response(
+      url: string,
+      status: number,
+      headers: Record<string, string> = {},
+    ): Protocol.Network.Response {
+      return {
+        ...baseResponse,
+        url,
+        status,
+        statusText: 'OK',
+        headers,
+        remoteIPAddress: '127.0.0.1',
+        remotePort: 8907,
+      };
+    }
+
+    function responseReceived(
+      url: string,
+      status: number,
+      hasExtraInfo = false,
+    ): Protocol.Network.ResponseReceivedEvent {
+      return {
+        requestId: '1',
+        loaderId: '1',
+        timestamp: 2,
+        type: 'Document',
+        response: response(url, status),
+        hasExtraInfo,
+        frameId: 'frame',
+      };
+    }
+
+    async function setup() {
+      const session = new MockCDPSession();
+      const manager = createNetworkManager();
+      await manager.addClient(session);
+      await manager.setResponseInterception(true);
+      const responses: HTTPResponse[] = [];
+      manager.on(NetworkManagerEvent.Response, response => {
+        responses.push(response);
+      });
+      return {session, manager, responses};
+    }
+
+    function sent(session: MockCDPSession, method: string) {
+      return session.sent.filter(command => {
+        return command.method === method;
+      });
+    }
+
+    it('should only pause responses when only response interception is enabled', async () => {
+      const session = new MockCDPSession();
+      const manager = createNetworkManager();
+      await manager.addClient(session);
+
+      await manager.setResponseInterception(true);
+      expect(sent(session, 'Fetch.enable').at(-1)!.params).toEqual({
+        handleAuthRequests: true,
+        patterns: [{urlPattern: '*', requestStage: 'Response'}],
+      });
+
+      await manager.setRequestInterception(true);
+      expect(sent(session, 'Fetch.enable').at(-1)!.params).toEqual({
+        handleAuthRequests: true,
+        patterns: [
+          {urlPattern: '*'},
+          {urlPattern: '*', requestStage: 'Response'},
+        ],
+      });
+
+      await manager.setResponseInterception(false);
+      expect(sent(session, 'Fetch.enable').at(-1)!.params).toEqual({
+        handleAuthRequests: true,
+        patterns: [{urlPattern: '*'}],
+      });
+
+      await manager.setRequestInterception(false);
+      expect(sent(session, 'Fetch.disable')).toHaveLength(1);
+    });
+
+    it('should emit the paused response once and update it from Network.responseReceived', async () => {
+      const {session, responses} = await setup();
+      const url = 'http://localhost/';
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      session.emit(
+        'Fetch.requestPaused',
+        responsePaused(url, 200, [{name: 'content-type', value: 'text/html'}]),
+      );
+      expect(responses).toHaveLength(1);
+      const [paused] = responses;
+      expect(paused!.status()).toBe(200);
+      expect(paused!.headers()).toEqual({'content-type': 'text/html'});
+      expect(paused!.remoteAddress()).toEqual({});
+
+      await paused!.continue();
+      session.emit('Network.responseReceived', responseReceived(url, 200));
+
+      expect(responses).toHaveLength(1);
+      expect(paused!.remoteAddress()).toEqual({ip: '127.0.0.1', port: 8907});
+      expect(paused!.request().response()).toBe(paused);
+      expect(sent(session, 'Fetch.continueResponse')[0]!.params).toEqual({
+        requestId: 'interception-job-200',
+      });
+    });
+
+    it('should update the paused response once a late extra info arrives', async () => {
+      const {session, responses} = await setup();
+      const url = 'http://localhost/';
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      session.emit('Fetch.requestPaused', responsePaused(url, 200));
+      await responses[0]!.continue();
+      session.emit(
+        'Network.responseReceived',
+        responseReceived(url, 200, true),
+      );
+      session.emit('Network.responseReceivedExtraInfo', {
+        requestId: '1',
+        blockedCookies: [],
+        headers: {foo: 'bar'},
+        resourceIPAddressSpace: 'Loopback',
+        statusCode: 200,
+        cookiePartitionKeyOpaque: false,
+      });
+
+      expect(responses).toHaveLength(1);
+      expect(responses[0]!.headers()).toEqual({foo: 'bar'});
+    });
+
+    it('should not take the status and headers from the extra info of a changed response', async () => {
+      const {session, responses} = await setup();
+      const url = 'http://localhost/';
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      session.emit('Fetch.requestPaused', responsePaused(url, 200));
+      await responses[0]!.continue({status: 201, headers: {foo: 'bar'}});
+      session.emit('Network.responseReceived', {
+        ...responseReceived(url, 201, true),
+        response: response(url, 201, {foo: 'bar'}),
+      });
+      session.emit('Network.responseReceivedExtraInfo', {
+        requestId: '1',
+        blockedCookies: [],
+        headers: {original: 'header'},
+        resourceIPAddressSpace: 'Loopback',
+        statusCode: 200,
+        cookiePartitionKeyOpaque: false,
+      });
+
+      expect(responses[0]!.status()).toBe(201);
+      expect(responses[0]!.headers()).toEqual({foo: 'bar'});
+    });
+
+    it('should send the original headers when only the status is changed', async () => {
+      const {session, responses} = await setup();
+      const url = 'http://localhost/';
+      const headers = [{name: 'content-type', value: 'text/html'}];
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      session.emit('Fetch.requestPaused', responsePaused(url, 200, headers));
+      await responses[0]!.continue({status: 202});
+
+      expect(sent(session, 'Fetch.continueResponse')[0]!.params).toEqual({
+        requestId: 'interception-job-200',
+        responseCode: 202,
+        responsePhrase: 'Accepted',
+        responseHeaders: headers,
+      });
+    });
+
+    it('should emit a paused redirect once', async () => {
+      const {session, manager, responses} = await setup();
+      const url = 'http://localhost/redirect';
+      const finished: HTTPRequest[] = [];
+      manager.on(NetworkManagerEvent.RequestFinished, request => {
+        finished.push(request);
+      });
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      session.emit(
+        'Fetch.requestPaused',
+        responsePaused(url, 302, [{name: 'location', value: '/empty.html'}]),
+      );
+      await responses[0]!.continue();
+      session.emit(
+        'Network.requestWillBeSent',
+        requestWillBeSent('http://localhost/empty.html', response(url, 302)),
+      );
+
+      expect(responses).toHaveLength(1);
+      expect(responses[0]!.status()).toBe(302);
+      expect(finished).toHaveLength(1);
+      expect(finished[0]!.response()).toBe(responses[0]);
+    });
+
+    it('should let network errors through without emitting a response', async () => {
+      const {session, responses} = await setup();
+      const url = 'http://localhost/';
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      session.emit('Fetch.requestPaused', {
+        requestId: 'interception-job-1',
+        request: {...baseRequest, url},
+        frameId: 'frame',
+        resourceType: 'Document',
+        networkId: '1',
+        responseErrorReason: 'ConnectionReset',
+      });
+
+      expect(responses).toHaveLength(0);
+      expect(sent(session, 'Fetch.continueRequest')[0]!.params).toEqual({
+        requestId: 'interception-job-1',
+      });
+    });
+
+    it('should send Fetch commands to the session that paused the response', async () => {
+      const {session, manager, responses} = await setup();
+      const fetchSession = new MockCDPSession('2');
+      await manager.addClient(fetchSession);
+      const url = 'http://localhost/';
+      fetchSession.send = async (method: string, params?: unknown) => {
+        fetchSession.sent.push({method, params});
+        if (method === 'Fetch.getResponseBody') {
+          return {body: 'aGk=', base64Encoded: true};
+        }
+        return undefined;
+      };
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      fetchSession.emit('Fetch.requestPaused', responsePaused(url, 200));
+
+      expect(await responses[0]!.text()).toBe('hi');
+      await responses[0]!.respond({body: 'bye'});
+
+      expect(sent(fetchSession, 'Fetch.getResponseBody')).toHaveLength(1);
+      expect(sent(fetchSession, 'Fetch.fulfillRequest')).toHaveLength(1);
+      expect(sent(session, 'Fetch.getResponseBody')).toHaveLength(0);
+      expect(sent(session, 'Fetch.fulfillRequest')).toHaveLength(0);
+    });
+
+    it('should continue paused responses after response interception is disabled', async () => {
+      const {session, manager, responses} = await setup();
+      const url = 'http://localhost/';
+      await manager.setResponseInterception(false);
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      session.emit('Fetch.requestPaused', responsePaused(url, 200));
+
+      expect(responses).toHaveLength(0);
+      expect(sent(session, 'Fetch.continueResponse')[0]!.params).toEqual({
+        requestId: 'interception-job-200',
+      });
+    });
+
+    it('should continue responses paused before response interception is disabled', async () => {
+      const {session, manager, responses} = await setup();
+      await manager.setRequestInterception(true);
+      manager.on(NetworkManagerEvent.Request, request => {
+        void request.continue();
+      });
+      const url = 'http://localhost/';
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      session.emit('Fetch.requestPaused', {
+        requestId: 'interception-job-request',
+        request: {...baseRequest, url},
+        frameId: 'frame',
+        resourceType: 'Document',
+        networkId: '1',
+      });
+      session.emit('Fetch.requestPaused', responsePaused(url, 200));
+      expect(responses).toHaveLength(1);
+
+      await manager.setResponseInterception(false);
+
+      expect(sent(session, 'Fetch.disable')).toHaveLength(0);
+      expect(sent(session, 'Fetch.continueResponse')).toEqual([
+        {
+          method: 'Fetch.continueResponse',
+          params: {requestId: 'interception-job-200'},
+        },
+      ]);
+    });
+
+    it('should not continue a paused response whose request has failed', async () => {
+      const {session, manager, responses} = await setup();
+      const url = 'http://localhost/';
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      session.emit('Fetch.requestPaused', responsePaused(url, 200));
+      expect(responses).toHaveLength(1);
+      session.emit('Network.loadingFailed', {
+        requestId: '1',
+        timestamp: 2,
+        type: 'Document',
+        errorText: 'net::ERR_ABORTED',
+        canceled: true,
+      });
+
+      await manager.setResponseInterception(false);
+
+      expect(sent(session, 'Fetch.continueResponse')).toHaveLength(0);
+    });
+
+    for (const [name, handle] of [
+      [
+        'continue',
+        (response: HTTPResponse) => {
+          return response.continue();
+        },
+      ],
+      [
+        'respond',
+        (response: HTTPResponse) => {
+          return response.respond({body: 'test'});
+        },
+      ],
+    ] as const) {
+      it(`should treat a response as handled if ${name} fails with a tolerated error`, async () => {
+        const {session, manager, responses} = await setup();
+        const url = 'http://localhost/';
+
+        session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+        session.emit('Fetch.requestPaused', responsePaused(url, 200));
+        const send = session.send.bind(session);
+        session.send = async () => {
+          throw new TargetCloseError('Target closed');
+        };
+        await handle(responses[0]!);
+        session.send = send;
+
+        await expect(responses[0]!.continue()).rejects.toThrow(
+          'Response is already handled',
+        );
+        await manager.setResponseInterception(false);
+        expect(sent(session, 'Fetch.continueResponse')).toHaveLength(0);
+      });
+    }
+
+    it('should allow handling a response again after an invalid header', async () => {
+      const {session, responses} = await setup();
+      const url = 'http://localhost/';
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      session.emit('Fetch.requestPaused', responsePaused(url, 200));
+      const send = session.send.bind(session);
+      session.send = async () => {
+        const error = new ProtocolError('Invalid header');
+        error.originalMessage = 'Invalid header';
+        throw error;
+      };
+      await expect(
+        responses[0]!.continue({headers: {foo: 'bar'}}),
+      ).rejects.toThrow('Invalid header');
+      session.send = send;
+
+      await responses[0]!.continue();
+      expect(sent(session, 'Fetch.continueResponse')).toHaveLength(1);
+    });
+
+    it('should forget responses paused on a disconnected session', async () => {
+      const {session, manager, responses} = await setup();
+      const frameSession = new MockCDPSession('2');
+      await manager.addClient(frameSession);
+      const url = 'http://localhost/';
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      frameSession.emit('Fetch.requestPaused', responsePaused(url, 200));
+      expect(responses).toHaveLength(1);
+      frameSession.emit(CDPSessionEvent.Disconnected, undefined);
+
+      await manager.setResponseInterception(false);
+
+      expect(sent(frameSession, 'Fetch.continueResponse')).toHaveLength(0);
+    });
+
+    it('should merge paused response headers that differ in case', async () => {
+      const {session, responses} = await setup();
+      const url = 'http://localhost/';
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      session.emit(
+        'Fetch.requestPaused',
+        responsePaused(url, 200, [
+          {name: 'Set-Cookie', value: 'a=1'},
+          {name: 'set-cookie', value: 'b=2'},
+        ]),
+      );
+
+      expect(responses[0]!.headers()).toEqual({'set-cookie': 'a=1\n b=2'});
     });
   });
 });

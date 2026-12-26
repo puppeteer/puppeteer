@@ -1238,6 +1238,50 @@ export abstract class Page extends EventEmitter<PageEvents> {
   abstract setRequestInterception(value: boolean): Promise<void>;
 
   /**
+   * Activating response interception enables {@link HTTPResponse.abort},
+   * {@link HTTPResponse.continue} and {@link HTTPResponse.respond} methods.
+   * This provides the capability to read and modify responses before the page
+   * receives them.
+   *
+   * Once response interception is enabled, every response emitted with the
+   * {@link PageEvent.Response | response} event will stall unless it's
+   * continued, responded or aborted. Responses served from the memory cache,
+   * and failed requests, are not intercepted.
+   *
+   * Response interception is independent of request interception, and the two
+   * can be enabled together.
+   *
+   * @example
+   *
+   * ```ts
+   * await page.setResponseInterception(true);
+   * page.on('response', async response => {
+   *   if (response.url().endsWith('/api/data')) {
+   *     const body = await response.text();
+   *     await response.respond({
+   *       status: response.status(),
+   *       headers: response.headers(),
+   *       body: body.replace('foo', 'bar'),
+   *     });
+   *     return;
+   *   }
+   *   await response.continue();
+   * });
+   * ```
+   *
+   * @remarks
+   *
+   * While a response is intercepted, {@link HTTPResponse.timing},
+   * {@link HTTPResponse.remoteAddress} and {@link HTTPResponse.securityDetails}
+   * are not available yet. They are filled in after the response is continued.
+   *
+   * Response interception is not supported with WebDriver BiDi yet.
+   *
+   * @param value - Whether to enable response interception.
+   */
+  abstract setResponseInterception(value: boolean): Promise<void>;
+
+  /**
    * Toggles ignoring of service worker for each request.
    *
    * @param bypass - Whether to bypass service worker and load from network.

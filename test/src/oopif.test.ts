@@ -820,6 +820,47 @@ describe('OOPIF', function () {
     await expect(testResponse!.text()).resolves.toMatch("I'm an OOPIF");
   });
 
+  it('should intercept responses of OOPIF documents', async () => {
+    const {server, page} = state;
+
+    const frameUrl =
+      server.PREFIX.replace('localhost', 'domain1.test') +
+      '/oopif-response.html';
+
+    await page.setResponseInterception(true);
+    page.on('response', async response => {
+      if (response.url() !== frameUrl) {
+        return await response.continue();
+      }
+      const body = await response.text();
+      await response.respond({
+        status: response.status(),
+        headers: response.headers(),
+        body: body.replace("I'm an OOPIF", 'intercepted OOPIF'),
+      });
+    });
+
+    await page.goto(server.EMPTY_PAGE);
+    const framePromise = page.waitForFrame(frame => {
+      return frame.url() === frameUrl;
+    });
+    await page.evaluate((frameUrl: string) => {
+      const frame = document.createElement('iframe');
+      frame.setAttribute('src', frameUrl);
+      document.body.appendChild(frame);
+    }, frameUrl);
+    const frame = await framePromise;
+    await frame.waitForFunction(() => {
+      return document.readyState === 'complete';
+    });
+
+    expect(
+      await frame.evaluate(() => {
+        return document.body.textContent;
+      }),
+    ).toContain('intercepted OOPIF');
+  });
+
   it('should report console messages from OOP iframes to the browser and context', async () => {
     const {server, page, context, browser} = state;
 

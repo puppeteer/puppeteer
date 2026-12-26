@@ -45,6 +45,55 @@ type InterceptResolution =
 /**
  * @internal
  */
+export function toFulfillRequestParams(
+  requestId: string,
+  response: Partial<ResponseForRequestInternal>,
+): Protocol.Fetch.FulfillRequestRequest {
+  let parsedBody:
+    | {
+        contentLength: number;
+        base64: string;
+      }
+    | undefined;
+  if (response.body) {
+    parsedBody = HTTPRequest.getResponse(response.body);
+  }
+
+  const responseHeaders: Record<string, string | string[]> = {};
+  if (response.headers) {
+    for (const [header, value] of Object.entries(response.headers)) {
+      if (value === undefined) {
+        continue;
+      }
+      responseHeaders[header.toLowerCase()] = Array.isArray(value)
+        ? value.map(item => {
+            return String(item);
+          })
+        : String(value);
+    }
+  }
+  if (response.contentType) {
+    responseHeaders['content-type'] = response.contentType;
+  }
+  if (parsedBody?.contentLength && !('content-length' in responseHeaders)) {
+    responseHeaders['content-length'] = String(parsedBody.contentLength);
+  }
+
+  const status = response.status || 200;
+  return {
+    requestId,
+    responseCode: status,
+    // Chrome rejects status codes it has no reason phrase for unless one
+    // is provided.
+    responsePhrase: STATUS_TEXTS[status] ?? 'Unknown',
+    responseHeaders: headersArray(responseHeaders),
+    body: parsedBody?.base64,
+  };
+}
+
+/**
+ * @internal
+ */
 export class CdpHTTPRequest extends HTTPRequest {
   override id: string;
   declare _redirectChain: CdpHTTPRequest[];
@@ -311,52 +360,16 @@ export class CdpHTTPRequest extends HTTPRequest {
     this.interception.handled = true;
     this.#resolution = {action: InterceptResolutionAction.Respond, response};
 
-    let parsedBody:
-      | {
-          contentLength: number;
-          base64: string;
-        }
-      | undefined;
-    if (response.body) {
-      parsedBody = HTTPRequest.getResponse(response.body);
-    }
-
-    const responseHeaders: Record<string, string | string[]> = {};
-    if (response.headers) {
-      for (const [header, value] of Object.entries(response.headers)) {
-        if (value === undefined) {
-          continue;
-        }
-        responseHeaders[header.toLowerCase()] = Array.isArray(value)
-          ? value.map(item => {
-              return String(item);
-            })
-          : String(value);
-      }
-    }
-    if (response.contentType) {
-      responseHeaders['content-type'] = response.contentType;
-    }
-    if (parsedBody?.contentLength && !('content-length' in responseHeaders)) {
-      responseHeaders['content-length'] = String(parsedBody.contentLength);
-    }
-
-    const status = response.status || 200;
     if (this._interceptionId === undefined) {
       throw new Error(
         'HTTPRequest is missing _interceptionId needed for Fetch.fulfillRequest',
       );
     }
     await this.#fetchClient
-      .send('Fetch.fulfillRequest', {
-        requestId: this._interceptionId,
-        responseCode: status,
-        // Chrome rejects status codes it has no reason phrase for unless one
-        // is provided.
-        responsePhrase: STATUS_TEXTS[status] ?? 'Unknown',
-        responseHeaders: headersArray(responseHeaders),
-        body: parsedBody?.base64,
-      })
+      .send(
+        'Fetch.fulfillRequest',
+        toFulfillRequestParams(this._interceptionId, response),
+      )
       .catch(error => {
         this.interception.handled = false;
         return handleError(error, this.#logger);

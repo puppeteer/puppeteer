@@ -350,6 +350,13 @@
     "comment": "Chrome-specific test"
   },
   {
+    "testIdPattern": "[responseinterception.test] *",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "Response interception is not supported in BiDi yet"
+  },
+  {
     "testIdPattern": "[screenshot.test] Screenshots Cdp *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["webDriverBiDi"],
@@ -965,6 +972,13 @@
     "comment": "chrome-headless-shell does not have a PDF viewer"
   },
   {
+    "testIdPattern": "[oopif.test] OOPIF should intercept responses of OOPIF documents",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "Response interception is not supported in BiDi yet"
+  },
+  {
     "testIdPattern": "[page.test] Page Page.addStyleTag should throw when added with content to the CSP page",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["firefox"],
@@ -1131,6 +1145,12 @@
     "parameters": ["chrome"],
     "expectations": ["FAIL"],
     "comment": "crbug.com/469591372"
+  },
+  {
+    "testIdPattern": "[responseinterception.test] response interception Page.setResponseInterception should throw if interception is not enabled",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["PASS"]
   },
   {
     "testIdPattern": "[screenshot.test] Screenshots Cdp should work in \"fromSurface: false\" mode",

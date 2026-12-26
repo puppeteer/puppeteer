@@ -810,6 +810,10 @@ export class BidiPage extends Page {
     );
   }
 
+  override async setResponseInterception(): Promise<void> {
+    throw new UnsupportedOperation();
+  }
+
   /**
    * @internal
    */
