@@ -61,10 +61,6 @@ export class BidiDeviceRequestPromptManager {
             params.devices,
           ),
         );
-        this.#session.off(
-          'bluetooth.requestDevicePromptUpdated',
-          onRequestDevicePromptUpdated,
-        );
       }
     };
     this.#session.on(
@@ -72,19 +68,22 @@ export class BidiDeviceRequestPromptManager {
       onRequestDevicePromptUpdated,
     );
 
-    if (signal) {
-      signal.addEventListener(
-        'abort',
-        () => {
-          deferred.reject(signal.reason);
-        },
-        {once: true},
+    const onAbort = () => {
+      deferred.reject(signal?.reason);
+    };
+    signal?.addEventListener('abort', onAbort, {once: true});
+
+    try {
+      await this.#enableIfNeeded();
+
+      return await deferred.valueOrThrow();
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+      this.#session.off(
+        'bluetooth.requestDevicePromptUpdated',
+        onRequestDevicePromptUpdated,
       );
     }
-
-    await this.#enableIfNeeded();
-
-    return await deferred.valueOrThrow();
   }
 }
 

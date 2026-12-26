@@ -88,27 +88,23 @@ export class CdpDeviceRequestPrompt extends DeviceRequestPrompt {
       }
     }
 
-    const {timeout = this.#timeoutSettings.timeout()} = options;
+    const {timeout = this.#timeoutSettings.timeout(), signal} = options;
     const deferred = Deferred.create<DeviceRequestPromptDevice>({
       message: `Waiting for \`DeviceRequestPromptDevice\` failed: ${timeout}ms exceeded`,
       timeout,
     });
 
-    if (options.signal) {
-      options.signal.addEventListener(
-        'abort',
-        () => {
-          deferred.reject(options.signal?.reason);
-        },
-        {once: true},
-      );
-    }
+    const onAbort = () => {
+      deferred.reject(signal?.reason);
+    };
+    signal?.addEventListener('abort', onAbort, {once: true});
 
     const handle = {filter, promise: deferred};
     this.#waitForDevicePromises.add(handle);
     try {
       return await deferred.valueOrThrow();
     } finally {
+      signal?.removeEventListener('abort', onAbort);
       this.#waitForDevicePromises.delete(handle);
     }
   }
@@ -173,20 +169,15 @@ export class CdpDeviceRequestPromptManager {
       enablePromise = this.#client.send('DeviceAccess.enable');
     }
 
-    const {timeout = this.#timeoutSettings.timeout()} = options;
+    const {timeout = this.#timeoutSettings.timeout(), signal} = options;
     const deferred = Deferred.create<DeviceRequestPrompt>({
       message: `Waiting for \`DeviceRequestPrompt\` failed: ${timeout}ms exceeded`,
       timeout,
     });
-    if (options.signal) {
-      options.signal.addEventListener(
-        'abort',
-        () => {
-          deferred.reject(options.signal?.reason);
-        },
-        {once: true},
-      );
-    }
+    const onAbort = () => {
+      deferred.reject(signal?.reason);
+    };
+    signal?.addEventListener('abort', onAbort, {once: true});
 
     this.#deviceRequestPromptDeferreds.add(deferred);
 
@@ -197,6 +188,7 @@ export class CdpDeviceRequestPromptManager {
       ]);
       return result;
     } finally {
+      signal?.removeEventListener('abort', onAbort);
       this.#deviceRequestPromptDeferreds.delete(deferred);
     }
   }
