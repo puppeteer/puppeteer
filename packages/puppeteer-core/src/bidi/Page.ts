@@ -193,8 +193,7 @@ export class BidiPage extends Page {
     if (platform && platform !== '') {
       // Work-around until https://github.com/w3c/webdriver-bidi/issues/1065 is resolved.
       // Set platform via client hints override.
-      clientHints = clientHints ?? {};
-      clientHints.platform = platform;
+      clientHints = {...clientHints, platform};
     }
 
     await this.#frame.browsingContext.setClientHintsOverride(
