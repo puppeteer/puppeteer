@@ -185,6 +185,11 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
   async #removeClient(client: CDPSession) {
     this.#clients.get(client)?.dispose();
     this.#clients.delete(client);
+    for (const response of this.#pausedResponses) {
+      if (response._isPausedOn(client)) {
+        this.#pausedResponses.delete(response);
+      }
+    }
 
     // Only worker sessions (dedicated workers tracked by the page, and
     // service/shared workers with their own manager) leave requests pending

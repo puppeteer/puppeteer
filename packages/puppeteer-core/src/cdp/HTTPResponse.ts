@@ -353,9 +353,12 @@ export class CdpHTTPResponse extends HTTPResponse {
     return this.#paused !== undefined;
   }
 
+  _isPausedOn(client: CDPSession): boolean {
+    return this.#paused?.fetchClient === client;
+  }
+
   async _continue(overrides: ContinueResponseOverridesInternal): Promise<void> {
-    const {interceptionId, fetchClient, logger, event, onHandled} =
-      this.#paused!;
+    const {interceptionId, fetchClient, event, onHandled} = this.#paused!;
     const {status, statusText, headers} = overrides;
     this.interception.handled = true;
     this.#modifiedByInterception =
@@ -375,19 +378,14 @@ export class CdpHTTPResponse extends HTTPResponse {
         ? headersArray(headers)
         : event.responseHeaders;
     }
-    await fetchClient.send('Fetch.continueResponse', params).then(
-      () => {
-        return onHandled(this);
-      },
-      error => {
-        this.interception.handled = false;
-        return handleError(error, logger);
-      },
-    );
+    await fetchClient
+      .send('Fetch.continueResponse', params)
+      .catch(this.#onHandleError);
+    onHandled(this);
   }
 
   async _respond(response: Partial<ResponseForRequestInternal>): Promise<void> {
-    const {interceptionId, fetchClient, logger, onHandled} = this.#paused!;
+    const {interceptionId, fetchClient, onHandled} = this.#paused!;
     this.interception.handled = true;
     this.#modifiedByInterception = true;
     await fetchClient
@@ -395,16 +393,19 @@ export class CdpHTTPResponse extends HTTPResponse {
         'Fetch.fulfillRequest',
         toFulfillRequestParams(interceptionId, response),
       )
-      .then(
-        () => {
-          return onHandled(this);
-        },
-        error => {
-          this.interception.handled = false;
-          return handleError(error, logger);
-        },
-      );
+      .catch(this.#onHandleError);
+    onHandled(this);
   }
+
+  #onHandleError = (error: ProtocolError): void => {
+    try {
+      handleError(error, this.#paused!.logger);
+    } catch (error) {
+      // The response is still paused, so it can be handled again.
+      this.interception.handled = false;
+      throw error;
+    }
+  };
 
   async _abort(
     errorReason: Protocol.Network.ErrorReason | null,

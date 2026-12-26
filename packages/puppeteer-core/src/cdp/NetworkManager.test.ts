@@ -17,7 +17,7 @@ import {
 import type {HTTPRequest} from '../api/HTTPRequest.js';
 import type {HTTPResponse} from '../api/HTTPResponse.js';
 import type {WebWorker} from '../api/WebWorker.js';
-import {TargetCloseError} from '../common/Errors.js';
+import {ProtocolError, TargetCloseError} from '../common/Errors.js';
 import {EventEmitter} from '../common/EventEmitter.js';
 import {NetworkManagerEvent} from '../common/NetworkManagerEvents.js';
 
@@ -3560,6 +3560,78 @@ describe('NetworkManager', () => {
       await manager.setResponseInterception(false);
 
       expect(sent(session, 'Fetch.continueResponse')).toHaveLength(0);
+    });
+
+    for (const [name, handle] of [
+      [
+        'continue',
+        (response: HTTPResponse) => {
+          return response.continue();
+        },
+      ],
+      [
+        'respond',
+        (response: HTTPResponse) => {
+          return response.respond({body: 'test'});
+        },
+      ],
+    ] as const) {
+      it(`should treat a response as handled if ${name} fails with a tolerated error`, async () => {
+        const {session, manager, responses} = await setup();
+        const url = 'http://localhost/';
+
+        session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+        session.emit('Fetch.requestPaused', responsePaused(url, 200));
+        const send = session.send.bind(session);
+        session.send = async () => {
+          throw new TargetCloseError('Target closed');
+        };
+        await handle(responses[0]!);
+        session.send = send;
+
+        await expect(responses[0]!.continue()).rejects.toThrow(
+          'Response is already handled',
+        );
+        await manager.setResponseInterception(false);
+        expect(sent(session, 'Fetch.continueResponse')).toHaveLength(0);
+      });
+    }
+
+    it('should allow handling a response again after an invalid header', async () => {
+      const {session, responses} = await setup();
+      const url = 'http://localhost/';
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      session.emit('Fetch.requestPaused', responsePaused(url, 200));
+      const send = session.send.bind(session);
+      session.send = async () => {
+        const error = new ProtocolError('Invalid header');
+        error.originalMessage = 'Invalid header';
+        throw error;
+      };
+      await expect(
+        responses[0]!.continue({headers: {foo: 'bar'}}),
+      ).rejects.toThrow('Invalid header');
+      session.send = send;
+
+      await responses[0]!.continue();
+      expect(sent(session, 'Fetch.continueResponse')).toHaveLength(1);
+    });
+
+    it('should forget responses paused on a disconnected session', async () => {
+      const {session, manager, responses} = await setup();
+      const frameSession = new MockCDPSession('2');
+      await manager.addClient(frameSession);
+      const url = 'http://localhost/';
+
+      session.emit('Network.requestWillBeSent', requestWillBeSent(url));
+      frameSession.emit('Fetch.requestPaused', responsePaused(url, 200));
+      expect(responses).toHaveLength(1);
+      frameSession.emit(CDPSessionEvent.Disconnected, undefined);
+
+      await manager.setResponseInterception(false);
+
+      expect(sent(frameSession, 'Fetch.continueResponse')).toHaveLength(0);
     });
 
     it('should merge paused response headers that differ in case', async () => {
