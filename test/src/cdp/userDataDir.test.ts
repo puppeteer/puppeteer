@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import expect from 'expect';
+import {TimeoutError} from 'puppeteer';
 
 import {launch} from '../mocha-utils.js';
 
@@ -45,6 +46,25 @@ describe('userDataDir', function () {
       }
     });
   }
+
+  it('should report a timeout when the launched browser holds the profile lock', async () => {
+    const userDataDir = await mkdtemp(TMP_FOLDER);
+    let error: unknown;
+    try {
+      // The browser starts, but it never reports an endpoint because this
+      // argument replaces the default --remote-debugging-port.
+      const {close} = await launch({
+        userDataDir,
+        pipe: false,
+        args: ['--remote-debugging-address=127.0.0.1'],
+        timeout: 3000,
+      });
+      await close();
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(TimeoutError);
+  });
 
   it('should report a permission error when the userDataDir is not writable', async function () {
     // Windows ignores the read-only bit for the directory owner, and root
