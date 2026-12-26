@@ -1098,6 +1098,13 @@
     "comment": "Unknown command emulation.setScriptingEnabled"
   },
   {
+    "testIdPattern": "[page.test] Page Page.setUserAgent should not modify the provided userAgentMetadata",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["FAIL"],
+    "comment": "BiDi not supporting platform option"
+  },
+  {
     "testIdPattern": "[page.test] Page Page.setUserAgent should work with platform option",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["firefox"],
