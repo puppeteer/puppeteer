@@ -93,6 +93,7 @@ describe('Accessibility', () => {
 
     using rootHandle = {
       id: 'obj-10',
+      frame: mockRealm.environment,
       [disposeSymbol]: () => {},
     } as unknown as ElementHandle<Node>;
     const accessibility = new Accessibility(mockRealm);
