@@ -412,6 +412,63 @@ describe('FrameManager', () => {
       expect(await result).toEqual({identifier: '1'});
     });
 
+    it('should keep a frame that is known before its parent frame', async () => {
+      const {frameManager, attach} = await setup();
+      const parentSession = createIframeSession('parent', MAIN_FRAME_ID);
+      const childSession = createIframeSession('child', 'parent');
+      const response = parentSession.responses['Page.getFrameTree'];
+      let respond!: () => void;
+      parentSession.responses['Page.getFrameTree'] = new Promise(resolve => {
+        respond = () => {
+          resolve(response);
+        };
+      });
+
+      attach(createIframeTarget(parentSession, 'parent', MAIN_FRAME_ID));
+      attach(createIframeTarget(childSession, 'child', 'parent'));
+      await tick();
+      expect(frameManager.frame('parent')).toBe(null);
+      respond();
+      await tick();
+
+      const frame = frameManager.frame('child')!;
+      expect(frame.client).toBe(childSession);
+      expect(frame.detached).toBe(false);
+      expect(frame.parentFrame()).toBe(frameManager.frame('parent'));
+    });
+
+    it('should keep the OOP frames of a page restored from bfcache', async () => {
+      const {frameManager, pageSession, oopifTarget, attach, detach} =
+        await setup();
+
+      // Chrome replaces the iframe targets before it reports the navigation.
+      detach(oopifTarget);
+      attach(
+        createIframeTarget(
+          createIframeSession('restored', MAIN_FRAME_ID),
+          'restored',
+          MAIN_FRAME_ID,
+        ),
+      );
+      await tick();
+      const restored = frameManager.frame('restored')!;
+      pageSession.emit('Page.frameNavigated', {
+        frame: {
+          id: MAIN_FRAME_ID,
+          loaderId: 'restored-loader',
+          url: 'https://restored.test/',
+        },
+        type: 'BackForwardCacheRestore',
+      } as any);
+      await tick();
+
+      expect(frameManager.frames()).toEqual([
+        frameManager.mainFrame(),
+        restored,
+      ]);
+      expect(restored.detached).toBe(false);
+    });
+
     it('should use the parent frame from the target info', async () => {
       const {frameManager, attach} = await setup();
       const session = createIframeSession(
