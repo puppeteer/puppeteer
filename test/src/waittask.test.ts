@@ -151,6 +151,26 @@ describe('waittask specs', function () {
       });
       await watchdog;
     });
+    it('should poll on mutation of a text node', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`<div>pending</div>`);
+      const watchdog = page.waitForFunction(
+        () => {
+          return document.querySelector('div')!.textContent === 'done';
+        },
+        {
+          polling: 'mutation',
+        },
+      );
+      await expect(
+        Promise.race([watchdog, createTimeout(40)]),
+      ).resolves.toBeFalsy();
+      await page.evaluate(() => {
+        document.querySelector('div')!.firstChild!.nodeValue = 'done';
+      });
+      await watchdog;
+    });
     it('should poll on raf', async () => {
       const {page} = await getTestState();
 
@@ -569,6 +589,25 @@ describe('waittask specs', function () {
           '<h3><div></div></h3>');
       });
       await watchdog;
+    });
+
+    it('should work when the text of a node changes in place', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`<div>pending</div>`);
+      const watchdog = page.waitForSelector('::-p-text(done)');
+      await expect(
+        Promise.race([watchdog, createTimeout(40)]),
+      ).resolves.toBeFalsy();
+      await page.evaluate(() => {
+        document.querySelector('div')!.firstChild!.nodeValue = 'done';
+      });
+      using element = await watchdog;
+      expect(
+        await element!.evaluate(el => {
+          return el.textContent;
+        }),
+      ).toBe('done');
     });
 
     const addShadowHost = (tag: string) => {
