@@ -53,6 +53,10 @@ To clear all installed browsers, use the `clear` command:
 
 ```bash
 npx @puppeteer/browsers clear
+
+# Keep the newest version of each browser, platform and Firefox channel.
+# Chrome builds do not record a channel, so canary and stable count as one.
+npx @puppeteer/browsers clear --keep=1
 ```
 
 To list all installed browsers, use the `list` command:
