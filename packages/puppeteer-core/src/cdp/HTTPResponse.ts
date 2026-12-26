@@ -41,6 +41,23 @@ export class CdpHTTPResponse extends HTTPResponse {
     super();
     this.#request = request;
 
+    // Chromium reports a response that was revalidated in the HTTP cache as
+    // the cached response in Network.responseReceived (with the headers from
+    // the revalidation merged in) and as the raw 304 in
+    // Network.responseReceivedExtraInfo. The cached response is what the page
+    // actually received, so prefer it over the raw 304 metadata.
+    // See https://github.com/puppeteer/puppeteer/issues/10145.
+    const revalidatedFromCache =
+      extraInfo?.statusCode === 304 && responsePayload.status !== 304;
+    let revalidatedHeaders: Record<string, string> = {};
+    if (revalidatedFromCache && extraInfo) {
+      // Chromium only sends some headers on the raw 304, such as set-cookie on
+      // a 304 response. Merge them into the cached response headers instead of
+      // dropping them.
+      revalidatedHeaders = extraInfo.headers;
+      extraInfo = null;
+    }
+
     this.#remoteAddress = {
       ip: responsePayload.remoteIPAddress,
       port: responsePayload.remotePort,
@@ -48,11 +65,15 @@ export class CdpHTTPResponse extends HTTPResponse {
     this.#statusText =
       this.#parseStatusTextFromExtraInfo(extraInfo) ||
       responsePayload.statusText;
-    this.#fromDiskCache = !!responsePayload.fromDiskCache;
+    this.#fromDiskCache =
+      !!responsePayload.fromDiskCache || revalidatedFromCache;
     this.#fromServiceWorker = !!responsePayload.fromServiceWorker;
 
     this.#status = extraInfo ? extraInfo.statusCode : responsePayload.status;
-    const headers = extraInfo ? extraInfo.headers : responsePayload.headers;
+    const headers = {
+      ...revalidatedHeaders,
+      ...(extraInfo ? extraInfo.headers : responsePayload.headers),
+    };
     for (const [key, value] of Object.entries(headers)) {
       const headerName = key.toLowerCase();
       // See https://www.rfc-editor.org/rfc/rfc9110.html#name-field-order for
