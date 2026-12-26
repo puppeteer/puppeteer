@@ -120,6 +120,13 @@ export abstract class Keyboard {
   /**
    * Dispatches a `keyup` event.
    *
+   * @remarks
+   * Left and right modifier key variants (such as `ShiftLeft`/`ShiftRight`,
+   * `ControlLeft`/`ControlRight`, `AltLeft`/`AltRight`, and
+   * `MetaLeft`/`MetaRight`) are normalized to their base modifier (`Shift`,
+   * `Control`, `Alt`, `Meta`), so releasing either side clears that modifier
+   * even if the other side was also pressed.
+   *
    * @param key - Name of key to release, such as `ArrowLeft`.
    * See {@link KeyInput | KeyInput}
    * for a list of all key names.
