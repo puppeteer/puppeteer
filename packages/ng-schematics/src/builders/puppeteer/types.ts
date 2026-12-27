@@ -8,9 +8,10 @@ import type {JsonObject} from '@angular-devkit/core';
 
 import type {TestRunner} from '../../schematics/utils/types.js';
 
-export interface PuppeteerBuilderOptions extends JsonObject {
+export type PuppeteerBuilderOptions = JsonObject & {
+  tsConfig?: string;
   testRunner: TestRunner;
   devServerTarget: string;
   port: number | null;
   baseUrl: string | null;
-}
+};

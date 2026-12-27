@@ -13,6 +13,12 @@
       },
       "description": "Commands to execute in the repo. Commands prefixed with `./node_modules/bin` (Exception: 'node')."
     },
+    "tsConfig": {
+      "type": "string",
+      "minLength": 1,
+      "default": "e2e/tsconfig.json",
+      "description": "Path to the TypeScript configuration for E2E tests, relative to the Angular project root."
+    },
     "devServerTarget": {
       "type": "string",
       "description": "Angular target that spawns the server."
