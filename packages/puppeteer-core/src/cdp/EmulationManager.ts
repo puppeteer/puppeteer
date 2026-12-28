@@ -72,6 +72,21 @@ interface FocusState {
   active: boolean;
 }
 
+interface BypassCSPState {
+  enabled: boolean;
+  active: boolean;
+}
+
+interface BypassServiceWorkerState {
+  bypass: boolean;
+  active: boolean;
+}
+
+interface DragInterceptionState {
+  enabled: boolean;
+  active: boolean;
+}
+
 /**
  * @internal
  */
@@ -207,6 +222,30 @@ export class EmulationManager implements ClientProvider {
     this,
     this.#emulateFocus,
   );
+  #bypassCSPState = new EmulatedState<BypassCSPState>(
+    {
+      enabled: false,
+      active: false,
+    },
+    this,
+    this.#setBypassCSP,
+  );
+  #bypassServiceWorkerState = new EmulatedState<BypassServiceWorkerState>(
+    {
+      bypass: false,
+      active: false,
+    },
+    this,
+    this.#setBypassServiceWorker,
+  );
+  #dragInterceptionState = new EmulatedState<DragInterceptionState>(
+    {
+      enabled: false,
+      active: false,
+    },
+    this,
+    this.#setDragInterception,
+  );
 
   #secondaryClients = new Set<CDPSession>();
 
@@ -248,6 +287,14 @@ export class EmulationManager implements ClientProvider {
 
   get javascriptEnabled(): boolean {
     return this.#javascriptEnabledState.state.javaScriptEnabled;
+  }
+
+  get serviceWorkerBypassed(): boolean {
+    return this.#bypassServiceWorkerState.state.bypass;
+  }
+
+  get dragInterceptionEnabled(): boolean {
+    return this.#dragInterceptionState.state.enabled;
   }
 
   async emulateViewport(viewport: Viewport | null): Promise<boolean> {
@@ -631,6 +678,62 @@ export class EmulationManager implements ClientProvider {
 
   async emulateFocus(enabled: boolean): Promise<void> {
     await this.#focusState.setState({
+      active: true,
+      enabled,
+    });
+  }
+
+  @invokeAtMostOnceForArguments
+  async #setBypassCSP(
+    client: CDPSession,
+    state: BypassCSPState,
+  ): Promise<void> {
+    if (!state.active) {
+      return;
+    }
+    await client.send('Page.setBypassCSP', {enabled: state.enabled});
+  }
+
+  async setBypassCSP(enabled: boolean): Promise<void> {
+    await this.#bypassCSPState.setState({
+      active: true,
+      enabled,
+    });
+  }
+
+  @invokeAtMostOnceForArguments
+  async #setBypassServiceWorker(
+    client: CDPSession,
+    state: BypassServiceWorkerState,
+  ): Promise<void> {
+    if (!state.active) {
+      return;
+    }
+    await client.send('Network.setBypassServiceWorker', {
+      bypass: state.bypass,
+    });
+  }
+
+  async setBypassServiceWorker(bypass: boolean): Promise<void> {
+    await this.#bypassServiceWorkerState.setState({
+      active: true,
+      bypass,
+    });
+  }
+
+  @invokeAtMostOnceForArguments
+  async #setDragInterception(
+    client: CDPSession,
+    state: DragInterceptionState,
+  ): Promise<void> {
+    if (!state.active) {
+      return;
+    }
+    await client.send('Input.setInterceptDrags', {enabled: state.enabled});
+  }
+
+  async setDragInterception(enabled: boolean): Promise<void> {
+    await this.#dragInterceptionState.setState({
       active: true,
       enabled,
     });
