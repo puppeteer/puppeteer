@@ -3197,4 +3197,186 @@ describe('NetworkManager', () => {
       expect(responses[1]!.encodedDataLength()).toBe(120);
     });
   });
+  describe('Fetch.requestPaused without user request interception', () => {
+    const url = 'http://localhost:8907/empty.html';
+    const requestId = 'interception-job-1.0';
+    const networkId = 'network-request-1';
+    const requestPausedRequest = {
+      url,
+      method: 'GET',
+      headers: {},
+      initialPriority: 'High',
+      referrerPolicy: 'strict-origin-when-cross-origin',
+    } as const;
+
+    const requestWillBeSent = (): Protocol.Network.RequestWillBeSentEvent => {
+      return {
+        requestId: networkId,
+        loaderId: 'loader-1',
+        documentURL: url,
+        request: {
+          ...requestPausedRequest,
+          mixedContentType: 'none',
+          isSameSite: true,
+        },
+        timestamp: 1,
+        wallTime: 1,
+        initiator: {type: 'other'},
+        redirectHasExtraInfo: false,
+        type: 'Document',
+        frameId: 'frame-1',
+        hasUserGesture: false,
+      };
+    };
+
+    const requestPaused = (): Protocol.Fetch.RequestPausedEvent => {
+      return {
+        requestId,
+        request: {...requestPausedRequest},
+        frameId: 'frame-1',
+        resourceType: 'Document',
+        networkId,
+      };
+    };
+
+    it('should continue paused requests when credentials are configured', async () => {
+      const mockCDPSession = new MockCDPSession();
+      const manager = createNetworkManager();
+      await manager.addClient(mockCDPSession);
+      await manager.authenticate({username: 'user', password: 'pass'});
+      mockCDPSession.sent.length = 0;
+
+      const requests: HTTPRequest[] = [];
+      manager.on(NetworkManagerEvent.Request, (request: HTTPRequest) => {
+        requests.push(request);
+      });
+
+      mockCDPSession.emit('Network.requestWillBeSent', requestWillBeSent());
+      mockCDPSession.emit('Fetch.requestPaused', requestPaused());
+
+      expect(requests).toHaveLength(1);
+      expect(requests[0]!.url()).toBe(url);
+      expect(
+        mockCDPSession.sent.filter(({method}) => {
+          return method === 'Fetch.continueRequest';
+        }),
+      ).toEqual([{method: 'Fetch.continueRequest', params: {requestId}}]);
+    });
+
+    it('should not continue paused requests enabled outside Puppeteer', async () => {
+      const mockCDPSession = new MockCDPSession();
+      const manager = createNetworkManager();
+      await manager.addClient(mockCDPSession);
+      mockCDPSession.sent.length = 0;
+
+      const requests: HTTPRequest[] = [];
+      manager.on(NetworkManagerEvent.Request, (request: HTTPRequest) => {
+        requests.push(request);
+      });
+
+      mockCDPSession.emit('Network.requestWillBeSent', requestWillBeSent());
+      mockCDPSession.emit('Fetch.requestPaused', requestPaused());
+
+      expect(requests).toHaveLength(1);
+      expect(
+        mockCDPSession.sent.filter(({method}) => {
+          return method === 'Fetch.continueRequest';
+        }),
+      ).toEqual([]);
+    });
+
+    it('should emit the buffered request when interception is disabled while it is in flight', async () => {
+      const mockCDPSession = new MockCDPSession();
+      const manager = createNetworkManager();
+      await manager.addClient(mockCDPSession);
+      await manager.setRequestInterception(true);
+
+      const requests: HTTPRequest[] = [];
+      manager.on(NetworkManagerEvent.Request, (request: HTTPRequest) => {
+        requests.push(request);
+      });
+      const responses: HTTPResponse[] = [];
+      manager.on(NetworkManagerEvent.Response, (response: HTTPResponse) => {
+        responses.push(response);
+      });
+      const finished: HTTPRequest[] = [];
+      manager.on(
+        NetworkManagerEvent.RequestFinished,
+        (request: HTTPRequest) => {
+          finished.push(request);
+        },
+      );
+
+      mockCDPSession.emit('Network.requestWillBeSent', requestWillBeSent());
+      expect(requests).toHaveLength(0);
+
+      await manager.setRequestInterception(false);
+      mockCDPSession.sent.length = 0;
+
+      mockCDPSession.emit('Fetch.requestPaused', requestPaused());
+      expect(requests).toHaveLength(1);
+      expect(requests[0]!.url()).toBe(url);
+      expect(manager.inFlightRequestsCount()).toBe(1);
+      expect(
+        mockCDPSession.sent.filter(({method}) => {
+          return method === 'Fetch.continueRequest';
+        }),
+      ).toEqual([]);
+
+      mockCDPSession.emit('Network.responseReceived', {
+        requestId: networkId,
+        loaderId: 'loader-1',
+        timestamp: 2,
+        type: 'Document',
+        response: {
+          url,
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          mimeType: 'text/html',
+          charset: 'utf-8',
+          connectionReused: false,
+          connectionId: 1,
+          encodedDataLength: 100,
+          securityState: 'secure',
+        },
+        hasExtraInfo: false,
+        frameId: 'frame-1',
+      });
+      mockCDPSession.emit('Network.loadingFinished', {
+        requestId: networkId,
+        timestamp: 3,
+        encodedDataLength: 100,
+      });
+
+      expect(responses).toHaveLength(1);
+      expect(finished).toHaveLength(1);
+      expect(manager.inFlightRequestsCount()).toBe(0);
+    });
+
+    it('should continue and emit the buffered request when authentication stays on', async () => {
+      const mockCDPSession = new MockCDPSession();
+      const manager = createNetworkManager();
+      await manager.addClient(mockCDPSession);
+      await manager.authenticate({username: 'user', password: 'pass'});
+      await manager.setRequestInterception(true);
+
+      const requests: HTTPRequest[] = [];
+      manager.on(NetworkManagerEvent.Request, (request: HTTPRequest) => {
+        requests.push(request);
+      });
+
+      mockCDPSession.emit('Network.requestWillBeSent', requestWillBeSent());
+      await manager.setRequestInterception(false);
+      mockCDPSession.sent.length = 0;
+
+      mockCDPSession.emit('Fetch.requestPaused', requestPaused());
+
+      expect(requests).toHaveLength(1);
+      expect(requests[0]!.url()).toBe(url);
+      expect(mockCDPSession.sent).toEqual([
+        {method: 'Fetch.continueRequest', params: {requestId}},
+      ]);
+    });
+  });
 });
