@@ -909,6 +909,27 @@
     "comment": "WebDriver BiDi does not populate blockedReason in network.fetchError errorText"
   },
   {
+    "testIdPattern": "[network.test] network Page.authenticate should allow disable authentication",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["headful"],
+    "expectations": ["SKIP"],
+    "comment": "page.authenticate(null) restores Chrome's native authentication dialog in headful mode."
+  },
+  {
+    "testIdPattern": "[network.test] network Page.authenticate should return the response if authentication is required but not enabled",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["headful"],
+    "expectations": ["SKIP"],
+    "comment": "Headful Chrome shows its native authentication dialog for a challenge Puppeteer has no credentials for; the challenge is only cancelled in headless mode."
+  },
+  {
+    "testIdPattern": "[network.test] network Page.authenticate should return the response if interception is on and no credentials are set",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["headful"],
+    "expectations": ["SKIP"],
+    "comment": "Headful Chrome shows its native authentication dialog for a challenge Puppeteer has no credentials for; the challenge is only cancelled in headless mode."
+  },
+  {
     "testIdPattern": "[network.test] network Request.fetchPostData should work for intercepted form submissions*",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome", "webDriverBiDi"],

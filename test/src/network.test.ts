@@ -1686,6 +1686,7 @@ describe('network', function () {
       } catch (error) {
         // BiDi implementations throw instead of returning the response.
         if (
+          defaultBrowserOptions.protocol === 'cdp' ||
           !(error as Error).message?.includes(
             'net::ERR_INVALID_AUTH_CREDENTIALS',
           )
@@ -1713,7 +1714,7 @@ describe('network', function () {
       expect(response.status()).toBe(401);
     });
     it('should allow disable authentication', async () => {
-      const {page, server} = await getTestState();
+      const {page, server, defaultBrowserOptions} = await getTestState();
 
       // Use unique user/password since Chrome caches credentials per origin.
       server.setAuth('/empty.html', 'user3', 'pass3');
@@ -1733,6 +1734,7 @@ describe('network', function () {
       } catch (error) {
         // BiDi implementations throw instead of returning the response.
         if (
+          defaultBrowserOptions.protocol === 'cdp' ||
           !(error as Error).message?.includes(
             'net::ERR_INVALID_AUTH_CREDENTIALS',
           )
