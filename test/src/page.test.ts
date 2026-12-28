@@ -2778,6 +2778,20 @@ describe('Page', function () {
       expect(error).toBeInstanceOf(TimeoutError);
     });
 
+    it('should run in parallel', async () => {
+      const {page, server} = await getTestState();
+
+      await page.goto(server.PREFIX + '/pdf.html');
+      const pdfs = await Promise.all([
+        page.pdf({format: 'a4', timeout: 5_000}),
+        page.pdf({format: 'letter', timeout: 5_000}),
+        page.pdf({format: 'a5', timeout: 5_000}),
+      ]);
+      for (const pdf of pdfs) {
+        expect(pdf.byteLength).toBeGreaterThan(0);
+      }
+    });
+
     it('should not modify the options', async () => {
       const {page, server} = await getTestState();
 
