@@ -22,17 +22,11 @@ export class CdpPreloadScript {
    */
   #id: string;
   #source: string;
-  #frameToId = new WeakMap<CdpFrame, {client: CDPSession; id: string}>();
+  #frameToIds = new WeakMap<CdpFrame, WeakMap<CDPSession, string>>();
 
-  constructor(
-    mainFrame: CdpFrame,
-    client: CDPSession,
-    id: string,
-    source: string,
-  ) {
+  constructor(id: string, source: string) {
     this.#id = id;
     this.#source = source;
-    this.#frameToId.set(mainFrame, {client, id});
   }
 
   get id(): string {
@@ -49,11 +43,15 @@ export class CdpPreloadScript {
    * out-of-process again) needs the script in that session too.
    */
   getIdForFrame(frame: CdpFrame): string | undefined {
-    const entry = this.#frameToId.get(frame);
-    return entry?.client === frame.client ? entry.id : undefined;
+    return this.#frameToIds.get(frame)?.get(frame.client);
   }
 
   setIdForFrame(frame: CdpFrame, identifier: string): void {
-    this.#frameToId.set(frame, {client: frame.client, id: identifier});
+    let ids = this.#frameToIds.get(frame);
+    if (!ids) {
+      ids = new WeakMap();
+      this.#frameToIds.set(frame, ids);
+    }
+    ids.set(frame.client, identifier);
   }
 }

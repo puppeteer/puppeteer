@@ -456,12 +456,12 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
       },
     );
 
-    const preloadScript = new CdpPreloadScript(
-      mainFrame,
-      client,
-      identifier,
-      source,
-    );
+    const preloadScript = new CdpPreloadScript(identifier, source);
+    // The main frame might have moved to another session in the meantime. The
+    // script is added there below.
+    if (mainFrame._client() === client) {
+      preloadScript.setIdForFrame(mainFrame, identifier);
+    }
 
     this.#scriptsToEvaluateOnNewDocument.set(identifier, preloadScript);
 
