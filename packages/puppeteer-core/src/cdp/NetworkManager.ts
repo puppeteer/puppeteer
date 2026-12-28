@@ -89,10 +89,6 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
   #attemptedAuthentications = new Set<string>();
   #userRequestInterceptionEnabled = false;
   #protocolRequestInterceptionEnabled?: boolean;
-  /**
-   * Whether the browser runs headless. Cached on first use.
-   */
-  #headless?: boolean;
   #userCacheDisabled?: boolean;
   #emulatedNetworkConditions?: InternalNetworkConditions;
   #userAgent?: string;
@@ -421,52 +417,28 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     );
   }
 
-  async #isHeadless(): Promise<boolean> {
-    if (this.#headless === undefined) {
-      // Headless Chrome and chrome-headless-shell report "HeadlessChrome" in
-      // the user agent.
-      const userAgent = await this.#frameManager.browser().userAgent();
-      this.#headless = userAgent.includes('HeadlessChrome/');
-    }
-    return this.#headless;
-  }
-
   async #applyProtocolRequestInterception(client: CDPSession): Promise<void> {
-    // Headless Chrome has no authentication dialog: a challenge for a document
-    // would fail the navigation with net::ERR_INVALID_AUTH_CREDENTIALS instead
-    // of returning the 401/407 response. Handling the challenge in Fetch lets
-    // Puppeteer cancel it so the browser renders the response, as
-    // chrome-headless-shell does. In headful mode Chrome shows its own dialog
-    // for challenges Puppeteer has no credentials for, so the Fetch domain is
-    // only enabled when Puppeteer needs it: request interception or
-    // credentials.
-    const headless = await this.#isHeadless();
-    const handleAuthRequests =
-      this.#protocolRequestInterceptionEnabled === true || headless;
-    if (
-      this.#protocolRequestInterceptionEnabled === undefined &&
-      !handleAuthRequests
-    ) {
+    if (this.#protocolRequestInterceptionEnabled === undefined) {
       return;
     }
     if (this.#userCacheDisabled === undefined) {
       this.#userCacheDisabled = false;
     }
     try {
-      await Promise.all([
-        this.#applyProtocolCacheDisabled(client),
-        handleAuthRequests
-          ? client.send('Fetch.enable', {
-              handleAuthRequests: true,
-              // Unless every request has to be intercepted, only document
-              // requests are paused: those are the ones that can receive a
-              // 401/407 challenge as a page.
-              patterns: this.#protocolRequestInterceptionEnabled
-                ? [{urlPattern: '*'}]
-                : [{urlPattern: '*', resourceType: 'Document'}],
-            })
-          : client.send('Fetch.disable'),
-      ]);
+      if (this.#protocolRequestInterceptionEnabled) {
+        await Promise.all([
+          this.#applyProtocolCacheDisabled(client),
+          client.send('Fetch.enable', {
+            handleAuthRequests: true,
+            patterns: [{urlPattern: '*'}],
+          }),
+        ]);
+      } else {
+        await Promise.all([
+          this.#applyProtocolCacheDisabled(client),
+          client.send('Fetch.disable'),
+        ]);
+      }
     } catch (error) {
       if (this.#canIgnoreError(error)) {
         return;
@@ -545,15 +517,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     client: CDPSession,
     event: Protocol.Fetch.AuthRequiredEvent,
   ): void {
-    // In headless mode there is no dialog to answer the challenge and the
-    // navigation would fail with net::ERR_INVALID_AUTH_CREDENTIALS, so cancel
-    // the challenge to let the browser render the 401/407 response. In headful
-    // mode the default (`Default`) shows Chrome's native authentication dialog,
-    // which is what `page.authenticate(null)` restores.
-    let response: Protocol.Fetch.AuthChallengeResponse['response'] = this
-      .#headless
-      ? 'CancelAuth'
-      : 'Default';
+    let response: Protocol.Fetch.AuthChallengeResponse['response'] = 'Default';
     if (this.#attemptedAuthentications.has(event.requestId)) {
       response = 'CancelAuth';
     } else if (this.#credentials) {
