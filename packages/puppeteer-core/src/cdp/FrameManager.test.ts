@@ -12,6 +12,7 @@ import type {CDPSessionEvents} from '../api/CDPSession.js';
 import {TargetCloseError} from '../common/Errors.js';
 import {EventEmitter} from '../common/EventEmitter.js';
 import {TimeoutSettings} from '../common/TimeoutSettings.js';
+import {Deferred} from '../util/Deferred.js';
 
 import type {CdpCDPSession} from './CdpSession.js';
 import {FrameManager} from './FrameManager.js';
@@ -432,42 +433,107 @@ describe('FrameManager', () => {
   });
 
   describe('preload scripts', () => {
-    it('should add preload scripts to the session that takes over the main frame', async () => {
-      const {frameManager, pageSession, oopifSession} = await setup();
-      const method = 'Page.addScriptToEvaluateOnNewDocument';
-      pageSession.responses[method] = {identifier: 'page'};
-      oopifSession.responses[method] = {identifier: 'oopif'};
-      await frameManager.evaluateOnNewDocument('preload');
+    const method = 'Page.addScriptToEvaluateOnNewDocument';
 
-      // On prerender activation, the session of the prerendered page takes
-      // over the main frame.
-      const session = new MockCDPSession('prerendered', {
-        [method]: {identifier: 'prerendered'},
+    /**
+     * On prerender activation, the session of the prerendered page takes over
+     * the main frame.
+     */
+    function createPrerenderedSession(
+      pageSession: MockCDPSession,
+      targetId: string,
+      response: unknown = {identifier: targetId},
+    ): MockCDPSession {
+      const session = new MockCDPSession(targetId, {
+        [method]: response,
         'Page.getFrameTree': {
           frameTree: {
             frame: {
-              id: 'prerendered',
-              loaderId: 'prerendered-loader',
-              url: 'https://main.test/prerendered',
+              id: targetId,
+              loaderId: `${targetId}-loader`,
+              url: `https://main.test/${targetId}`,
             },
           },
         },
       });
       session.pageTarget = {
         ...pageSession.pageTarget,
-        _targetId: 'prerendered',
+        _targetId: targetId,
       } as unknown as CdpTarget;
-      await frameManager.swapFrameTree(session as unknown as CdpCDPSession);
+      return session;
+    }
 
+    async function setupPreloadScripts() {
+      const result = await setup();
+      result.pageSession.responses[method] = {identifier: 'page'};
+      result.oopifSession.responses[method] = {identifier: 'oopif'};
+      return result;
+    }
+
+    async function expectScriptAddedAndRemoved(
+      frameManager: FrameManager,
+      session: MockCDPSession,
+      identifier: string,
+    ) {
       expect(session.sent).toContainEqual({
         method,
         params: {source: 'preload'},
       });
       await frameManager.removeScriptToEvaluateOnNewDocument('page');
-      expect(session.sent).toContainEqual({
-        method: 'Page.removeScriptToEvaluateOnNewDocument',
-        params: {identifier: 'prerendered'},
-      });
+      expect(
+        session.sent.filter(({method}) => {
+          return method === 'Page.removeScriptToEvaluateOnNewDocument';
+        }),
+      ).toEqual([
+        {
+          method: 'Page.removeScriptToEvaluateOnNewDocument',
+          params: {identifier},
+        },
+      ]);
+    }
+
+    it('should add preload scripts to the session that takes over the main frame', async () => {
+      const {frameManager, pageSession} = await setupPreloadScripts();
+      await frameManager.evaluateOnNewDocument('preload');
+
+      const session = createPrerenderedSession(pageSession, 'prerendered');
+      await frameManager.swapFrameTree(session as unknown as CdpCDPSession);
+
+      await expectScriptAddedAndRemoved(frameManager, session, 'prerendered');
+    });
+
+    it('should add a preload script to the session that takes over the main frame while the script is being added', async () => {
+      const {frameManager, pageSession} = await setupPreloadScripts();
+      const response = Deferred.create<{identifier: string}>();
+      pageSession.responses[method] = response.valueOrThrow();
+      const scriptPromise = frameManager.evaluateOnNewDocument('preload');
+
+      const session = createPrerenderedSession(pageSession, 'prerendered');
+      await frameManager.swapFrameTree(session as unknown as CdpCDPSession);
+      response.resolve({identifier: 'page'});
+      await scriptPromise;
+
+      await expectScriptAddedAndRemoved(frameManager, session, 'prerendered');
+    });
+
+    it('should not use the ID from a session that the frame left while the script was being added', async () => {
+      const {frameManager, pageSession} = await setupPreloadScripts();
+      await frameManager.evaluateOnNewDocument('preload');
+
+      const response = Deferred.create<{identifier: string}>();
+      const firstSwap = frameManager.swapFrameTree(
+        createPrerenderedSession(
+          pageSession,
+          'first',
+          response.valueOrThrow(),
+        ) as unknown as CdpCDPSession,
+      );
+      const session = createPrerenderedSession(pageSession, 'second');
+      await frameManager.swapFrameTree(session as unknown as CdpCDPSession);
+      response.resolve({identifier: 'first'});
+      await firstSwap;
+
+      await expectScriptAddedAndRemoved(frameManager, session, 'second');
     });
   });
 });

@@ -24,10 +24,15 @@ export class CdpPreloadScript {
   #source: string;
   #frameToId = new WeakMap<CdpFrame, {client: CDPSession; id: string}>();
 
-  constructor(mainFrame: CdpFrame, id: string, source: string) {
+  constructor(
+    mainFrame: CdpFrame,
+    client: CDPSession,
+    id: string,
+    source: string,
+  ) {
     this.#id = id;
     this.#source = source;
-    this.setIdForFrame(mainFrame, id);
+    this.#frameToId.set(mainFrame, {client, id});
   }
 
   get id(): string {
