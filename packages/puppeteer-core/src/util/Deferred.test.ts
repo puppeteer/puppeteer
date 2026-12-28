@@ -65,4 +65,21 @@ describe('DeferredPromise', function () {
       clock.restore();
     }
   });
+
+  it('should not time out early if the timeout is longer than a timer supports', () => {
+    const clock = sinon.useFakeTimers();
+
+    try {
+      for (const timeout of [2 ** 31, Infinity]) {
+        const deferred = Deferred.create<void>({message: 'Timed out', timeout});
+
+        clock.tick(60_000);
+
+        expect(deferred.finished()).toBe(false);
+        deferred.resolve();
+      }
+    } finally {
+      clock.restore();
+    }
+  });
 });

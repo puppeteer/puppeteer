@@ -304,6 +304,23 @@ describe('waittask specs', function () {
       expect(error).toBeInstanceOf(TimeoutError);
       expect(error?.message).toContain('Waiting failed: 1ms exceeded');
     });
+    it('should not time out early with a timeout longer than a timer supports', async () => {
+      const {page} = await getTestState();
+
+      for (const timeout of [2 ** 31, Infinity]) {
+        using result = await page.waitForFunction(
+          () => {
+            return new Promise(resolve => {
+              setTimeout(() => {
+                return resolve(true);
+              }, 50);
+            });
+          },
+          {timeout},
+        );
+        expect(await result.jsonValue()).toBe(true);
+      }
+    });
     it('should disable timeout when its set to 0', async () => {
       const {page} = await getTestState();
 

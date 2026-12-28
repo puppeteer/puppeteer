@@ -22,6 +22,7 @@ import type {CDPSession} from '../api/CDPSession.js';
 import {environment} from '../environment.js';
 import {assert} from '../util/assert.js';
 import {mergeUint8Arrays, stringToTypedArray} from '../util/encoding.js';
+import {MAX_TIMER_DELAY} from '../util/timers.js';
 import {packageVersion} from '../util/version.js';
 
 import {DEBUG_PREFIXES, type Logger} from './Debug.js';
@@ -317,7 +318,7 @@ export function validateDialogType(
 export function timeout(ms: number, cause?: Error): Observable<never> {
   return ms === 0
     ? NEVER
-    : timer(ms).pipe(
+    : timer(Math.min(ms, MAX_TIMER_DELAY)).pipe(
         map(() => {
           throw new TimeoutError(`Timed out after waiting ${ms}ms`, {cause});
         }),

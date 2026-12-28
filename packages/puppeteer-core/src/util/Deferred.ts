@@ -5,6 +5,8 @@
  */
 import {TimeoutError} from '../common/Errors.js';
 
+import {MAX_TIMER_DELAY} from './timers.js';
+
 /**
  * @internal
  */
@@ -70,9 +72,12 @@ export class Deferred<T, V = Error> {
   constructor(opts?: DeferredOptions) {
     if (opts && opts.timeout > 0) {
       this.#timeoutError = new TimeoutError(opts.message);
-      this.#timeoutId = setTimeout(() => {
-        this.reject(this.#timeoutError!);
-      }, opts.timeout);
+      this.#timeoutId = setTimeout(
+        () => {
+          this.reject(this.#timeoutError!);
+        },
+        Math.min(opts.timeout, MAX_TIMER_DELAY),
+      );
     }
   }
 

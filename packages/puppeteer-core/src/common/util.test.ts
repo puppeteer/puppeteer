@@ -8,6 +8,7 @@ import {describe, it} from 'node:test';
 import {runInNewContext} from 'node:vm';
 
 import expect from 'expect';
+import sinon from 'sinon';
 
 import {NEVER, firstValueFrom, of, race} from '../../third_party/rxjs/rxjs.js';
 import type {CDPSession} from '../api/CDPSession.js';
@@ -19,6 +20,7 @@ import {
   getReadableFromProtocolStream,
   getSourcePuppeteerURLIfAvailable,
   parsePDFOptions,
+  timeout,
   unitToPixels,
   withSourcePuppeteerURLIfNone,
 } from './util.js';
@@ -326,6 +328,41 @@ describe('util', () => {
         expect(getSourcePuppeteerURLIfAvailable(fn)).toBeUndefined();
       } finally {
         Error.stackTraceLimit = original;
+      }
+    });
+  });
+
+  describe('timeout', () => {
+    it('should throw after the given time', () => {
+      const clock = sinon.useFakeTimers();
+      try {
+        const onError = sinon.spy();
+        timeout(1000).subscribe({error: onError});
+
+        clock.tick(999);
+        expect(onError.called).toBe(false);
+
+        clock.tick(1);
+        expect(onError.calledOnce).toBe(true);
+      } finally {
+        clock.restore();
+      }
+    });
+
+    it('should not throw early if the timeout is longer than a timer supports', () => {
+      const clock = sinon.useFakeTimers();
+      try {
+        for (const ms of [2 ** 31, Infinity]) {
+          const onError = sinon.spy();
+          const subscription = timeout(ms).subscribe({error: onError});
+
+          clock.tick(60_000);
+
+          expect(onError.called).toBe(false);
+          subscription.unsubscribe();
+        }
+      } finally {
+        clock.restore();
       }
     });
   });

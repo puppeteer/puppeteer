@@ -7,6 +7,7 @@
 import {Deferred} from '../util/Deferred.js';
 import {rewriteError} from '../util/ErrorLike.js';
 import type {GetIdFn} from '../util/incremental-id-generator.js';
+import {MAX_TIMER_DELAY} from '../util/timers.js';
 
 import {DEBUG_PREFIXES, type Logger} from './Debug.js';
 import {ProtocolError, TargetCloseError} from './Errors.js';
@@ -145,14 +146,17 @@ export class Callback {
     this.#id = id;
     this.#label = label;
     if (timeout) {
-      this.#timer = setTimeout(() => {
-        this.#deferred.reject(
-          rewriteError(
-            this.#error,
-            `${label} timed out. Increase the 'protocolTimeout' setting in launch/connect calls for a higher timeout if needed.`,
-          ),
-        );
-      }, timeout);
+      this.#timer = setTimeout(
+        () => {
+          this.#deferred.reject(
+            rewriteError(
+              this.#error,
+              `${label} timed out. Increase the 'protocolTimeout' setting in launch/connect calls for a higher timeout if needed.`,
+            ),
+          );
+        },
+        Math.min(timeout, MAX_TIMER_DELAY),
+      );
     }
   }
 
