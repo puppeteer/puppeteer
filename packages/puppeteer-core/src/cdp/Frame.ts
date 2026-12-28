@@ -369,13 +369,18 @@ export class CdpFrame extends Frame {
     if (preloadScript.getIdForFrame(this)) {
       return;
     }
-    const {identifier} = await this.#client.send(
+    const client = this.#client;
+    const {identifier} = await client.send(
       'Page.addScriptToEvaluateOnNewDocument',
       {
         source: preloadScript.source,
       },
     );
-    preloadScript.setIdForFrame(this, identifier);
+    // The frame might have moved to another session in the meantime. The ID is
+    // not valid there.
+    if (this.#client === client) {
+      preloadScript.setIdForFrame(this, identifier);
+    }
   }
 
   @throwIfDetached
