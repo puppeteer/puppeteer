@@ -15,6 +15,7 @@ import type {CDPSession} from '../api/CDPSession.js';
 import {
   evaluationString,
   fromAbortSignal,
+  getEvaluationStackLines,
   getReadableAsTypedArray,
   getReadableFromProtocolStream,
   getSourcePuppeteerURLIfAvailable,
@@ -24,6 +25,46 @@ import {
 } from './util.js';
 
 describe('util', () => {
+  describe('getEvaluationStackLines', () => {
+    const createCallFrame = (functionName: string, url: string) => {
+      return {functionName, url, lineNumber: 0, columnNumber: 6};
+    };
+
+    it('formats 0-based positions as 1-based ones in call order', () => {
+      expect(
+        getEvaluationStackLines([
+          createCallFrame('inner', 'http://localhost/app.js'),
+          createCallFrame('', 'http://localhost/app.js'),
+          createCallFrame('poll', 'pptr:internal'),
+          createCallFrame('named', 'pptr:evaluate;test.js%3A1%3A2'),
+          createCallFrame('', 'pptr:evaluate;test.js%3A1%3A2'),
+        ]),
+      ).toEqual([
+        '    at inner (http://localhost/app.js:1:7)',
+        '    at <anonymous> (http://localhost/app.js:1:7)',
+        '    at poll (pptr:internal:1:7)',
+        '    at named (evaluate at test.js:1:2, <anonymous>:1:7)',
+        '    at evaluate (evaluate at test.js:1:2, <anonymous>:1:7)',
+      ]);
+    });
+
+    it('keeps the innermost frames if there are more than the limit', () => {
+      const callFrames = Array.from(
+        {length: Error.stackTraceLimit + 5},
+        (_, index) => {
+          return createCallFrame(`f${index}`, 'http://localhost/app.js');
+        },
+      );
+      const lines = getEvaluationStackLines(callFrames);
+      expect(lines).toHaveLength(Error.stackTraceLimit);
+      expect(lines[0]).toContain('at f0 ');
+    });
+
+    it('returns no lines without call frames', () => {
+      expect(getEvaluationStackLines()).toEqual([]);
+    });
+  });
+
   describe('parsePDFOptions', () => {
     it('returns default options when none are provided', () => {
       const parsed = parsePDFOptions();

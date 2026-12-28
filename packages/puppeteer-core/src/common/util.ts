@@ -93,6 +93,36 @@ export class PuppeteerURL {
 }
 
 /**
+ * Formats the call frames of an error thrown during an evaluation as stack
+ * lines, innermost call first.
+ *
+ * @internal
+ */
+export function getEvaluationStackLines(
+  callFrames: ReadonlyArray<{
+    functionName: string;
+    url: string;
+    lineNumber: number;
+    columnNumber: number;
+  }> = [],
+): string[] {
+  return callFrames.slice(0, Error.stackTraceLimit).map(frame => {
+    // Note we need to add `1` because the values are 0-indexed.
+    const position = `${frame.lineNumber + 1}:${frame.columnNumber + 1}`;
+    if (
+      PuppeteerURL.isPuppeteerURL(frame.url) &&
+      frame.url !== PuppeteerURL.INTERNAL_URL
+    ) {
+      const url = PuppeteerURL.parse(frame.url);
+      return `    at ${frame.functionName || url.functionName} (${
+        url.functionName
+      } at ${url.siteString}, <anonymous>:${position})`;
+    }
+    return `    at ${frame.functionName || '<anonymous>'} (${frame.url}:${position})`;
+  });
+}
+
+/**
  * @internal
  */
 export const withSourcePuppeteerURLIfNone = <T extends NonNullable<unknown>>(
