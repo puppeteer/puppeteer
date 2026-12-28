@@ -179,32 +179,28 @@ export class ChromeLauncher extends BrowserLauncher {
       removeMatchingFlags(args, '--enable-features');
     }
 
-    // Merge default enabled features with user-provided ones, if any.
-    const enabledFeatures = [
-      'PdfOopif',
-      // Add features to enable by default here.
-      ...userEnabledFeatures,
-    ].filter(feature => {
-      return feature !== '';
-    });
-
-    const getBaseFeatureName = (feature: string): string => {
-      return feature.split(/[<:.]/, 1)[0]!;
-    };
-    const enabledFeatureNames = new Set(
-      enabledFeatures.map(getBaseFeatureName),
+    // User flags override Puppeteer defaults, and features enabled by the user
+    // override features disabled by the user.
+    const userEnabledFeatureNames = new Set(
+      userEnabledFeatures.map(getBaseFeatureName),
+    );
+    const userDisabledFeatureNames = new Set(
+      userDisabledFeatures.map(getBaseFeatureName),
     );
 
-    // Merge default disabled features with user-provided ones, if any.
+    const defaultEnabledFeatures = [
+      'PdfOopif',
+      // Add features to enable by default here.
+    ];
+
     const defaultDisabledFeatures = [
       'Translate',
       // AcceptCHFrame disabled because of crbug.com/1348106.
       'AcceptCHFrame',
       ...(process.platform === 'win32'
         ? [
-            // https://issues.chromium.org/issues/562403601
+            // https://crbug.com/562403601
             'AutofillAiWalletPrivatePasses',
-            'AutofillAmbientAutofill',
           ]
         : []),
       'MediaRouter',
@@ -220,17 +216,20 @@ export class ChromeLauncher extends BrowserLauncher {
             // https://github.com/puppeteer/puppeteer/issues/10715
             'IsolateSandboxedIframes',
           ]),
-    ].filter(disabledFeature => {
-      return !enabledFeatureNames.has(getBaseFeatureName(disabledFeature));
-    });
+    ];
+
+    const enabledFeatures = [
+      ...defaultEnabledFeatures.filter(feature => {
+        return !userDisabledFeatureNames.has(feature);
+      }),
+      ...userEnabledFeatures,
+    ];
 
     const disabledFeatures = [
       ...defaultDisabledFeatures,
-      ...userDisabledFeatures.filter(disabledFeature => {
-        return !enabledFeatures.includes(disabledFeature);
-      }),
+      ...userDisabledFeatures,
     ].filter(feature => {
-      return feature !== '';
+      return !userEnabledFeatureNames.has(getBaseFeatureName(feature));
     });
 
     const chromeArguments = [
@@ -357,6 +356,14 @@ export function getFeatures(flag: string, options: string[] = []): string[] {
     .filter(s => {
       return s;
     });
+}
+
+/**
+ * Strips the field trial, group and parameters from a feature flag entry, e.g.
+ * `Foo<Trial`, `Foo.Group` or `Foo:param/value`.
+ */
+function getBaseFeatureName(feature: string): string {
+  return feature.split(/[<:.]/, 1)[0]!;
 }
 
 /**

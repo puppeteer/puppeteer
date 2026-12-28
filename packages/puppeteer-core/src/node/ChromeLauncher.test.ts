@@ -83,79 +83,77 @@ describe('ChromeLauncher', () => {
     expect(disabledFeatures).not.toContain('Translate');
   });
 
-  it('removes disabled features if they are enabled with parameters or trial syntax', () => {
-    const launcher = new ChromeLauncher({} as any, () => {
-      return undefined;
-    });
-    const args = launcher.defaultArgs({
-      args: [
-        '--enable-features=Translate:param/val,AcceptCHFrame<TrialName,MediaRouter.Group:mode/test',
-        '--disable-features=PdfOopif<PdfTrial',
-      ],
-    });
-    const disableFeaturesFlag = args.find(arg => {
-      return arg.startsWith('--disable-features=');
-    });
-    expect(disableFeaturesFlag).toBeDefined();
-    const disabledFeatures = disableFeaturesFlag!.split('=')[1]!.split(',');
-    expect(disabledFeatures).not.toContain('Translate');
-    expect(disabledFeatures).not.toContain('AcceptCHFrame');
-    expect(disabledFeatures).not.toContain('MediaRouter');
-    expect(disabledFeatures).toContain('PdfOopif<PdfTrial');
-
-    const enableFeaturesFlag = args.find(arg => {
-      return arg.startsWith('--enable-features=');
-    });
-    expect(enableFeaturesFlag).toBe(
-      '--enable-features=PdfOopif,Translate:param/val,AcceptCHFrame<TrialName,MediaRouter.Group:mode/test',
-    );
-  });
-
-  it('disables Autofill startup device-reauth features by default on Windows only', () => {
-    const launcher = new ChromeLauncher({} as any, () => {
-      return undefined;
-    });
-    const originalPlatform = Object.getOwnPropertyDescriptor(
-      process,
-      'platform',
-    )!;
-    const getDisabledFeatures = (
-      platform: NodeJS.Platform,
-      extraArgs: string[] = [],
-    ) => {
-      Object.defineProperty(process, 'platform', {
-        ...originalPlatform,
-        value: platform,
+  describe('merging feature flags', () => {
+    const getMergedFeatures = (args: string[]) => {
+      const launcher = new ChromeLauncher({} as any, () => {
+        return undefined;
       });
-      const args = launcher.defaultArgs({args: extraArgs});
-      const disableFeaturesFlag = args.find(arg => {
-        return arg.startsWith('--disable-features=');
-      });
-      expect(disableFeaturesFlag).toBeDefined();
-      return disableFeaturesFlag!.split('=')[1]!.split(',');
+      const result = launcher.defaultArgs({args});
+      return {
+        enabled: getFeatures('--enable-features', result),
+        disabled: getFeatures('--disable-features', result),
+      };
     };
 
-    try {
-      const winDisabled = getDisabledFeatures('win32');
-      expect(winDisabled).toContain('AutofillAiWalletPrivatePasses');
-      expect(winDisabled).toContain('AutofillAmbientAutofill');
-
-      const winOverridden = getDisabledFeatures('win32', [
-        '--enable-features=AutofillAmbientAutofill.Treatment:mode/test',
+    it('lets user enabled features override default disabled features', () => {
+      const {enabled, disabled} = getMergedFeatures([
+        '--enable-features=Translate:param/val,AcceptCHFrame<Trial,MediaRouter.Group:mode/test',
       ]);
-      expect(winOverridden).toContain('AutofillAiWalletPrivatePasses');
-      expect(winOverridden).not.toContain('AutofillAmbientAutofill');
+      expect(disabled).not.toContain('Translate');
+      expect(disabled).not.toContain('AcceptCHFrame');
+      expect(disabled).not.toContain('MediaRouter');
+      expect(disabled).toContain('OptimizationHints');
+      expect(enabled).toEqual([
+        'PdfOopif',
+        'Translate:param/val',
+        'AcceptCHFrame<Trial',
+        'MediaRouter.Group:mode/test',
+      ]);
+    });
 
-      const linuxDisabled = getDisabledFeatures('linux');
-      expect(linuxDisabled).not.toContain('AutofillAiWalletPrivatePasses');
-      expect(linuxDisabled).not.toContain('AutofillAmbientAutofill');
-
-      const macDisabled = getDisabledFeatures('darwin');
-      expect(macDisabled).not.toContain('AutofillAiWalletPrivatePasses');
-      expect(macDisabled).not.toContain('AutofillAmbientAutofill');
-    } finally {
-      Object.defineProperty(process, 'platform', originalPlatform);
+    for (const feature of ['PdfOopif', 'PdfOopif<PdfTrial']) {
+      it(`lets user disabled ${feature} override the default enabled feature`, () => {
+        const {enabled, disabled} = getMergedFeatures([
+          `--disable-features=${feature}`,
+        ]);
+        expect(enabled).not.toContain('PdfOopif');
+        expect(disabled).toContain(feature);
+      });
     }
+
+    it('lets user enabled features override user disabled features', () => {
+      const {enabled, disabled} = getMergedFeatures([
+        '--disable-features=Foo,Bar<Trial,Baz',
+        '--enable-features=Foo:param/val,Bar',
+      ]);
+      expect(enabled).toEqual(['PdfOopif', 'Foo:param/val', 'Bar']);
+      expect(disabled).not.toContain('Foo');
+      expect(disabled).not.toContain('Bar<Trial');
+      expect(disabled).toContain('Baz');
+    });
+
+    it('disables AutofillAiWalletPrivatePasses on Windows only', () => {
+      const originalPlatform = Object.getOwnPropertyDescriptor(
+        process,
+        'platform',
+      )!;
+      const getDisabledFeatures = (platform: NodeJS.Platform) => {
+        Object.defineProperty(process, 'platform', {
+          ...originalPlatform,
+          value: platform,
+        });
+        return getMergedFeatures([]).disabled;
+      };
+
+      try {
+        const feature = 'AutofillAiWalletPrivatePasses';
+        expect(getDisabledFeatures('win32')).toContain(feature);
+        expect(getDisabledFeatures('linux')).not.toContain(feature);
+        expect(getDisabledFeatures('darwin')).not.toContain(feature);
+      } finally {
+        Object.defineProperty(process, 'platform', originalPlatform);
+      }
+    });
   });
 
   it('does not mutate options.args and returns the same result on repeated calls', () => {
