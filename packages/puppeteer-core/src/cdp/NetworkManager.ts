@@ -594,17 +594,29 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
       this.#onResponsePaused(client, event);
       return;
     }
-    if (
-      !this.#userRequestInterceptionEnabled &&
-      this.#protocolRequestInterceptionEnabled
-    ) {
-      void client
-        .send('Fetch.continueRequest', {
-          requestId: event.requestId,
-        })
-        .catch(err => {
-          this.#logger?.(DEBUG_PREFIXES.error)?.(err);
-        });
+    if (!this.#userRequestInterceptionEnabled) {
+      if (this.#protocolRequestInterceptionEnabled) {
+        void client
+          .send('Fetch.continueRequest', {
+            requestId: event.requestId,
+          })
+          .catch(err => {
+            this.#logger?.(DEBUG_PREFIXES.error)?.(err);
+          });
+      }
+      const networkId = event.networkId;
+      if (networkId) {
+        const bufferedRequest =
+          this.#networkEventManager.getRequestWillBeSent(networkId);
+        if (bufferedRequest) {
+          this.#onRequest(
+            bufferedRequest.client,
+            bufferedRequest.event,
+            undefined,
+          );
+        }
+      }
+      return;
     }
 
     const {networkId: networkRequestId, requestId: fetchRequestId} = event;

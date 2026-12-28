@@ -111,11 +111,7 @@ export class BidiFrame extends Frame {
         logger,
       ),
     };
-    this.accessibility = new Accessibility(
-      this.realms.default,
-      this._id,
-      logger,
-    );
+    this.accessibility = new Accessibility(this.realms.default, logger);
   }
 
   #initialize(): void {

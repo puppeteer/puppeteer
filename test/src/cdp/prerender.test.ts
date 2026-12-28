@@ -113,6 +113,27 @@ describe('Prerender', function () {
     expect(browser.targets()).not.toContain(initialTarget);
   });
 
+  it('can take an accessibility snapshot after the page activates', async () => {
+    const {page, server} = await getTestState();
+    await page.goto(server.PREFIX + '/prerender/index.html');
+
+    await page.click('button');
+    await Promise.all([page.waitForNavigation(), page.click('a')]);
+    expect(
+      await page.evaluate(() => {
+        return document.querySelector('div')?.innerText;
+      }),
+    ).toBe('true');
+
+    const snapshot = await page.accessibility.snapshot();
+    expect(snapshot!.children).toContainEqual(
+      expect.objectContaining({
+        role: 'heading',
+        name: 'Is this page prerendered?',
+      }),
+    );
+  });
+
   it('can navigate to a prerendered page via Locator', async () => {
     const {page, server} = await getTestState();
     const timeout = 5000;

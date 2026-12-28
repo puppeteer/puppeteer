@@ -628,6 +628,30 @@ describe('OOPIF', function () {
     }
   });
 
+  it('should support evaluateOnNewDocument in OOP iframes that become OOP iframes again', async () => {
+    const {page, server} = state;
+
+    await page.evaluateOnNewDocument(() => {
+      (window as any).evaluateOnNewDocument = true;
+    });
+    await page.goto(server.EMPTY_PAGE);
+    const framePromise = page.waitForFrame(frame => {
+      return page.frames().indexOf(frame) === 1;
+    });
+    await attachFrame(page, 'frame1', server.EMPTY_PAGE);
+    const frame = await framePromise;
+    const crossProcessUrl = server.CROSS_PROCESS_PREFIX + '/empty.html';
+    await navigateFrame(page, 'frame1', crossProcessUrl);
+    await navigateFrame(page, 'frame1', server.EMPTY_PAGE);
+    await navigateFrame(page, 'frame1', crossProcessUrl);
+
+    expect(
+      await frame.evaluate(() => {
+        return (window as any).evaluateOnNewDocument;
+      }),
+    ).toBe(true);
+  });
+
   it('should support removing evaluateOnNewDocument scripts', async () => {
     const {page, server} = state;
 

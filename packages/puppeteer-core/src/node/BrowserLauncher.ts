@@ -220,6 +220,15 @@ export abstract class BrowserLauncher {
 
     let removeTempUserDataDirOnExit: (() => void) | undefined;
 
+    // On Windows, a running browser keeps this file in its profile directory.
+    const isProfileLocked = () => {
+      return (
+        process.platform === 'win32' &&
+        existsSync(join(launchArgs.userDataDir, 'lockfile'))
+      );
+    };
+    const wasProfileLocked = isProfileLocked();
+
     let browserProcess: ReturnType<typeof launch>;
     try {
       browserProcess = launch({
@@ -344,8 +353,11 @@ export abstract class BrowserLauncher {
         ) ||
         // On Windows we will not get logs due to the singleton process handover. See
         // https://source.chromium.org/chromium/chromium/src/+/main:chrome/browser/process_singleton_win.cc;l=46;drc=fc7952f0422b5073515a205a04ec9c3a1ae81658
-        (process.platform === 'win32' &&
-          existsSync(join(launchArgs.userDataDir, 'lockfile')))
+        // The launched browser creates the same lock file, so the lock belongs to
+        // another browser only if it was there before the launch or if it is
+        // still there after the launched browser has exited.
+        (isProfileLocked() &&
+          (wasProfileLocked || browserProcess.nodeProcess.exitCode !== null))
       ) {
         // The browser reports the same ProcessSingleton failure whether another
         // instance holds the lock or it simply cannot write to the profile
