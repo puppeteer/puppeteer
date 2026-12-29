@@ -42,22 +42,22 @@ export async function _connectToBrowser(
   const {connectionTransport, endpointUrl} =
     await getConnectionTransport(options);
 
-  if (options.protocol === 'webDriverBiDi') {
-    const bidiBrowser = await _connectToBiDiBrowser(
+  const connect =
+    options.protocol === 'webDriverBiDi'
+      ? _connectToBiDiBrowser
+      : _connectToCdpBrowser;
+  try {
+    return await connect(
       connectionTransport,
       endpointUrl,
       options,
       options.logger,
     );
-    return bidiBrowser;
-  } else {
-    const cdpBrowser = await _connectToCdpBrowser(
-      connectionTransport,
-      endpointUrl,
-      options,
-      options.logger,
-    );
-    return cdpBrowser;
+  } catch (error) {
+    if (!options.transport) {
+      connectionTransport.close();
+    }
+    throw error;
   }
 }
 
