@@ -8,9 +8,9 @@ be vendored with puppeteer during publishing.
 Because we are working towards an agnostic Puppeteer that can run in any
 environment (see [#6125](https://github.com/puppeteer/puppeteer/issues/6125)) we
 cannot import common dependencies in a way that relies on Node's resolution to
-find them. For example, `import mitt from 'mitt'` works fine in Node, but in an
+find them. For example, `import rxjs from 'rxjs'` works fine in Node, but in an
 ESM build running in an environment without module resolution such as the
-browser, `'mitt'` would not make sense.
+browser, `'rxjs'` would not make sense.
 
 The process for installing/using a vendored dependency is a two-step process:
 

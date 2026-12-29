@@ -124,7 +124,15 @@ export const buildTask = task({
                 licenses.push(
                   await readFile(
                     path.join(
-                      path.dirname(require.resolve('mitt')),
+                      path.dirname(
+                        require.resolve('mitt', {
+                          paths: [
+                            path.dirname(
+                              require.resolve('chromium-bidi/package.json'),
+                            ),
+                          ],
+                        }),
+                      ),
                       '..',
                       'LICENSE',
                     ),
@@ -149,12 +157,6 @@ export const buildTask = task({
               '..',
               'LICENSE.txt',
             ),
-            'utf-8',
-          );
-          break;
-        case 'mitt':
-          license = await readFile(
-            path.join(path.dirname(require.resolve('mitt')), '..', 'LICENSE'),
             'utf-8',
           );
           break;
