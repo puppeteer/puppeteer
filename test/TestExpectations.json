@@ -1329,6 +1329,34 @@
     "comment": "We can't connect to a browser started with pipe:true"
   },
   {
+    "testIdPattern": "[browsercontext-cookies.test] BrowserContext cookies BrowserContext.deleteMatchingCookies should delete cookies matching {\"name\":\"cookie1\",\"partitionKey\":{\"sourceOrigin\":\"https://example.test\"}}",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "Skipped by the test itself in Firefox: WebDriver BiDi does not report the storage partition of a cookie (https://github.com/w3c/webdriver-bidi/issues/1257)"
+  },
+  {
+    "testIdPattern": "[browsercontext-cookies.test] BrowserContext cookies BrowserContext.deleteMatchingCookies should match hasCrossSiteAncestor in partitionKey",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "Skipped by the test itself in Firefox: WebDriver BiDi does not report the storage partition of a cookie (https://github.com/w3c/webdriver-bidi/issues/1257)"
+  },
+  {
+    "testIdPattern": "[browsercontext-cookies.test] BrowserContext cookies BrowserContext.deleteMatchingCookies should not delete unpartitioned cookies when partitionKey is given",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "Skipped by the test itself in Firefox: WebDriver BiDi does not report the storage partition of a cookie (https://github.com/w3c/webdriver-bidi/issues/1257)"
+  },
+  {
+    "testIdPattern": "[browsercontext-cookies.test] BrowserContext cookies BrowserContext.deleteMatchingCookies should only delete cookies in the matching partition",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "Skipped by the test itself in Firefox: WebDriver BiDi does not report the storage partition of a cookie (https://github.com/w3c/webdriver-bidi/issues/1257)"
+  },
+  {
     "testIdPattern": "[browsercontext.test] BrowserContext BrowserContext.on(\"console\") should only report console messages from workers of its own pages",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["firefox", "webDriverBiDi"],

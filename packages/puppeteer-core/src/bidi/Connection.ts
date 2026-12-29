@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type {Protocol as ChromiumBidi} from 'chromium-bidi';
 import type * as Bidi from 'webdriver-bidi-protocol';
 
+import type {Protocol as ChromiumBidi} from '../../third_party/chromium-bidi/chromium-bidi.js';
 import {CallbackRegistry} from '../common/CallbackRegistry.js';
 import type {ConnectionTransport} from '../common/ConnectionTransport.js';
 import {DEBUG_PREFIXES, type Logger} from '../common/Debug.js';

@@ -7,7 +7,7 @@
 import puppeteerPackageJson from '../packages/puppeteer/package.json' with {type: 'json'};
 import puppeteerCorePackageJson from '../packages/puppeteer-core/package.json' with {type: 'json'};
 
-const syncDeps = ['chromium-bidi', 'devtools-protocol', 'typed-query-selector'];
+const syncDeps = ['devtools-protocol', 'typed-query-selector'];
 const syncDevDeps = ['@types/node'];
 
 const areDepsSynced = ({
