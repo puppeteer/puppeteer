@@ -55,10 +55,9 @@ export interface TextContent {
   // Contains the full text of the node with collapsed whitespace. Computed on
   // demand by `createNormalizedTextContent`.
   normalized?: string;
-  // Contains the form controls below (or at) the node with the values used in
-  // `full`. Changing a value does not trigger mutation observers and, if done by
-  // a script, does not dispatch any events, so it has to be checked on use.
-  controls: Array<[control: NonTrivialValueNode, value: string]>;
+  // Recheck controls on use because scripts can change values without events.
+  // Keep inputs that don't contribute text as null, since their type can change.
+  controls: Array<[control: Node, value: string | null]>;
 }
 
 const ASCII_WHITESPACE = /[ \t\r\n\f]+/g;
@@ -122,7 +121,10 @@ export const createTextContent = (root: Node): TextContent => {
   if (value) {
     let stale = false;
     for (const [control, controlValue] of value.controls) {
-      if (control.value !== controlValue) {
+      const currentValue = isNonTrivialValueNode(control)
+        ? control.value
+        : null;
+      if (currentValue !== controlValue) {
         eraseFromCache(control);
         stale = true;
       }
@@ -142,6 +144,9 @@ export const createTextContent = (root: Node): TextContent => {
     value.immediate.push(root.value);
     value.controls.push([root, root.value]);
   } else {
+    if (root instanceof HTMLInputElement) {
+      value.controls.push([root, null]);
+    }
     for (let child = root.firstChild; child; child = child.nextSibling) {
       if (child.nodeType === Node.TEXT_NODE) {
         value.full += child.nodeValue ?? '';
@@ -155,7 +160,9 @@ export const createTextContent = (root: Node): TextContent => {
       if (child.nodeType === Node.ELEMENT_NODE) {
         const childContent = createTextContent(child);
         value.full += childContent.full;
-        value.controls.push(...childContent.controls);
+        for (const control of childContent.controls) {
+          value.controls.push(control);
+        }
       }
     }
     if (currentImmediate) {
@@ -164,7 +171,9 @@ export const createTextContent = (root: Node): TextContent => {
     if (root instanceof Element && root.shadowRoot) {
       const shadowContent = createTextContent(root.shadowRoot);
       value.full += shadowContent.full;
-      value.controls.push(...shadowContent.controls);
+      for (const control of shadowContent.controls) {
+        value.controls.push(control);
+      }
     }
 
     if (!observedNodes.has(root)) {
