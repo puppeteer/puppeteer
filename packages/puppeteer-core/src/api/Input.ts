@@ -10,7 +10,7 @@ import {TouchError, UnsupportedOperation} from '../common/Errors.js';
 import type {KeyInput} from '../common/USKeyboardLayout.js';
 import {createIncrementalIdGenerator} from '../util/incremental-id-generator.js';
 
-import type {Point} from './ElementHandle.js';
+import type {ElementHandle, Point} from './ElementHandle.js';
 
 /**
  * @public
@@ -277,27 +277,115 @@ export const MouseButton = Object.freeze({
 export type MouseButton = (typeof MouseButton)[keyof typeof MouseButton];
 
 /**
- * Records pointer actions for {@link Mouse.compoundAction}.
+ * The origin for a pointer or wheel action.
+ * @public
+ */
+export type PointerOrigin =
+  | 'viewport'
+  | 'pointer'
+  | {
+      type: 'element';
+      element: ElementHandle;
+    };
+
+/**
+ * Pointer properties supported by WebDriver BiDi.
+ * @public
+ */
+export interface PointerProperties {
+  width?: number;
+  height?: number;
+  pressure?: number;
+  tangentialPressure?: number;
+  twist?: number;
+  altitudeAngle?: number;
+  azimuthAngle?: number;
+}
+
+/**
+ * Options shared by pointer and wheel actions.
+ * @public
+ */
+export interface PointerOptions extends PointerProperties {
+  origin?: PointerOrigin;
+}
+
+/**
+ * Options for a recorded pointer movement.
+ * @public
+ */
+export interface MouseActionMoveOptions
+  extends MouseMoveOptions, PointerOptions {
+  duration?: number;
+}
+
+/**
+ * Options for a recorded mouse click.
+ * @public
+ */
+export interface MouseActionClickOptions
+  extends MouseClickOptions, PointerOptions {}
+
+/**
+ * Options for a recorded mouse button action.
+ * @public
+ */
+export interface MouseActionButtonOptions
+  extends MouseOptions, PointerProperties {}
+
+/**
+ * Options for a recorded wheel action.
+ * @public
+ */
+export interface MouseWheelActionOptions
+  extends MouseWheelOptions, PointerOptions {
+  duration?: number;
+}
+
+/**
+ * Synchronously records pointer actions for a compound input action.
  * @public
  */
 export interface MouseAction {
   /**
-   * Records a movement to the given viewport coordinates.
+   * Records a movement to the given coordinates.
    * @public
    */
-  move(x: number, y: number): void;
+  move(x: number, y: number, options?: Readonly<MouseActionMoveOptions>): void;
 
   /**
    * Records a mouse button press. Defaults to the left button.
    * @public
    */
-  down(options?: Readonly<MouseOptions>): void;
+  down(options?: Readonly<MouseActionButtonOptions>): void;
 
   /**
    * Records a mouse button release. Defaults to the left button.
    * @public
    */
-  up(options?: Readonly<MouseOptions>): void;
+  up(options?: Readonly<MouseActionButtonOptions>): void;
+
+  /**
+   * Records a complete mouse click.
+   * @public
+   */
+  click(
+    x: number,
+    y: number,
+    options?: Readonly<MouseActionClickOptions>,
+  ): void;
+
+  /**
+   * Records a wheel action on the wheel input source.
+   * @public
+   */
+  wheel(options?: Readonly<MouseWheelActionOptions>): void;
+
+  /**
+   * Records a pause on the pointer input source.
+   * @public
+   */
+  pause(duration: number): void;
 }
 
 /**
@@ -414,11 +502,13 @@ export abstract class Mouse {
   /**
    * Sends a sequence of pointer actions as a single WebDriver BiDi command.
    *
-   * @param callback - Records the actions in the order they should be performed.
+   * @param callback - Synchronously records the actions in performance order.
    * @throws {@link UnsupportedOperation} when using Chrome DevTools Protocol.
    *
    * @remarks
-   * The actions are sent after the callback completes successfully.
+   * Use {@link Page.compoundAction} to combine pointer, keyboard, wheel, and
+   * touch sources. This method is a compatibility wrapper for mouse-only actions.
+   * The callback must be synchronous; actions are sent after it returns.
    * Buttons pressed at the end of the sequence stay pressed for later mouse calls.
    *
    * @example
@@ -437,9 +527,7 @@ export abstract class Mouse {
    *
    * @public
    */
-  async compoundAction(
-    callback: (mouse: MouseAction) => void | Promise<void>,
-  ): Promise<void> {
+  async compoundAction(callback: (mouse: MouseAction) => void): Promise<void> {
     void callback;
     throw new UnsupportedOperation(
       'Mouse.compoundAction() requires WebDriver BiDi.',

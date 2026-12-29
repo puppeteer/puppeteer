@@ -7,6 +7,20 @@
 import {assert} from '../util/assert.js';
 import {Deferred} from '../util/Deferred.js';
 
+async function runPredicate<T>(
+  fn: () => Promise<T>,
+  deferred: Deferred<T>,
+  stop: () => Promise<void>,
+): Promise<T | undefined> {
+  try {
+    return await fn();
+  } catch (error) {
+    deferred.reject(error as Error);
+    await stop();
+    return undefined;
+  }
+}
+
 /**
  * A stopped poller is single-use and does not restart.
  *
@@ -73,7 +87,15 @@ export class MutationPoller<T> implements Poller<T> {
       return;
     }
     const deferred = (this.#deferred = Deferred.create<T>());
-    const result = await this.#fn();
+    const result = await runPredicate(
+      () => {
+        return this.#fn();
+      },
+      deferred,
+      () => {
+        return this.stop();
+      },
+    );
     if (this.#stopped) {
       return;
     }
@@ -85,7 +107,15 @@ export class MutationPoller<T> implements Poller<T> {
     this.#observedRoots = new WeakSet();
     this.#observer = new MutationObserver(async mutations => {
       this.#observeAddedShadowRoots(mutations);
-      const result = await this.#fn();
+      const result = await runPredicate(
+        () => {
+          return this.#fn();
+        },
+        deferred,
+        () => {
+          return this.stop();
+        },
+      );
       if (!result) {
         return;
       }
@@ -179,7 +209,15 @@ export class RAFPoller<T> implements Poller<T> {
       return;
     }
     const deferred = (this.#deferred = Deferred.create<T>());
-    const result = await this.#fn();
+    const result = await runPredicate(
+      () => {
+        return this.#fn();
+      },
+      deferred,
+      () => {
+        return this.stop();
+      },
+    );
     if (this.#stopped) {
       return;
     }
@@ -192,7 +230,18 @@ export class RAFPoller<T> implements Poller<T> {
       if (deferred.finished()) {
         return;
       }
-      const result = await this.#fn();
+      const result = await runPredicate(
+        () => {
+          return this.#fn();
+        },
+        deferred,
+        () => {
+          return this.stop();
+        },
+      );
+      if (this.#stopped || deferred.finished()) {
+        return;
+      }
       if (!result) {
         window.requestAnimationFrame(poll);
         return;
@@ -240,7 +289,15 @@ export class IntervalPoller<T> implements Poller<T> {
       return;
     }
     const deferred = (this.#deferred = Deferred.create<T>());
-    const result = await this.#fn();
+    const result = await runPredicate(
+      () => {
+        return this.#fn();
+      },
+      deferred,
+      () => {
+        return this.stop();
+      },
+    );
     if (this.#stopped) {
       return;
     }
@@ -250,7 +307,15 @@ export class IntervalPoller<T> implements Poller<T> {
     }
 
     this.#interval = setInterval(async () => {
-      const result = await this.#fn();
+      const result = await runPredicate(
+        () => {
+          return this.#fn();
+        },
+        deferred,
+        () => {
+          return this.stop();
+        },
+      );
       if (!result) {
         return;
       }

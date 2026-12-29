@@ -955,6 +955,15 @@ Line and column numbers are 0-based and refer to the raw (possibly minified) scr
 </td></tr>
 <tr><td>
 
+<span id="compoundinput">[CompoundInput](./puppeteer.compoundinput.md)</span>
+
+</td><td>
+
+Input sources available to [Page.compoundAction()](./puppeteer.page.compoundaction.md).
+
+</td></tr>
+<tr><td>
+
 <span id="configuration">[Configuration](./puppeteer.configuration.md)</span>
 
 </td><td>
@@ -1243,6 +1252,15 @@ Set of configurable options for JS coverage.
 </td></tr>
 <tr><td>
 
+<span id="keyboardaction">[KeyboardAction](./puppeteer.keyboardaction.md)</span>
+
+</td><td>
+
+Synchronously records keyboard actions for a compound input action.
+
+</td></tr>
+<tr><td>
+
 <span id="keyboardtypeoptions">[KeyboardTypeOptions](./puppeteer.keyboardtypeoptions.md)</span>
 
 </td><td>
@@ -1325,7 +1343,34 @@ A media feature to emulate.
 
 </td><td>
 
-Records pointer actions for [Mouse.compoundAction()](./puppeteer.mouse.compoundaction.md).
+Synchronously records pointer actions for a compound input action.
+
+</td></tr>
+<tr><td>
+
+<span id="mouseactionbuttonoptions">[MouseActionButtonOptions](./puppeteer.mouseactionbuttonoptions.md)</span>
+
+</td><td>
+
+Options for a recorded mouse button action.
+
+</td></tr>
+<tr><td>
+
+<span id="mouseactionclickoptions">[MouseActionClickOptions](./puppeteer.mouseactionclickoptions.md)</span>
+
+</td><td>
+
+Options for a recorded mouse click.
+
+</td></tr>
+<tr><td>
+
+<span id="mouseactionmoveoptions">[MouseActionMoveOptions](./puppeteer.mouseactionmoveoptions.md)</span>
+
+</td><td>
+
+Options for a recorded pointer movement.
 
 </td></tr>
 <tr><td>
@@ -1347,6 +1392,15 @@ Records pointer actions for [Mouse.compoundAction()](./puppeteer.mouse.compounda
 <span id="mouseoptions">[MouseOptions](./puppeteer.mouseoptions.md)</span>
 
 </td><td>
+
+</td></tr>
+<tr><td>
+
+<span id="mousewheelactionoptions">[MouseWheelActionOptions](./puppeteer.mousewheelactionoptions.md)</span>
+
+</td><td>
+
+Options for a recorded wheel action.
 
 </td></tr>
 <tr><td>
@@ -1432,6 +1486,24 @@ Valid options to configure PDF generation via [Page.pdf()](./puppeteer.page.pdf.
 <span id="point">[Point](./puppeteer.point.md)</span>
 
 </td><td>
+
+</td></tr>
+<tr><td>
+
+<span id="pointeroptions">[PointerOptions](./puppeteer.pointeroptions.md)</span>
+
+</td><td>
+
+Options shared by pointer and wheel actions.
+
+</td></tr>
+<tr><td>
+
+<span id="pointerproperties">[PointerProperties](./puppeteer.pointerproperties.md)</span>
+
+</td><td>
+
+Pointer properties supported by WebDriver BiDi.
 
 </td></tr>
 <tr><td>
@@ -1571,6 +1643,33 @@ WebDriver BiDi capabilities that are not set by Puppeteer itself.
 </td></tr>
 <tr><td>
 
+<span id="touchaction">[TouchAction](./puppeteer.touchaction.md)</span>
+
+</td><td>
+
+Synchronously records touch sources for a compound input action.
+
+</td></tr>
+<tr><td>
+
+<span id="touchactionhandle">[TouchActionHandle](./puppeteer.touchactionhandle.md)</span>
+
+</td><td>
+
+A touch source being recorded for a compound input action.
+
+</td></tr>
+<tr><td>
+
+<span id="touchactionoptions">[TouchActionOptions](./puppeteer.touchactionoptions.md)</span>
+
+</td><td>
+
+Options for a recorded touch action.
+
+</td></tr>
+<tr><td>
+
 <span id="touchhandle">[TouchHandle](./puppeteer.touchhandle.md)</span>
 
 </td><td>
@@ -1669,6 +1768,15 @@ Options for [Browser.uninstallPWA()](./puppeteer.browser.uninstallpwa.md).
 <span id="webworkerevents">[WebWorkerEvents](./puppeteer.webworkerevents.md)</span>
 
 </td><td>
+
+</td></tr>
+<tr><td>
+
+<span id="wheelaction">[WheelAction](./puppeteer.wheelaction.md)</span>
+
+</td><td>
+
+Synchronously records wheel actions for a compound input action.
 
 </td></tr>
 <tr><td>
@@ -2172,6 +2280,15 @@ in favor of .
 <span id="permissionstate_2">[PermissionState\_2](./puppeteer.permissionstate_2.md)</span>
 
 </td><td>
+
+</td></tr>
+<tr><td>
+
+<span id="pointerorigin">[PointerOrigin](./puppeteer.pointerorigin.md)</span>
+
+</td><td>
+
+The origin for a pointer or wheel action.
 
 </td></tr>
 <tr><td>

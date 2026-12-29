@@ -10,7 +10,7 @@ Records a mouse button release. Defaults to the left button.
 
 ```typescript
 interface MouseAction {
-  up(options?: Readonly<MouseOptions>): void;
+  up(options?: Readonly<MouseActionButtonOptions>): void;
 }
 ```
 
@@ -35,7 +35,7 @@ options
 
 </td><td>
 
-Readonly&lt;[MouseOptions](./puppeteer.mouseoptions.md)&gt;
+Readonly&lt;[MouseActionButtonOptions](./puppeteer.mouseactionbuttonoptions.md)&gt;
 
 </td><td>
 

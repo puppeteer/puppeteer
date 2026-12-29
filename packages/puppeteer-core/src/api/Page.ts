@@ -82,6 +82,7 @@ import type {BluetoothEmulation} from './BluetoothEmulation.js';
 import type {Browser, InputVisualizationOptions, WindowId} from './Browser.js';
 import type {BrowserContext} from './BrowserContext.js';
 import type {CDPSession} from './CDPSession.js';
+import type {CompoundInput} from './CompoundAction.js';
 import type {DeviceRequestPrompt} from './DeviceRequestPrompt.js';
 import type {Dialog} from './Dialog.js';
 import type {
@@ -3196,6 +3197,35 @@ export abstract class Page extends EventEmitter<PageEvents> {
    * {@inheritDoc Mouse}
    */
   abstract get mouse(): Mouse;
+
+  /**
+   * Sends synchronized input actions as a single WebDriver BiDi command.
+   *
+   * @param callback - Synchronously records actions on the input sources.
+   * Use {@link CompoundInput.tick} to group simultaneous actions.
+   * @throws {@link UnsupportedOperation} when using Chrome DevTools Protocol.
+   *
+   * @example
+   *
+   * ```ts
+   * await page.compoundAction(input => {
+   *   input.mouse.move(50, 50);
+   *   input.mouse.down();
+   *   input.mouse.up();
+   *   input.mouse.down();
+   * });
+   * ```
+   *
+   * @public
+   */
+  async compoundAction(
+    callback: (input: CompoundInput) => void,
+  ): Promise<void> {
+    void callback;
+    throw new UnsupportedOperation(
+      'Page.compoundAction() requires WebDriver BiDi.',
+    );
+  }
 
   /**
    * This method fetches an element with `selector`, scrolls it into view if

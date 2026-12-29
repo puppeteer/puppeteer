@@ -29,21 +29,21 @@ import type {KeyInput} from '../common/USKeyboardLayout.js';
 
 import type {BidiPage} from './Page.js';
 
-const enum InputId {
+export const enum InputId {
   Mouse = '__puppeteer_mouse',
   Keyboard = '__puppeteer_keyboard',
   Wheel = '__puppeteer_wheel',
   Finger = '__puppeteer_finger',
 }
 
-enum SourceActionsType {
+export enum SourceActionsType {
   None = 'none',
   Key = 'key',
   Pointer = 'pointer',
   Wheel = 'wheel',
 }
 
-enum ActionType {
+export enum ActionType {
   Pause = 'pause',
   KeyDown = 'keyDown',
   KeyUp = 'keyUp',
@@ -64,7 +64,7 @@ const isSingleCharKey = (key: KeyInput): key is SingleCharKey<KeyInput> => {
   return [...key].length === 1;
 };
 
-const getBidiKeyValue = (key: KeyInput): string => {
+export const getBidiKeyValue = (key: KeyInput): string => {
   switch (key) {
     case '\r':
     case '\n':
@@ -503,7 +503,7 @@ const isViewportOrigin = (origin?: Bidi.Input.Origin) => {
   return origin === undefined || origin === 'viewport';
 };
 
-const getBidiButton = (button: MouseButton) => {
+export const getBidiButton = (button: MouseButton): number => {
   switch (button) {
     case MouseButton.Left:
       return 0;
@@ -530,18 +530,18 @@ export class BidiMouse extends Mouse {
     this.#page = page;
   }
 
-  async #performPointerActions(
-    actions: Bidi.Input.PointerSourceAction[],
+  /** @internal */
+  get position(): Point {
+    return this.#state.position;
+  }
+
+  /** @internal */
+  async performCompoundActions(
+    actions: Bidi.Input.SourceActions[],
     position?: Point,
   ): Promise<void> {
     const perform = () => {
-      return this.#page.mainFrame().browsingContext.performActions([
-        {
-          type: SourceActionsType.Pointer,
-          id: InputId.Mouse,
-          actions,
-        },
-      ]);
+      return this.#page.mainFrame().browsingContext.performActions(actions);
     };
     if (position) {
       await this.#state.withTransaction(updateState => {
@@ -551,6 +551,22 @@ export class BidiMouse extends Mouse {
     } else {
       await perform();
     }
+  }
+
+  async #performPointerActions(
+    actions: Bidi.Input.PointerSourceAction[],
+    position?: Point,
+  ): Promise<void> {
+    await this.performCompoundActions(
+      [
+        {
+          type: SourceActionsType.Pointer,
+          id: InputId.Mouse,
+          actions,
+        },
+      ],
+      position,
+    );
   }
 
   override async reset(): Promise<void> {
@@ -620,34 +636,11 @@ export class BidiMouse extends Mouse {
   }
 
   override async compoundAction(
-    callback: (mouse: MouseAction) => void | Promise<void>,
+    callback: (mouse: MouseAction) => void,
   ): Promise<void> {
-    const actions: Bidi.Input.PointerSourceAction[] = [];
-    let position: Point | undefined;
-    const result = callback({
-      move(x, y) {
-        position = {x: Math.round(x), y: Math.round(y)};
-        actions.push({type: ActionType.PointerMove, ...position});
-      },
-      down(options = {}) {
-        actions.push({
-          type: ActionType.PointerDown,
-          button: getBidiButton(options.button ?? MouseButton.Left),
-        });
-      },
-      up(options = {}) {
-        actions.push({
-          type: ActionType.PointerUp,
-          button: getBidiButton(options.button ?? MouseButton.Left),
-        });
-      },
+    await this.#page.compoundAction(input => {
+      return callback(input.mouse);
     });
-    if (result) {
-      await result;
-    }
-    if (actions.length) {
-      await this.#performPointerActions([...actions], position);
-    }
   }
 
   override async click(

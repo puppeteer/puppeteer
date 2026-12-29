@@ -113,7 +113,7 @@ Sends a sequence of pointer actions as a single WebDriver BiDi command.
 
 **Remarks:**
 
-The actions are sent after the callback completes successfully. Buttons pressed at the end of the sequence stay pressed for later mouse calls.
+Use [Page.compoundAction()](./puppeteer.page.compoundaction.md) to combine pointer, keyboard, wheel, and touch sources. This method is a compatibility wrapper for mouse-only actions. The callback must be synchronous; actions are sent after it returns. Buttons pressed at the end of the sequence stay pressed for later mouse calls.
 
 </td></tr>
 <tr><td>

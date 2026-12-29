@@ -4,13 +4,13 @@ sidebar_label: MouseAction.move
 
 # MouseAction.move() method
 
-Records a movement to the given viewport coordinates.
+Records a movement to the given coordinates.
 
 ### Signature
 
 ```typescript
 interface MouseAction {
-  move(x: number, y: number): void;
+  move(x: number, y: number, options?: Readonly<MouseActionMoveOptions>): void;
 }
 ```
 
@@ -49,6 +49,19 @@ y
 number
 
 </td><td>
+
+</td></tr>
+<tr><td>
+
+options
+
+</td><td>
+
+Readonly&lt;[MouseActionMoveOptions](./puppeteer.mouseactionmoveoptions.md)&gt;
+
+</td><td>
+
+_(Optional)_
 
 </td></tr>
 </tbody></table>

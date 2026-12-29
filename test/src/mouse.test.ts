@@ -124,7 +124,7 @@ describe('Mouse', function () {
     ).toBe(text);
   });
 
-  describe('Mouse.compoundAction', function () {
+  describe('Page.compoundAction', function () {
     it('should extend a word selection after a double-click and hold', async function () {
       const {page, browser} = await getTestState();
       if (browser.protocol === 'cdp') {
@@ -144,11 +144,11 @@ describe('Mouse', function () {
         return [positionAt(2), positionAt(8)] as const;
       });
 
-      await page.mouse.compoundAction(mouse => {
-        mouse.move(start.x, start.y);
-        mouse.down();
-        mouse.up();
-        mouse.down();
+      await page.compoundAction(input => {
+        input.mouse.move(start.x, start.y);
+        input.mouse.down();
+        input.mouse.up();
+        input.mouse.down();
       });
       expect(
         await page.evaluate(() => {
@@ -165,18 +165,18 @@ describe('Mouse', function () {
       ).toBe('alpha bravo');
     });
 
-    it('should track the last movement in an async callback', async function () {
+    it('should track the last movement in a synchronous callback', async function () {
       const {page, browser} = await getTestState();
       if (browser.protocol === 'cdp') {
         this.skip();
       }
 
-      await page.mouse.compoundAction(async mouse => {
-        mouse.move(50, 60);
-        const {x, y} = await page.evaluate(() => {
-          return {x: 100.6, y: 120.4};
-        });
-        mouse.move(x, y);
+      const {x, y} = await page.evaluate(() => {
+        return {x: 100.6, y: 120.4};
+      });
+      await page.compoundAction(input => {
+        input.mouse.move(50, 60);
+        input.mouse.move(x, y);
       });
 
       const position = page.evaluate(() => {
@@ -209,9 +209,9 @@ describe('Mouse', function () {
       });
       const error = new Error('Recording failed');
       await expect(
-        page.mouse.compoundAction(async mouse => {
-          mouse.move(50, 60);
-          await Promise.reject(error);
+        page.compoundAction(input => {
+          input.mouse.move(50, 60);
+          throw error;
         }),
       ).rejects.toBe(error);
 
@@ -226,8 +226,8 @@ describe('Mouse', function () {
       }
 
       await expect(
-        page.mouse.compoundAction(mouse => {
-          mouse.move(50, 60);
+        page.compoundAction(input => {
+          input.mouse.move(50, 60);
         }),
       ).rejects.toThrow(UnsupportedOperation);
     });

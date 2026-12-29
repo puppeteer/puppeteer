@@ -490,6 +490,17 @@ Shortcut for [page.mainFrame().click(selector\[, options\])](./puppeteer.frame.c
 </td></tr>
 <tr><td>
 
+<span id="compoundaction">[compoundAction(callback)](./puppeteer.page.compoundaction.md)</span>
+
+</td><td>
+
+</td><td>
+
+Sends synchronized input actions as a single WebDriver BiDi command.
+
+</td></tr>
+<tr><td>
+
 <span id="content">[content()](./puppeteer.page.content.md)</span>
 
 </td><td>

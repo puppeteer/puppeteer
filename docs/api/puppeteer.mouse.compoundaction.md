@@ -10,9 +10,7 @@ Sends a sequence of pointer actions as a single WebDriver BiDi command.
 
 ```typescript
 class Mouse {
-  compoundAction(
-    callback: (mouse: MouseAction) => void | Promise<void>,
-  ): Promise<void>;
+  compoundAction(callback: (mouse: MouseAction) => void): Promise<void>;
 }
 ```
 
@@ -37,11 +35,11 @@ callback
 
 </td><td>
 
-(mouse: [MouseAction](./puppeteer.mouseaction.md)) =&gt; void \| Promise&lt;void&gt;
+(mouse: [MouseAction](./puppeteer.mouseaction.md)) =&gt; void
 
 </td><td>
 
-Records the actions in the order they should be performed.
+Synchronously records the actions in performance order.
 
 </td></tr>
 </tbody></table>
@@ -56,7 +54,7 @@ Promise&lt;void&gt;
 
 ## Remarks
 
-The actions are sent after the callback completes successfully. Buttons pressed at the end of the sequence stay pressed for later mouse calls.
+Use [Page.compoundAction()](./puppeteer.page.compoundaction.md) to combine pointer, keyboard, wheel, and touch sources. This method is a compatibility wrapper for mouse-only actions. The callback must be synchronous; actions are sent after it returns. Buttons pressed at the end of the sequence stay pressed for later mouse calls.
 
 ## Example
 
