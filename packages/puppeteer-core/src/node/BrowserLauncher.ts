@@ -563,11 +563,11 @@ export abstract class BrowserLauncher {
     },
   ): Promise<Browser> {
     const bidiOnly = process.env['PUPPETEER_WEBDRIVER_BIDI_ONLY'] === 'true';
-    const BiDi = await import(/* webpackIgnore: true */ '../bidi/bidi.js');
-    const bidiConnection = await BiDi.connectBidiOverCdp(
-      cdpConnection,
-      opts.logger,
-    );
+    const [BiDi, {connectBidiOverCdp}] = await Promise.all([
+      import(/* webpackIgnore: true */ '../bidi/bidi.js'),
+      import(/* webpackIgnore: true */ '../bidi/BidiOverCdp.js'),
+    ]);
+    const bidiConnection = await connectBidiOverCdp(cdpConnection, opts.logger);
     return await BiDi.BidiBrowser.create({
       connection: bidiConnection,
       // Do not provide CDP connection to Browser, if BiDi-only mode is enabled. This
