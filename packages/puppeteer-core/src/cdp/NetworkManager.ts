@@ -30,6 +30,7 @@ import {
   NetworkEventManager,
   type FetchRequestId,
 } from './NetworkEventManager.js';
+import {PendingRequestTracker} from './PendingRequestTracker.js';
 
 /**
  * @public
@@ -111,6 +112,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
    * current document and its candidates in place.
    */
   #pendingNavigations = new Map<string, CdpHTTPRequest[]>();
+  #pendingRequestTracker = new PendingRequestTracker();
 
   readonly #handlers = [
     ['Fetch.requestPaused', this.#onRequestPaused],
@@ -138,6 +140,13 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     this.#frameManager = frameManager;
     this.#networkEnabled = networkEnabled ?? true;
     this.#logger = logger;
+  }
+
+  /**
+   * See {@link PendingRequestTracker}.
+   */
+  isRequestSuspended(requestId: string): boolean {
+    return this.#pendingRequestTracker.isSuspended(requestId);
   }
 
   #canIgnoreError(error: unknown) {
@@ -467,6 +476,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     client: CDPSession,
     event: Protocol.Network.RequestWillBeSentEvent,
   ): void {
+    this.#pendingRequestTracker.requestSent(event);
     // Request interception doesn't happen for data URLs with Network Service.
     if (
       this.#userRequestInterceptionEnabled &&
@@ -683,6 +693,9 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
   ): void {
     // If an event has no networkId it should not have any network events. We
     // still want to dispatch it for the interception by the user.
+    this.#pendingRequestTracker.requestSentWithoutNetworkEvents(
+      event.requestId,
+    );
     const frame = event.frameId
       ? this.#frameManager.frame(event.frameId)
       : null;
@@ -876,6 +889,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     url: string,
     isMainFrame: boolean,
   ): void {
+    this.#pendingRequestTracker.frameNavigated(frameId, loaderId, isMainFrame);
     const pending = this.#pendingNavigations.get(frameId);
     if (isMainFrame) {
       for (const id of [...this.#initiatorCandidates.keys()]) {
@@ -957,6 +971,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
    * Forgets the requests of a detached frame.
    */
   frameDetached(frameId: string): void {
+    this.#pendingRequestTracker.frameDetached(frameId);
     this.#dropInitiatorCandidates(frameId);
     this.#pendingNavigations.delete(frameId);
   }
@@ -1145,6 +1160,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
 
     if (events) {
       this.#networkEventManager.forget(requestId);
+      this.#pendingRequestTracker.requestEnded(requestId);
     }
   }
 

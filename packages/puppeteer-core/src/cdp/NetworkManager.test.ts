@@ -3379,4 +3379,149 @@ describe('NetworkManager', () => {
       ]);
     });
   });
+
+  describe('isRequestSuspended', () => {
+    const sendRequest = (session: MockCDPSession, requestId: string) => {
+      session.emit('Network.requestWillBeSent', {
+        requestId,
+        loaderId: 'loader-1',
+        documentURL: 'http://localhost/1.html',
+        request: {
+          url: `http://localhost/${requestId}`,
+          method: 'GET',
+          headers: {},
+          initialPriority: 'High',
+          referrerPolicy: 'strict-origin-when-cross-origin',
+        },
+        timestamp: 0,
+        wallTime: 0,
+        initiator: {type: 'script'},
+        redirectHasExtraInfo: false,
+        type: 'Fetch',
+        frameId: 'frame-1',
+      });
+    };
+
+    const pauseRequest = (session: MockCDPSession, networkId?: string) => {
+      session.emit('Fetch.requestPaused', {
+        requestId: 'fetch-1',
+        request: {
+          url: 'http://localhost/request-1',
+          method: 'GET',
+          headers: {},
+          initialPriority: 'High',
+          referrerPolicy: 'strict-origin-when-cross-origin',
+        },
+        frameId: 'frame-1',
+        resourceType: 'Fetch',
+        networkId,
+      });
+    };
+
+    const createManager = async (session: MockCDPSession) => {
+      const manager = createNetworkManager();
+      await manager.addClient(session);
+      manager.frameNavigated(
+        'frame-1',
+        'loader-1',
+        'http://localhost/1.html',
+        true,
+      );
+      const requests: HTTPRequest[] = [];
+      manager.on(NetworkManagerEvent.Request, (request: HTTPRequest) => {
+        requests.push(request);
+      });
+      return {manager, requests};
+    };
+
+    it('should be true until the end of a request whose page was left', async () => {
+      const session = new MockCDPSession();
+      const {manager, requests} = await createManager(session);
+      const failedRequests: HTTPRequest[] = [];
+      manager.on(NetworkManagerEvent.RequestFailed, (request: HTTPRequest) => {
+        failedRequests.push(request);
+      });
+
+      sendRequest(session, 'request-1');
+      expect(manager.isRequestSuspended('request-1')).toBe(false);
+
+      manager.frameNavigated(
+        'frame-1',
+        'loader-2',
+        'http://localhost/2.html',
+        true,
+      );
+      expect(manager.isRequestSuspended('request-1')).toBe(true);
+
+      // The end of the request is not emitted before the extra info arrives.
+      session.emit('Network.responseReceived', {
+        requestId: 'request-1',
+        loaderId: 'loader-1',
+        timestamp: 0,
+        type: 'Fetch',
+        response: {
+          url: 'http://localhost/request-1',
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          mimeType: 'text/plain',
+          charset: '',
+          connectionReused: false,
+          connectionId: 0,
+          encodedDataLength: 0,
+          securityState: 'neutral',
+        },
+        hasExtraInfo: true,
+        frameId: 'frame-1',
+      });
+      session.emit('Network.loadingFailed', {
+        requestId: 'request-1',
+        timestamp: 0,
+        type: 'Fetch',
+        errorText: 'net::ERR_ABORTED',
+        canceled: true,
+      });
+      expect(failedRequests).toHaveLength(0);
+      expect(manager.isRequestSuspended('request-1')).toBe(true);
+
+      session.emit('Network.responseReceivedExtraInfo', {
+        requestId: 'request-1',
+        blockedCookies: [],
+        headers: {},
+        resourceIPAddressSpace: 'Local',
+        statusCode: 200,
+      });
+      expect(failedRequests).toEqual(requests);
+      expect(manager.isRequestSuspended('request-1')).toBe(false);
+    });
+
+    it('should be true for an intercepted request that is emitted after its page was left', async () => {
+      const session = new MockCDPSession();
+      const {manager, requests} = await createManager(session);
+      await manager.setRequestInterception(true);
+
+      sendRequest(session, 'request-1');
+      manager.frameNavigated(
+        'frame-1',
+        'loader-2',
+        'http://localhost/2.html',
+        true,
+      );
+      expect(requests).toHaveLength(0);
+
+      pauseRequest(session, 'request-1');
+      expect(requests).toHaveLength(1);
+      expect(manager.isRequestSuspended(requests[0]!.id)).toBe(true);
+    });
+
+    it('should be true for an intercepted request without network events', async () => {
+      const session = new MockCDPSession();
+      const {manager, requests} = await createManager(session);
+      await manager.setRequestInterception(true);
+
+      pauseRequest(session);
+      expect(requests).toHaveLength(1);
+      expect(manager.isRequestSuspended(requests[0]!.id)).toBe(true);
+    });
+  });
 });

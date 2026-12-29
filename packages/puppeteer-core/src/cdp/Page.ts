@@ -757,6 +757,10 @@ export class CdpPage extends Page {
     }
   }
 
+  override _isRequestSuspended(requestId: string): boolean {
+    return this.#frameManager.networkManager.isRequestSuspended(requestId);
+  }
+
   override mainFrame(): CdpFrame {
     return this.#frameManager.mainFrame();
   }
