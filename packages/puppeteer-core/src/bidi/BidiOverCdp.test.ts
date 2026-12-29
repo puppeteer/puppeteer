@@ -6,9 +6,9 @@
 
 import {afterEach, describe, it, mock} from 'node:test';
 
-import {BidiMapper} from 'chromium-bidi';
 import expect from 'expect';
 
+import {BidiMapper} from '../../third_party/chromium-bidi/chromium-bidi.js';
 import {CDPSessionEvent} from '../api/CDPSession.js';
 import {Connection as CdpConnection} from '../cdp/Connection.js';
 import type {ConnectionTransport} from '../common/ConnectionTransport.js';

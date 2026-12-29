@@ -129,10 +129,10 @@ async function getBiDiConnection(
     );
   }
 
-  const bidiOverCdpConnection = await BiDi.connectBidiOverCdp(
-    cdpConnection,
-    logger,
+  const {connectBidiOverCdp} = await import(
+    /* webpackIgnore: true */ './BidiOverCdp.js'
   );
+  const bidiOverCdpConnection = await connectBidiOverCdp(cdpConnection, logger);
   return {
     cdpConnection,
     bidiConnection: bidiOverCdpConnection,
