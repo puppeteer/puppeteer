@@ -10,7 +10,7 @@ import path from 'node:path';
 
 import {
   Browser,
-  type BrowserPlatform,
+  BrowserPlatform,
   executablePathByBrowser,
   getVersionComparator,
 } from './browser-data/browser-data.js';
@@ -237,11 +237,27 @@ export class Cache {
     const installationDir = this.installationDir(browser, platform, buildId);
     const metadata = this.readMetadata(browser);
     let changed = false;
-    for (const alias of Object.keys(metadata.aliases)) {
-      if (metadata.aliases[alias] === buildId) {
+    // Aliases are shared by all platforms that have this build installed.
+    const aliases = Object.keys(metadata.aliases).filter(alias => {
+      return metadata.aliases[alias] === buildId;
+    });
+    if (
+      aliases.length &&
+      !Object.values(BrowserPlatform).some(other => {
+        return (
+          other !== platform &&
+          fs
+            .statSync(this.installationDir(browser, other, buildId), {
+              throwIfNoEntry: false,
+            })
+            ?.isDirectory()
+        );
+      })
+    ) {
+      for (const alias of aliases) {
         delete metadata.aliases[alias];
-        changed = true;
       }
+      changed = true;
     }
     // Clean up executable path entry
     const key = `${platform}-${buildId}`;
