@@ -150,7 +150,6 @@
   "license": "Apache-2.0",
   "dependencies": {
     "@puppeteer/browsers": "3.3.3",
-    "chromium-bidi": "160.0.8195-19",
     "devtools-protocol": "0.0.1756183",
     "typed-query-selector": "^2.12.4",
     "webdriver-bidi-protocol": "1.0.2",
@@ -160,6 +159,7 @@
     "@types/chrome": "0.3.10",
     "@types/node": "^18.17.15",
     "@types/ws": "8.18.2",
+    "chromium-bidi": "160.0.8195-19",
     "mitt": "3.0.1",
     "parsel-js": "1.2.3",
     "rxjs": "^7.8.2",

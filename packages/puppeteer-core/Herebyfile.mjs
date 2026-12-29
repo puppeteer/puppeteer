@@ -64,23 +64,83 @@ export const buildTask = task({
     const builders = [];
     const folder = posixPath.join('lib', 'third_party');
     for (const name of packages) {
-      const entrypoint = posixPath.join(folder, name, `${name}.js`);
-      builders.push(
-        await esbuild.build({
-          entryPoints: [entrypoint],
-          outfile: entrypoint,
-          bundle: true,
-          allowOverwrite: true,
-          format: 'esm',
-          target: 'node22',
-          // Do not minify for readability and leave minification to
-          // consumers.
-          minify: false,
-          legalComments: 'inline',
-        }),
+      const sourceEntrypoint = posixPath.join(
+        'third_party',
+        name,
+        `${name}.ts`,
       );
+      const entrypoint = posixPath.join(folder, name, `${name}.js`);
+      const buildResult = await esbuild.build({
+        entryPoints: [sourceEntrypoint],
+        outfile: entrypoint,
+        bundle: true,
+        allowOverwrite: true,
+        format: 'esm',
+        target: 'node22',
+        // Do not minify for readability and leave minification to
+        // consumers.
+        minify: false,
+        legalComments: 'inline',
+        metafile: true,
+      });
+      builders.push(buildResult);
       let license = '';
       switch (name) {
+        case 'chromium-bidi': {
+          const bundledPackages = new Set(
+            Object.keys(buildResult.metafile.inputs)
+              .map(inputPath => {
+                const matches = inputPath.match(
+                  /node_modules\/(@[^/]+\/[^/]+|[^/]+)/g,
+                );
+                return matches
+                  ? matches[matches.length - 1].slice('node_modules/'.length)
+                  : null;
+              })
+              .filter(Boolean),
+          );
+          if (bundledPackages.size === 0) {
+            throw new Error(
+              'Expected chromium-bidi bundle to include third-party packages',
+            );
+          }
+          const licenses = [];
+          for (const pkg of [...bundledPackages].sort()) {
+            switch (pkg) {
+              case 'chromium-bidi':
+                licenses.push(
+                  await readFile(
+                    path.join(
+                      path.dirname(
+                        require.resolve('chromium-bidi/package.json'),
+                      ),
+                      'LICENSE',
+                    ),
+                    'utf-8',
+                  ),
+                );
+                break;
+              case 'mitt':
+                licenses.push(
+                  await readFile(
+                    path.join(
+                      path.dirname(require.resolve('mitt')),
+                      '..',
+                      'LICENSE',
+                    ),
+                    'utf-8',
+                  ),
+                );
+                break;
+              default:
+                throw new Error(
+                  `Add license handling for bundled chromium-bidi dependency: ${pkg}`,
+                );
+            }
+          }
+          license = licenses.join('\n\n---\n\n');
+          break;
+        }
         case 'rxjs':
           license = await readFile(
             path.join(
@@ -118,7 +178,7 @@ export const buildTask = task({
           );
           break;
         default:
-          throw new Error(`Add license handling for ${path}`);
+          throw new Error(`Add license handling for ${name}`);
       }
       const content = await readFile(entrypoint, 'utf-8');
       await writeFile(
