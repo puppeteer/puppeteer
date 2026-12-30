@@ -1711,6 +1711,28 @@ describe('Page', function () {
       expect(uaData['platformVersion']).toBe('3.1');
       expect(request.headers['user-agent']).toBe('MockBrowser');
     });
+    it('should not modify the provided userAgentMetadata', async () => {
+      const {page} = await getTestState();
+
+      const userAgentMetadata = {
+        architecture: 'Mock1',
+        mobile: false,
+        model: 'Mockbook',
+        platform: 'MockOS',
+        platformVersion: '3.1',
+      };
+      await page.setUserAgent({
+        userAgentMetadata,
+        platform: 'MockPlatform',
+      });
+
+      expect(userAgentMetadata.platform).toBe('MockOS');
+      expect(
+        await page.evaluate(() => {
+          return navigator.platform;
+        }),
+      ).toBe('MockPlatform');
+    });
     it('should restore original', async () => {
       const {page, server} = await getTestState();
 
