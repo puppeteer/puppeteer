@@ -175,7 +175,6 @@ export class CdpPage extends Page {
   #workers = new Map<string, CdpWebWorker>();
   #fileChooserDeferreds = new Set<Deferred<FileChooser>>();
   #sessionCloseDeferred = Deferred.create<never, TargetCloseError>();
-  #serviceWorkerBypassed = false;
   #userDragInterceptionEnabled = false;
 
   constructor(client: CdpCDPSession, target: CdpTarget, logger: Logger) {
@@ -394,9 +393,28 @@ export class CdpPage extends Page {
     this.#tracing.updateClient(newSession);
     this.#webmcp.updateClient(newSession);
     this.#coverage.updateClient(newSession);
-    await this.#frameManager.swapFrameTree(newSession);
+    await Promise.all([
+      this.#frameManager.swapFrameTree(newSession),
+      this.#applyDragInterception(newSession),
+    ]);
     this.#setupPrimaryTargetListeners();
     this.#attachExistingTargets();
+    // Chrome sends the entries that were logged during prerendering when the
+    // domain is enabled, so the listeners need to be set up before.
+    await newSession.send('Log.enable').catch(error => {
+      this.logger?.(DEBUG_PREFIXES.error)?.(error);
+    });
+  }
+
+  async #applyDragInterception(session: CDPSession): Promise<void> {
+    if (!this.#userDragInterceptionEnabled) {
+      return;
+    }
+    await session
+      .send('Input.setInterceptDrags', {enabled: true})
+      .catch(error => {
+        this.logger?.(DEBUG_PREFIXES.error)?.(error);
+      });
   }
 
   async #onSecondaryTarget(session: CDPSession): Promise<void> {
@@ -412,6 +430,11 @@ export class CdpPage extends Page {
       .catch(error => {
         this.logger?.(DEBUG_PREFIXES.error)?.(error);
       });
+    // Some metrics are only counted while the domain is enabled, so it needs to
+    // be enabled before the target is unpaused.
+    void session.send('Performance.enable').catch(error => {
+      this.logger?.(DEBUG_PREFIXES.error)?.(error);
+    });
   }
 
   /**
@@ -617,7 +640,7 @@ export class CdpPage extends Page {
   }
 
   override isServiceWorkerBypassed(): boolean {
-    return this.#serviceWorkerBypassed;
+    return this.#frameManager.networkManager.isServiceWorkerBypassed();
   }
 
   override isDragInterceptionEnabled(): boolean {
@@ -796,10 +819,8 @@ export class CdpPage extends Page {
   }
 
   override async setBypassServiceWorker(bypass: boolean): Promise<void> {
-    this.#serviceWorkerBypassed = bypass;
-    return await this.#primaryTargetClient.send(
-      'Network.setBypassServiceWorker',
-      {bypass},
+    return await this.#frameManager.networkManager.setBypassServiceWorker(
+      bypass,
     );
   }
 
@@ -1340,7 +1361,7 @@ export class CdpPage extends Page {
   }
 
   override async setBypassCSP(enabled: boolean): Promise<void> {
-    await this.#primaryTargetClient.send('Page.setBypassCSP', {enabled});
+    await this.#emulationManager.setBypassCSP(enabled);
   }
 
   override async triggerExtensionAction(extension: Extension): Promise<void> {

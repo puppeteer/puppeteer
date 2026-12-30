@@ -72,6 +72,11 @@ interface FocusState {
   active: boolean;
 }
 
+interface BypassCSPState {
+  enabled: boolean;
+  active: boolean;
+}
+
 /**
  * @internal
  */
@@ -206,6 +211,14 @@ export class EmulationManager implements ClientProvider {
     },
     this,
     this.#emulateFocus,
+  );
+  #bypassCSPState = new EmulatedState<BypassCSPState>(
+    {
+      enabled: false,
+      active: false,
+    },
+    this,
+    this.#setBypassCSP,
   );
 
   #secondaryClients = new Set<CDPSession>();
@@ -631,6 +644,24 @@ export class EmulationManager implements ClientProvider {
 
   async emulateFocus(enabled: boolean): Promise<void> {
     await this.#focusState.setState({
+      active: true,
+      enabled,
+    });
+  }
+
+  @invokeAtMostOnceForArguments
+  async #setBypassCSP(
+    client: CDPSession,
+    state: BypassCSPState,
+  ): Promise<void> {
+    if (!state.active) {
+      return;
+    }
+    await client.send('Page.setBypassCSP', {enabled: state.enabled});
+  }
+
+  async setBypassCSP(enabled: boolean): Promise<void> {
+    await this.#bypassCSPState.setState({
       active: true,
       enabled,
     });

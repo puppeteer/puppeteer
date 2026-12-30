@@ -3459,4 +3459,36 @@ describe('NetworkManager', () => {
       ]);
     });
   });
+
+  it('should bypass service workers in sessions that are added later', async () => {
+    const session = new MockCDPSession('1');
+    const manager = createNetworkManager();
+    await manager.addClient(session);
+    expect(manager.isServiceWorkerBypassed()).toBe(false);
+    expect(session.sent).toEqual([
+      {method: 'Network.enable', params: undefined},
+    ]);
+
+    await manager.setBypassServiceWorker(true);
+    const enableBypass = {
+      method: 'Network.setBypassServiceWorker',
+      params: {bypass: true},
+    };
+    expect(manager.isServiceWorkerBypassed()).toBe(true);
+    expect(session.sent.at(-1)).toEqual(enableBypass);
+
+    const prerenderSession = new MockCDPSession('2');
+    void manager.addClient(prerenderSession);
+    // The command needs to be sent before the target is unpaused.
+    expect(prerenderSession.sent).toContainEqual(enableBypass);
+
+    await manager.setBypassServiceWorker(false);
+    expect(manager.isServiceWorkerBypassed()).toBe(false);
+    for (const {sent} of [session, prerenderSession]) {
+      expect(sent.at(-1)).toEqual({
+        method: 'Network.setBypassServiceWorker',
+        params: {bypass: false},
+      });
+    }
+  });
 });

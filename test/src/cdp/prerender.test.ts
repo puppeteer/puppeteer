@@ -8,6 +8,7 @@ import {statSync} from 'node:fs';
 
 import expect from 'expect';
 import type {Target} from 'puppeteer-core/internal/api/Target.js';
+import type {ConsoleMessage} from 'puppeteer-core/internal/common/ConsoleMessage.js';
 
 import {getTestState, setupTestBrowserHooks} from '../mocha-utils.js';
 import {getUniqueVideoFilePlaceholder, waitEvent} from '../utils.js';
@@ -132,6 +133,98 @@ describe('Prerender', function () {
         name: 'Is this page prerendered?',
       }),
     );
+  });
+
+  it('reports metrics after the page activates', async () => {
+    const {page, server} = await getTestState();
+    await page.goto(server.PREFIX + '/prerender/index.html');
+
+    await page.click('button');
+    await Promise.all([page.waitForNavigation(), page.click('a')]);
+    expect(
+      await page.evaluate(() => {
+        return document.querySelector('div')?.innerText;
+      }),
+    ).toBe('true');
+
+    const metrics = await page.metrics();
+    expect(metrics.Nodes).toBeGreaterThan(0);
+    expect(metrics.LayoutCount).toBeGreaterThan(0);
+  });
+
+  it('reports log entries from before and after the page activates', async () => {
+    const {page, server} = await getTestState();
+    server.setRoute('/prerender/target.html', (_, res) => {
+      res.setHeader('Content-Type', 'text/html');
+      res.end(`<script>
+        new Image().src = '/missing-while-prerendering.png';
+        document.addEventListener('prerenderingchange', () => {
+          new Image().src = '/missing-after-activation.png';
+        });
+      </script>`);
+    });
+    const waitForLogEntry = (path: string) => {
+      return waitEvent<ConsoleMessage>(page, 'console', message => {
+        return message.location().url === server.PREFIX + path;
+      });
+    };
+    const logEntries = Promise.all([
+      waitForLogEntry('/missing-while-prerendering.png'),
+      waitForLogEntry('/missing-after-activation.png'),
+    ]);
+    await page.goto(server.PREFIX + '/prerender/index.html');
+
+    await Promise.all([
+      server.waitForRequest('/missing-while-prerendering.png'),
+      page.click('button'),
+    ]);
+    await Promise.all([page.waitForNavigation(), page.click('a')]);
+    await logEntries;
+  });
+
+  it('keeps the settings of the page after the page activates', async () => {
+    const {page, server} = await getTestState();
+    server.setCSP('/prerender/target.html', "default-src 'none'");
+    await page.setBypassCSP(true);
+    await page.setDragInterception(true);
+    await page.goto(server.PREFIX + '/prerender/index.html');
+
+    await page.click('button');
+    await Promise.all([page.waitForNavigation(), page.click('a')]);
+    // The script that adds the element only runs without the CSP.
+    expect(
+      await page.evaluate(() => {
+        return document.querySelector('div')?.innerText;
+      }),
+    ).toBe('true');
+
+    using heading = await page.waitForSelector('h1');
+    await heading!.evaluate(element => {
+      element.draggable = true;
+    });
+    const data = await heading!.drag({x: 1, y: 1});
+    expect(data).toBeDefined();
+  });
+
+  it('keeps bypassing service workers after the page activates', async () => {
+    const {page, server} = await getTestState();
+    await page.setBypassServiceWorker(true);
+    await page.goto(server.PREFIX + '/prerender/index.html');
+
+    await page.click('button');
+    await Promise.all([page.waitForNavigation(), page.click('a')]);
+    expect(
+      await page.evaluate(() => {
+        return document.querySelector('div')?.innerText;
+      }),
+    ).toBe('true');
+
+    await page.goto(server.PREFIX + '/serviceworkers/fetch/sw.html');
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    const response = await page.reload();
+    expect(response!.fromServiceWorker()).toBe(false);
   });
 
   it('can navigate to a prerendered page via Locator', async () => {
