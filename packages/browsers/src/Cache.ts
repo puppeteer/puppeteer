@@ -304,8 +304,14 @@ export class Cache {
       );
     }
     let buildId = options.buildId;
+    let storedExecutablePath: string | null = null;
     try {
       buildId = this.resolveAlias(options.browser, buildId) ?? buildId;
+      storedExecutablePath = this.readExecutablePath(
+        options.browser,
+        platform,
+        buildId,
+      );
     } catch {
       this.#logger?.('could not read .metadata file for the browser');
     }
@@ -315,11 +321,6 @@ export class Cache {
       buildId,
     );
 
-    const storedExecutablePath = this.readExecutablePath(
-      options.browser,
-      platform,
-      buildId,
-    );
     if (storedExecutablePath) {
       // The metadata contains a resolved relative path from the installation dir
       return path.join(installationDir, storedExecutablePath);

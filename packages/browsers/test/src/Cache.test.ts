@@ -80,6 +80,37 @@ describe('Cache', () => {
     );
   });
 
+  it('falls back to the default executable path when metadata is malformed', () => {
+    const options = {
+      browser: Browser.CHROME,
+      platform: BrowserPlatform.LINUX,
+      buildId: '123.0.0.0',
+    };
+    const expected = cache.computeExecutablePath(options);
+    fs.mkdirSync(cache.browserRoot(options.browser));
+    fs.writeFileSync(cache.metadataFile(options.browser), '{');
+
+    assert.strictEqual(cache.computeExecutablePath(options), expected);
+    assert.throws(() => {
+      return cache.readMetadata(options.browser);
+    }, SyntaxError);
+  });
+
+  it('uses the stored executable path for an aliased build', () => {
+    cache.writeMetadata(Browser.CHROME, {
+      aliases: {stable: '123.0.0.0'},
+      executablePaths: {'linux-123.0.0.0': 'custom/chrome'},
+    });
+    assert.strictEqual(
+      cache.computeExecutablePath({
+        browser: Browser.CHROME,
+        platform: BrowserPlatform.LINUX,
+        buildId: 'stable',
+      }),
+      path.join(tmpDir, 'chrome', 'linux-123.0.0.0', 'custom', 'chrome'),
+    );
+  });
+
   it('computeExecutablePath does not modify the options', () => {
     cache.computeExecutablePath(
       Object.freeze({
