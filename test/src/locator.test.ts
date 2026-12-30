@@ -970,7 +970,7 @@ describe('Locator', function () {
           />`,
         );
 
-        await page.locator('input').setTimeout(500).fill(newValue);
+        await page.locator('input').fill(newValue);
         expect(
           await page.$eval('input', el => {
             return el.value;

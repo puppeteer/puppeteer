@@ -150,6 +150,7 @@ export class BrowsingContext extends EventEmitter<{
   #clientHintsAreSet = false;
   readonly #children = new Map<string, BrowsingContext>();
   readonly #disposables = new DisposableStack();
+  readonly #navigationRequests = new Map<string, Request>();
   readonly #realms = new Map<string, WindowRealm>();
   readonly defaultRealm: WindowRealm;
   readonly id: string;
@@ -285,8 +286,7 @@ export class BrowsingContext extends EventEmitter<{
         return;
       }
 
-      // Note the navigation ID is null for this event.
-      this.#navigation = Navigation.from(this);
+      this.#navigation = Navigation.from(this, info.navigation);
 
       const navigationEmitter = this.#disposables.use(
         new EventEmitter(this.#navigation),
@@ -314,6 +314,15 @@ export class BrowsingContext extends EventEmitter<{
       }
 
       const request = Request.from(this, event);
+      if (request.navigation !== undefined) {
+        this.#navigationRequests.set(request.navigation, request);
+        if (this.#navigationRequests.size > 20) {
+          const oldest = this.#navigationRequests.keys().next().value;
+          if (oldest !== undefined) {
+            this.#navigationRequests.delete(oldest);
+          }
+        }
+      }
       this.emit('request', request);
     });
 
@@ -366,6 +375,10 @@ export class BrowsingContext extends EventEmitter<{
     return this.#url;
   }
 
+  getNavigationRequest(navigationId: string): Request | undefined {
+    return this.#navigationRequests.get(navigationId);
+  }
+
   #createWindowRealm(sandbox?: string) {
     const realm = WindowRealm.from(this, sandbox);
     realm.on('worker', realm => {
@@ -377,6 +390,7 @@ export class BrowsingContext extends EventEmitter<{
   @inertIfDisposed
   private dispose(reason?: string): void {
     this.#reason = reason;
+    this.#navigationRequests.clear();
     for (const context of this.#children.values()) {
       context.dispose('Parent browsing context was disposed');
     }

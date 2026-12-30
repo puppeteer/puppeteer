@@ -32,8 +32,8 @@ export class Navigation extends EventEmitter<{
   /** Emitted when navigation was aborted. */
   aborted: NavigationInfo;
 }> {
-  static from(context: BrowsingContext): Navigation {
-    const navigation = new Navigation(context);
+  static from(context: BrowsingContext, id?: string | null): Navigation {
+    const navigation = new Navigation(context, id);
     navigation.#initialize();
     return navigation;
   }
@@ -45,13 +45,35 @@ export class Navigation extends EventEmitter<{
   #id?: string | null;
   readonly #committedNavigations = new Set<string>();
 
-  private constructor(context: BrowsingContext) {
+  private constructor(context: BrowsingContext, id?: string | null) {
     super();
 
     this.#browsingContext = context;
+    if (id !== undefined && id !== null) {
+      this.#id = id;
+    }
+  }
+
+  #setRequest(request: Request) {
+    this.#request = request;
+    this.emit('request', request);
+    const requestEmitter = this.#disposables.use(
+      new EventEmitter(this.#request),
+    );
+
+    requestEmitter.on('redirect', redirectedRequest => {
+      this.#request = redirectedRequest;
+    });
   }
 
   #initialize() {
+    if (this.#id !== undefined && this.#id !== null) {
+      const request = this.#browsingContext.getNavigationRequest(this.#id);
+      if (request) {
+        this.#setRequest(request);
+      }
+    }
+
     const browsingContextEmitter = this.#disposables.use(
       new EventEmitter(this.#browsingContext),
     );
@@ -73,15 +95,7 @@ export class Navigation extends EventEmitter<{
         return;
       }
 
-      this.#request = request;
-      this.emit('request', request);
-      const requestEmitter = this.#disposables.use(
-        new EventEmitter(this.#request),
-      );
-
-      requestEmitter.on('redirect', request => {
-        this.#request = request;
-      });
+      this.#setRequest(request);
     });
 
     const sessionEmitter = this.#disposables.use(
@@ -94,7 +108,10 @@ export class Navigation extends EventEmitter<{
       ) {
         return;
       }
-      this.#navigation = Navigation.from(this.#browsingContext);
+      this.#navigation = Navigation.from(
+        this.#browsingContext,
+        info.navigation,
+      );
     });
 
     sessionEmitter.on('browsingContext.navigationCommitted', info => {
@@ -176,7 +193,13 @@ export class Navigation extends EventEmitter<{
     return this.#disposables.disposed;
   }
   get request(): Request | undefined {
-    return this.#request;
+    if (this.#request) {
+      return this.#request;
+    }
+    if (this.#id !== undefined && this.#id !== null) {
+      return this.#browsingContext.getNavigationRequest(this.#id);
+    }
+    return undefined;
   }
   get navigation(): Navigation | undefined {
     return this.#navigation;
