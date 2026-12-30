@@ -44,6 +44,21 @@ describe('console', function () {
     expect(message.text()).toEqual('hello null undefined');
     expect(message.args()).toHaveLength(3);
   });
+  it('should include the description of symbols in text()', async () => {
+    const {page} = await getTestState();
+
+    const [message] = await Promise.all([
+      waitEvent<ConsoleMessage>(page, 'console'),
+      page.evaluate(() => {
+        return console.log('hello', Symbol('foo'), Symbol());
+      }),
+    ]);
+    expect(message.text()).atLeastOneToContain([
+      'hello Symbol(foo) Symbol()',
+      'hello JSHandle@symbol JSHandle@symbol', // WebDriver BiDi
+    ]);
+    expect(message.args()).toHaveLength(3);
+  });
   it('should work for Error instances', async () => {
     const {page} = await getTestState();
 
