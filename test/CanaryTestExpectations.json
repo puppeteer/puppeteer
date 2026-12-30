@@ -26,5 +26,12 @@
     "parameters": ["chrome", "cdp"],
     "expectations": ["PASS"],
     "comment": "Fixed in Chromium 161 (161.0.8219.0) by https://chromium-review.googlesource.com/c/chromium/src/+/8963778."
+  },
+  {
+    "testIdPattern": "[cdp/webmcp.test] Page.webmcp should list tools",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "cdp"],
+    "expectations": ["FAIL"],
+    "comment": "Fails in Chrome 162 (162.0.8237.0+) after https://chromium-review.googlesource.com/c/chromium/src/+/9048570 stopped parsing annotations on document.modelContext.registerTool(). Migrate to window.toolManager.registerTool() with enum hints (and --enable-features=WebMCPv2 alongside WebMCP per https://chromium-review.googlesource.com/c/chromium/src/+/9045276) when rolling Chrome 162."
   }
 ]
