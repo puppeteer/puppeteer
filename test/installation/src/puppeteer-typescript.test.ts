@@ -65,5 +65,24 @@ import {execFile, readAsset} from './util.js';
 
       await this.runScript(script, 'cjs');
     });
+    it('should export enums usable with isolatedModules', async function () {
+      await writeFile(
+        join(this.sandbox, 'tsconfig.json'),
+        await readAsset('puppeteer', 'tsconfig.json'),
+      );
+      await writeFile(
+        join(this.sandbox, 'enums.mts'),
+        await readAsset('puppeteer', 'enums.ts'),
+      );
+
+      await execFile('npx', ['tsc', '--isolatedModules'], {
+        cwd: this.sandbox,
+        shell: true,
+      });
+
+      const script = await readFile(join(this.sandbox, 'enums.mjs'), 'utf-8');
+
+      await this.runScript(script, 'mjs');
+    });
   },
 );

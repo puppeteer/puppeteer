@@ -43,7 +43,7 @@ import type {Target} from './Target.js';
 /**
  * @public
  */
-export const enum BrowserContextEvent {
+export enum BrowserContextEvent {
   /**
    * Emitted when the URL or the {@link Target.subtype | subtype} of a target
    * inside the browser context changes. Contains a {@link Target} instance.

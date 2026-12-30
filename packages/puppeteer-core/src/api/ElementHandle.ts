@@ -1855,7 +1855,7 @@ export abstract class ElementHandle<
  *
  * @public
  */
-export const enum AutofillAddressField {
+export enum AutofillAddressField {
   NameFirst = 'NAME_FIRST',
   NameMiddle = 'NAME_MIDDLE',
   NameLast = 'NAME_LAST',

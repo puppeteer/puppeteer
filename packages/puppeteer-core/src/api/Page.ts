@@ -558,7 +558,7 @@ export interface QueryOptions {
  *
  * @public
  */
-export const enum PageEvent {
+export enum PageEvent {
   /**
    * Emitted when the page closes.
    */

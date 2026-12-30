@@ -9,7 +9,7 @@ Supported autofill address field names.
 ### Signature
 
 ```typescript
-export declare const enum AutofillAddressField
+export declare enum AutofillAddressField
 ```
 
 ## Enumeration Members
