@@ -184,6 +184,19 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     this.#clients.get(client)?.dispose();
     this.#clients.delete(client);
 
+    // Settle pending response bodies of the session, as it no longer receives
+    // loadingFinished or loadingFailed for them. A navigation can still finish
+    // on another session (e.g. an OOP iframe navigating back to its parent's
+    // process), unless no session remains.
+    for (const request of this.#networkEventManager.requests()) {
+      if (
+        this.#clients.size === 0 ||
+        (request.client === client && !request.isNavigationRequest())
+      ) {
+        request.response()?._resolveBody();
+      }
+    }
+
     // Only worker sessions (dedicated workers tracked by the page, and
     // service/shared workers with their own manager) leave requests pending
     // when their session goes away. The worker is still known here: the
