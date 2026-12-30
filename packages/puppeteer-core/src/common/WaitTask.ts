@@ -12,7 +12,7 @@ import {Deferred} from '../util/Deferred.js';
 import {isErrorLike} from '../util/ErrorLike.js';
 import {stringifyFunction} from '../util/Function.js';
 
-import {TimeoutError} from './Errors.js';
+import {TargetCloseError, TimeoutError} from './Errors.js';
 import {LazyArg} from './LazyArg.js';
 import type {HandleFor} from './types.js';
 
@@ -101,6 +101,11 @@ export class WaitTask<T = unknown> {
     this.#reruns.length = 0;
     const controller = new AbortController();
     this.#reruns.push(controller);
+    const environment = this.#world.environment;
+    const client =
+      '_parentId' in environment && environment._parentId
+        ? environment.client
+        : undefined;
     try {
       switch (this.#polling) {
         case 'raf':
@@ -176,6 +181,15 @@ export class WaitTask<T = unknown> {
       await this.terminate();
     } catch (error) {
       if (controller.signal.aborted) {
+        return;
+      }
+      // An OOP iframe can lose its session before the new context reruns the task.
+      if (
+        error instanceof TargetCloseError &&
+        client &&
+        client !== environment.client &&
+        !environment.client.detached
+      ) {
         return;
       }
       const badError = this.getBadError(error);

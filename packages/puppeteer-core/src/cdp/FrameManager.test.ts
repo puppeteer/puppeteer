@@ -15,6 +15,7 @@ import {TimeoutSettings} from '../common/TimeoutSettings.js';
 import {Deferred} from '../util/Deferred.js';
 
 import type {CdpCDPSession} from './CdpSession.js';
+import type {CdpFrame} from './Frame.js';
 import {FrameManager} from './FrameManager.js';
 import {FrameManagerEvent} from './FrameManagerEvents.js';
 import type {CdpPage} from './Page.js';
@@ -41,7 +42,7 @@ class MockCDPSession extends EventEmitter<CDPSessionEvents> {
   connection() {
     return undefined;
   }
-  readonly detached = false;
+  detached = false;
   async detach() {}
   id() {
     return this.sessionId;
@@ -392,6 +393,45 @@ describe('FrameManager', () => {
       await tick();
 
       expect(frameManager.frame('other-main')).toBe(null);
+    });
+  });
+
+  describe('pending frame waits', () => {
+    function startWait(frame: CdpFrame) {
+      const evaluation = Deferred.create<never>();
+      frame.mainRealm().evaluateHandle = () => {
+        return evaluation.valueOrThrow();
+      };
+      const wait = frame.waitForFunction('false', {timeout: 1000});
+      return async () => {
+        const error = new TargetCloseError('Target closed');
+        evaluation.reject(error);
+        await expect(wait).rejects.toMatchObject({cause: error});
+      };
+    }
+
+    it('should reject when the iframe session has not changed', async () => {
+      const {frameManager} = await setup();
+      const closeTarget = startWait(frameManager.frame(OOPIF_FRAME_ID)!);
+      await closeTarget();
+    });
+
+    it('should reject when the replacement session is detached', async () => {
+      const {frameManager, pageSession, detach, oopifTarget} = await setup();
+      const closeTarget = startWait(frameManager.frame(OOPIF_FRAME_ID)!);
+      detach(oopifTarget);
+      pageSession.detached = true;
+      await closeTarget();
+    });
+
+    it('should reject when the main frame changes sessions', async () => {
+      const {frameManager} = await setup();
+      const frame = frameManager.mainFrame();
+      const closeTarget = startWait(frame);
+      frame.updateClient(
+        new MockCDPSession('new-page') as unknown as CdpCDPSession,
+      );
+      await closeTarget();
     });
   });
 

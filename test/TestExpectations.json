@@ -1463,6 +1463,20 @@
     "comment": "CDP-only test: it calls CdpBrowser._targetManager(), which does not exist in the WebDriver BiDi implementation."
   },
   {
+    "testIdPattern": "[cdp/TargetManager.test] TargetManager should keep waiting when an OOP iframe becomes a normal iframe",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "Chrome BiDi closes the browsing context when the iframe returns to the parent process."
+  },
+  {
+    "testIdPattern": "[cdp/TargetManager.test] TargetManager should reject pending waits when an OOP iframe is removed",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "Chrome BiDi reports a closed browsing context instead of a detached frame."
+  },
+  {
     "testIdPattern": "[cdp/webmcp.test] *",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome", "headless", "webDriverBiDiOnly"],
