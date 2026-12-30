@@ -897,6 +897,7 @@ export class CdpPage extends Page {
     ...cookies: DeleteCookiesRequest[]
   ): Promise<void> {
     const pageURL = this.url();
+    const pageDomain = this.mainFrame()._registrableDomain();
     for (const cookie of cookies) {
       const item = {
         ...cookie,
@@ -910,11 +911,12 @@ export class CdpPage extends Page {
       await this.#primaryTargetClient.send('Network.deleteCookies', item);
       if (pageURL.startsWith('http') && !item.partitionKey) {
         const url = new URL(pageURL);
-        // Delete also cookies from the page's partition.
+        // Delete also cookies from the page's partition. Its key is a site, so
+        // it does not include subdomains.
         await this.#primaryTargetClient.send('Network.deleteCookies', {
           ...item,
           partitionKey: {
-            topLevelSite: `${url.protocol}//${url.hostname}`,
+            topLevelSite: `${url.protocol}//${pageDomain || url.hostname}`,
             hasCrossSiteAncestor: false,
           },
         });
