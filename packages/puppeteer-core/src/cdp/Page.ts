@@ -175,6 +175,7 @@ export class CdpPage extends Page {
   #workers = new Map<string, CdpWebWorker>();
   #fileChooserDeferreds = new Set<Deferred<FileChooser>>();
   #sessionCloseDeferred = Deferred.create<never, TargetCloseError>();
+  #userDragInterceptionEnabled = false;
 
   constructor(client: CdpCDPSession, target: CdpTarget, logger: Logger) {
     super(logger);
@@ -392,14 +393,28 @@ export class CdpPage extends Page {
     this.#tracing.updateClient(newSession);
     this.#webmcp.updateClient(newSession);
     this.#coverage.updateClient(newSession);
-    await this.#frameManager.swapFrameTree(newSession);
+    await Promise.all([
+      this.#frameManager.swapFrameTree(newSession),
+      this.#applyDragInterception(newSession),
+    ]);
     this.#setupPrimaryTargetListeners();
     this.#attachExistingTargets();
     // Chrome sends the entries that were logged during prerendering when the
     // domain is enabled, so the listeners need to be set up before.
-    void newSession.send('Log.enable').catch(error => {
+    await newSession.send('Log.enable').catch(error => {
       this.logger?.(DEBUG_PREFIXES.error)?.(error);
     });
+  }
+
+  async #applyDragInterception(session: CDPSession): Promise<void> {
+    if (!this.#userDragInterceptionEnabled) {
+      return;
+    }
+    await session
+      .send('Input.setInterceptDrags', {enabled: true})
+      .catch(error => {
+        this.logger?.(DEBUG_PREFIXES.error)?.(error);
+      });
   }
 
   async #onSecondaryTarget(session: CDPSession): Promise<void> {
@@ -625,11 +640,11 @@ export class CdpPage extends Page {
   }
 
   override isServiceWorkerBypassed(): boolean {
-    return this.#emulationManager.serviceWorkerBypassed;
+    return this.#frameManager.networkManager.isServiceWorkerBypassed();
   }
 
   override isDragInterceptionEnabled(): boolean {
-    return this.#emulationManager.dragInterceptionEnabled;
+    return this.#userDragInterceptionEnabled;
   }
 
   override isJavaScriptEnabled(): boolean {
@@ -808,11 +823,16 @@ export class CdpPage extends Page {
   }
 
   override async setBypassServiceWorker(bypass: boolean): Promise<void> {
-    await this.#emulationManager.setBypassServiceWorker(bypass);
+    return await this.#frameManager.networkManager.setBypassServiceWorker(
+      bypass,
+    );
   }
 
   override async setDragInterception(enabled: boolean): Promise<void> {
-    await this.#emulationManager.setDragInterception(enabled);
+    this.#userDragInterceptionEnabled = enabled;
+    return await this.#primaryTargetClient.send('Input.setInterceptDrags', {
+      enabled,
+    });
   }
 
   override async setOfflineMode(enabled: boolean): Promise<void> {

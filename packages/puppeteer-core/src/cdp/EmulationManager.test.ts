@@ -21,7 +21,7 @@ class MockCDPSession extends EventEmitter<CDPSessionEvents> {
 }
 
 describe('EmulationManager', () => {
-  it('should apply the settings of the page to a prerendered page', async () => {
+  it('should apply the CSP bypass to a prerendered page', async () => {
     const session = new MockCDPSession();
     const manager = new EmulationManager(
       session as unknown as CDPSession,
@@ -30,21 +30,18 @@ describe('EmulationManager', () => {
       },
     );
     await manager.setBypassCSP(true);
-    await manager.setBypassServiceWorker(true);
-    await manager.setDragInterception(true);
-    const settings = [
-      {method: 'Page.setBypassCSP', params: {enabled: true}},
-      {method: 'Network.setBypassServiceWorker', params: {bypass: true}},
-      {method: 'Input.setInterceptDrags', params: {enabled: true}},
-    ];
-    expect(session.sent).toEqual(settings);
+    const enableBypass = {
+      method: 'Page.setBypassCSP',
+      params: {enabled: true},
+    };
+    expect(session.sent).toEqual([enableBypass]);
 
     const prerenderSession = new MockCDPSession();
     void manager.registerSpeculativeSession(
       prerenderSession as unknown as CDPSession,
     );
-    // The commands need to be sent before the target is unpaused.
-    expect(prerenderSession.sent).toEqual(expect.arrayContaining(settings));
+    // The command needs to be sent before the target is unpaused.
+    expect(prerenderSession.sent).toContainEqual(enableBypass);
 
     manager.updateClient(prerenderSession as unknown as CDPSession);
     session.sent.length = 0;
@@ -54,7 +51,5 @@ describe('EmulationManager', () => {
       method: 'Page.setBypassCSP',
       params: {enabled: false},
     });
-    expect(manager.serviceWorkerBypassed).toBe(true);
-    expect(manager.dragInterceptionEnabled).toBe(true);
   });
 });

@@ -206,6 +206,27 @@ describe('Prerender', function () {
     expect(data).toBeDefined();
   });
 
+  it('keeps bypassing service workers after the page activates', async () => {
+    const {page, server} = await getTestState();
+    await page.setBypassServiceWorker(true);
+    await page.goto(server.PREFIX + '/prerender/index.html');
+
+    await page.click('button');
+    await Promise.all([page.waitForNavigation(), page.click('a')]);
+    expect(
+      await page.evaluate(() => {
+        return document.querySelector('div')?.innerText;
+      }),
+    ).toBe('true');
+
+    await page.goto(server.PREFIX + '/serviceworkers/fetch/sw.html');
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    const response = await page.reload();
+    expect(response!.fromServiceWorker()).toBe(false);
+  });
+
   it('can navigate to a prerendered page via Locator', async () => {
     const {page, server} = await getTestState();
     const timeout = 5000;

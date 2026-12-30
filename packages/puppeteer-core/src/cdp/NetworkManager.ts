@@ -90,6 +90,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
   #userRequestInterceptionEnabled = false;
   #protocolRequestInterceptionEnabled?: boolean;
   #userCacheDisabled?: boolean;
+  #serviceWorkerBypassed?: boolean;
   #emulatedNetworkConditions?: InternalNetworkConditions;
   #userAgent?: string;
   #userAgentMetadata?: Protocol.Emulation.UserAgentMetadata;
@@ -169,6 +170,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
         this.#applyExtraHTTPHeaders(client),
         this.#applyNetworkConditions(client),
         this.#applyProtocolCacheDisabled(client),
+        this.#applyServiceWorkerBypassed(client),
         this.#applyProtocolRequestInterception(client),
         this.#applyUserAgent(client),
       ]);
@@ -405,6 +407,15 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     await this.#applyToAllClients(this.#applyProtocolCacheDisabled.bind(this));
   }
 
+  async setBypassServiceWorker(bypass: boolean): Promise<void> {
+    this.#serviceWorkerBypassed = bypass;
+    await this.#applyToAllClients(this.#applyServiceWorkerBypassed.bind(this));
+  }
+
+  isServiceWorkerBypassed(): boolean {
+    return this.#serviceWorkerBypassed ?? false;
+  }
+
   async setRequestInterception(value: boolean): Promise<void> {
     this.#userRequestInterceptionEnabled = value;
     const enabled = this.#userRequestInterceptionEnabled || !!this.#credentials;
@@ -454,6 +465,22 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     try {
       await client.send('Network.setCacheDisabled', {
         cacheDisabled: this.#userCacheDisabled,
+      });
+    } catch (error) {
+      if (this.#canIgnoreError(error)) {
+        return;
+      }
+      throw error;
+    }
+  }
+
+  async #applyServiceWorkerBypassed(client: CDPSession): Promise<void> {
+    if (this.#serviceWorkerBypassed === undefined) {
+      return;
+    }
+    try {
+      await client.send('Network.setBypassServiceWorker', {
+        bypass: this.#serviceWorkerBypassed,
       });
     } catch (error) {
       if (this.#canIgnoreError(error)) {
