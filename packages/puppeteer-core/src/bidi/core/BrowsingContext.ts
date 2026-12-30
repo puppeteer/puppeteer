@@ -295,7 +295,9 @@ export class BrowsingContext extends EventEmitter<{
         navigationEmitter.once(eventName, ({url}) => {
           navigationEmitter[disposeSymbol]();
 
-          this.#url = url;
+          if (eventName === 'fragment') {
+            this.#url = url;
+          }
         });
       }
 

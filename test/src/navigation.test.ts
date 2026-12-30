@@ -8,7 +8,7 @@ import {getEventListeners} from 'node:events';
 import type {ServerResponse} from 'node:http';
 
 import expect from 'expect';
-import {type Frame, TimeoutError} from 'puppeteer';
+import {type Dialog, type Frame, TimeoutError} from 'puppeteer';
 import {FrameEvent} from 'puppeteer-core/internal/api/Frame.js';
 import type {HTTPRequest} from 'puppeteer-core/internal/api/HTTPRequest.js';
 import type {HTTPResponse} from 'puppeteer-core/internal/api/HTTPResponse.js';
@@ -106,6 +106,51 @@ describe('navigation', function () {
       } else {
         expect(error.message).toContain('NS_BINDING_ABORTED');
       }
+    });
+    it('should keep the URL when server returns 204', async () => {
+      const {page, server, isChrome} = await getTestState();
+
+      server.setRoute('/204.html', (_req, res) => {
+        res.statusCode = 204;
+        res.end();
+      });
+      await page.goto(server.EMPTY_PAGE);
+      let error!: Error;
+      await page.goto(server.PREFIX + '/204.html').catch(error_ => {
+        return (error = error_);
+      });
+      if (isChrome) {
+        expect(error.message).toContain('net::ERR_ABORTED');
+      } else {
+        expect(error.message).toContain('NS_BINDING_ABORTED');
+      }
+      expect(page.url()).toBe(server.EMPTY_PAGE);
+      expect(
+        await page.evaluate(() => {
+          return location.href;
+        }),
+      ).toBe(server.EMPTY_PAGE);
+    });
+    it('should keep the URL when a beforeunload dialog is dismissed', async () => {
+      const {page, server} = await getTestState();
+
+      await page.goto(server.PREFIX + '/beforeunload.html');
+      await page.click('body');
+      const [dialog] = await Promise.all([
+        waitEvent<Dialog>(page, 'dialog'),
+        page.evaluate(url => {
+          setTimeout(() => {
+            location.href = url;
+          }, 0);
+        }, server.EMPTY_PAGE),
+      ]);
+      await dialog.dismiss();
+      expect(
+        await page.evaluate(() => {
+          return location.href;
+        }),
+      ).toBe(server.PREFIX + '/beforeunload.html');
+      expect(page.url()).toBe(server.PREFIX + '/beforeunload.html');
     });
     it('should navigate to empty page with domcontentloaded', async () => {
       const {page, server} = await getTestState();
