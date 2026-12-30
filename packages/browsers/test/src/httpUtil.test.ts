@@ -304,6 +304,30 @@ describe('downloadFile', function () {
     assert.ok(!fs.existsSync(destPath));
   });
 
+  it('rejects getText when the connection closes before the response is complete', async () => {
+    server.removeAllListeners('request');
+    server.on('request', (_req, res) => {
+      res.writeHead(200, {'Content-Length': String(testContent.length + 1)});
+      res.write(testContent, () => {
+        res.destroy();
+      });
+    });
+
+    await assert.rejects(
+      () => {
+        return getText(serverUrl);
+      },
+      (error: Error & {cause?: unknown}) => {
+        assert.strictEqual(
+          error.message,
+          `Failed to read text response from ${serverUrl}`,
+        );
+        assert.ok(error.cause instanceof Error);
+        return true;
+      },
+    );
+  });
+
   it('closes the response when writing the file fails', async () => {
     await new Promise<void>(resolve => {
       server.close(() => {

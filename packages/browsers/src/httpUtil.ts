@@ -382,6 +382,13 @@ export function getText(url: URL): Promise<string> {
           response.on('data', chunk => {
             data += chunk;
           });
+          response.on('error', error => {
+            reject(
+              new Error(`Failed to read text response from ${url}`, {
+                cause: error,
+              }),
+            );
+          });
           response.on('end', () => {
             try {
               return resolve(String(data));
