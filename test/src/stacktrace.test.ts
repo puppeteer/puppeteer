@@ -140,6 +140,45 @@ describe('Stack trace', function () {
     });
   });
 
+  it('should not include built-in functions in the message', async () => {
+    const {page} = await getTestState();
+
+    const error = (await page
+      .evaluate(() => {
+        [1].forEach(() => {
+          throw new Error('Test\nwith two lines');
+        });
+      })
+      .catch((error: Error) => {
+        return error;
+      })) as Error;
+
+    expect(error.name).toEqual('Error');
+    expect(error.message).toEqual('Test\nwith two lines');
+  });
+
+  it('should not include async functions in the message', async () => {
+    const {page} = await getTestState();
+
+    const error = (await page
+      .evaluate(async () => {
+        async function a() {
+          await Promise.resolve();
+          throw new Error('Test');
+        }
+        async function b() {
+          await a();
+        }
+        await b();
+      })
+      .catch((error: Error) => {
+        return error;
+      })) as Error;
+
+    expect(error.name).toEqual('Error');
+    expect(error.message).toEqual('Test');
+  });
+
   it('should work for none error objects', async () => {
     const {page} = await getTestState();
 
