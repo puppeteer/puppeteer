@@ -56,6 +56,16 @@ describe('Cache', () => {
     );
   });
 
+  it('ignores files named after browsers in the cache root', () => {
+    fs.writeFileSync(cache.browserRoot(Browser.CHROME), '');
+    const firefox = cache.browserRoot(Browser.FIREFOX);
+    fs.mkdirSync(path.join(firefox, 'linux-stable_128.0'), {recursive: true});
+
+    const installed = cache.getInstalledBrowsers();
+    assert.strictEqual(installed.length, 1);
+    assert.strictEqual(installed[0]?.browser, Browser.FIREFOX);
+  });
+
   it('ignores downloaded archives when listing installed browsers', () => {
     const firefox = cache.browserRoot(Browser.FIREFOX);
     fs.mkdirSync(path.join(firefox, 'mac_arm-stable_128.0'), {recursive: true});

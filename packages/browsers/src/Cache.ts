@@ -271,7 +271,11 @@ export class Cache {
       return (Object.values(Browser) as string[]).includes(t);
     });
     return browsers.flatMap(browser => {
-      const files = fs.readdirSync(this.browserRoot(browser), {
+      const root = this.browserRoot(browser);
+      if (!fs.statSync(root, {throwIfNoEntry: false})?.isDirectory()) {
+        return [];
+      }
+      const files = fs.readdirSync(root, {
         withFileTypes: true,
       });
       return files
