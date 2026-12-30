@@ -128,6 +128,33 @@ describe('CLI', function () {
     }
   });
 
+  it('should default to the configured browser cache unless --path overrides it', async () => {
+    const override = path.join(tmpDir, 'override');
+    fs.mkdirSync(path.join(tmpDir, 'chrome', 'linux-101.0.0.0'), {
+      recursive: true,
+    });
+    fs.mkdirSync(path.join(override, 'chrome', 'linux-102.0.0.0'), {
+      recursive: true,
+    });
+
+    const cli = new CLI({cachePath: tmpDir});
+    const list = ['npx', '@puppeteer/browsers', 'list'];
+    const logs: string[] = [];
+    const originalLog = console.log;
+    console.log = (line: string) => {
+      logs.push(line.split(' ')[0]!);
+    };
+    try {
+      await cli.run(list);
+      assert.deepStrictEqual(logs, ['chrome@101.0.0.0']);
+      logs.length = 0;
+      await cli.run([...list, `--path=${override}`]);
+      assert.deepStrictEqual(logs, ['chrome@102.0.0.0']);
+    } finally {
+      console.log = originalLog;
+    }
+  });
+
   it('should format output', async () => {
     const logs: string[] = [];
     const originalLog = console.log;
