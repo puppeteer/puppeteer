@@ -8,7 +8,6 @@
  * @type {import('mocha').MochaOptions}
  */
 export default {
-  spec: ['build/**/*.test.js'],
   require: ['source-map-support/register'],
   exit: !!process.env.CI,
   timeout: 240_000,
