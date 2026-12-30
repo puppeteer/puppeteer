@@ -1436,13 +1436,11 @@ export abstract class ElementHandle<
       return {
         left:
           rect.left +
-          (parseInt(style.paddingLeft, 10) +
-            parseInt(style.borderLeftWidth, 10)) *
+          (parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth)) *
             scaleX,
         top:
           rect.top +
-          (parseInt(style.paddingTop, 10) +
-            parseInt(style.borderTopWidth, 10)) *
+          (parseFloat(style.paddingTop) + parseFloat(style.borderTopWidth)) *
             scaleY,
         scaleX,
         scaleY,
@@ -1526,22 +1524,22 @@ export abstract class ElementHandle<
       const style = window.getComputedStyle(element);
       const offsets = {
         padding: {
-          left: parseInt(style.paddingLeft, 10),
-          top: parseInt(style.paddingTop, 10),
-          right: parseInt(style.paddingRight, 10),
-          bottom: parseInt(style.paddingBottom, 10),
+          left: parseFloat(style.paddingLeft),
+          top: parseFloat(style.paddingTop),
+          right: parseFloat(style.paddingRight),
+          bottom: parseFloat(style.paddingBottom),
         },
         margin: {
-          left: -parseInt(style.marginLeft, 10),
-          top: -parseInt(style.marginTop, 10),
-          right: -parseInt(style.marginRight, 10),
-          bottom: -parseInt(style.marginBottom, 10),
+          left: -parseFloat(style.marginLeft),
+          top: -parseFloat(style.marginTop),
+          right: -parseFloat(style.marginRight),
+          bottom: -parseFloat(style.marginBottom),
         },
         border: {
-          left: parseInt(style.borderLeft, 10),
-          top: parseInt(style.borderTop, 10),
-          right: parseInt(style.borderRight, 10),
-          bottom: parseInt(style.borderBottom, 10),
+          left: parseFloat(style.borderLeft),
+          top: parseFloat(style.borderTop),
+          right: parseFloat(style.borderRight),
+          bottom: parseFloat(style.borderBottom),
         },
       };
       const border: Quad = [

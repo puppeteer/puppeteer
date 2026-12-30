@@ -108,6 +108,33 @@ describe('ElementHandle specs', function () {
       const box = await elementHandle.boundingBox();
       expect(box).toEqual({x: 8, y: 8, width: 100, height: 200});
     });
+    it('should work in frames with fractional padding', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <style>
+          body {
+            margin: 0;
+          }
+        </style>
+        <iframe
+          style="border: 5px solid; padding: 10.75px"
+          srcdoc="<div style='position: absolute; left: 30px; top: 40px; width: 20px; height: 10px'></div>"
+        ></iframe>
+      `);
+      const frame = page.frames()[1]!;
+      using divHandle = (await frame.$('div'))!;
+      expect(await divHandle.boundingBox()).toEqual({
+        x: 5 + 10.75 + 30, // frame.border + frame.padding + div.left
+        y: 5 + 10.75 + 40,
+        width: 20,
+        height: 10,
+      });
+      expect(await divHandle.clickablePoint()).toEqual({
+        x: 5 + 10.75 + 30 + 20 / 2, // ... + div.width / 2
+        y: 5 + 10.75 + 40 + 10 / 2,
+      });
+    });
     it('should work with SVG nodes', async () => {
       const {page} = await getTestState();
 
@@ -316,6 +343,37 @@ describe('ElementHandle specs', function () {
         width: width + padding * 2 + border * 2,
         height: height + padding * 2 + border * 2,
       });
+    });
+
+    it('should work with fractional padding and margin', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(
+        html`<div
+          style="position: absolute; left: 100px; top: 100px; width: 200px; height: 100px; border: 10px solid green; padding: 7.75px; margin: 10.5px;"
+          id="box"
+        ></div>`,
+      );
+      using element = (await page.$('#box'))!;
+      const boxModel = (await element.boxModel())!;
+
+      // The top left and bottom right corners of each box.
+      expect([boxModel.margin[0], boxModel.margin[2]]).toEqual([
+        {x: 100, y: 100},
+        {x: 356.5, y: 256.5},
+      ]);
+      expect([boxModel.border[0], boxModel.border[2]]).toEqual([
+        {x: 110.5, y: 110.5},
+        {x: 346, y: 246},
+      ]);
+      expect([boxModel.padding[0], boxModel.padding[2]]).toEqual([
+        {x: 120.5, y: 120.5},
+        {x: 336, y: 236},
+      ]);
+      expect([boxModel.content[0], boxModel.content[2]]).toEqual([
+        {x: 128.25, y: 128.25},
+        {x: 328.25, y: 228.25},
+      ]);
     });
   });
 
