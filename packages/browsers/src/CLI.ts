@@ -70,6 +70,7 @@ export class CLI {
       {
         buildId: string;
         skipDownload: boolean;
+        downloadBaseUrl?: string;
       }
     >
   >;
@@ -90,6 +91,7 @@ export class CLI {
               {
                 buildId: string;
                 skipDownload: boolean;
+                downloadBaseUrl?: string;
               }
             >
           >;
@@ -660,7 +662,9 @@ export class CLI {
         platform: args.platform,
         cacheDir: args.path ?? this.#cachePath,
         downloadProgressCallback: 'default',
-        baseUrl: args.baseUrl,
+        baseUrl:
+          args.baseUrl ??
+          this.#pinnedBrowsers?.[args.browser.name]?.downloadBaseUrl,
         buildIdAlias:
           originalBuildId !== args.browser.buildId
             ? originalBuildId

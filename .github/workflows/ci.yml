@@ -248,7 +248,7 @@ jobs:
       - run: 'exit 0'
 
   installation-test:
-    name: ${{ matrix.pkg_manager }} installation on ${{ matrix.os }}
+    name: ${{ matrix.pkg_manager }} installation (${{ matrix.shard }}) on ${{ matrix.os }}
     needs: check-changes
     if: ${{ !startsWith(github.ref_name, 'release-please') && (contains(fromJSON(needs.check-changes.outputs.changes), 'puppeteer') || contains(fromJSON(needs.check-changes.outputs.changes), 'browsers')) }}
     runs-on: ${{ matrix.os }}
@@ -263,6 +263,9 @@ jobs:
           - ubuntu-latest
           - windows-latest
           - macos-15
+        shard:
+          - 1-2
+          - 2-2
         exclude:
           - linux-only: true
             os: windows-latest
@@ -301,7 +304,7 @@ jobs:
       - name: Test install
         env:
           PKG_MANAGER: ${{ matrix.pkg_manager }}
-        run: ${{ matrix.pkg_manager }} run test-ci -w @puppeteer-test/installation
+        run: ${{ matrix.pkg_manager }} run test-ci -w @puppeteer-test/installation -- --shard '${{ matrix.shard }}'
 
   installation-test-required:
     name: '[Required] Installation tests'

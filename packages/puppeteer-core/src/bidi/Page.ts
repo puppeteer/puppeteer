@@ -193,8 +193,7 @@ export class BidiPage extends Page {
     if (platform && platform !== '') {
       // Work-around until https://github.com/w3c/webdriver-bidi/issues/1065 is resolved.
       // Set platform via client hints override.
-      clientHints = clientHints ?? {};
-      clientHints.platform = platform;
+      clientHints = {...clientHints, platform};
     }
 
     await this.#frame.browsingContext.setClientHintsOverride(
@@ -741,7 +740,7 @@ export class BidiPage extends Page {
   ): Promise<FileChooser> {
     options.signal?.throwIfAborted();
 
-    const {timeout = this._timeoutSettings.timeout()} = options;
+    const {timeout = this._timeoutSettings.timeout(), signal} = options;
     const deferred = Deferred.create<FileChooser>({
       message: `Waiting for \`FileChooser\` failed: ${timeout}ms exceeded`,
       timeout,
@@ -749,21 +748,18 @@ export class BidiPage extends Page {
 
     this.#fileChooserDeferreds.add(deferred);
 
-    if (options.signal) {
-      options.signal.addEventListener(
-        'abort',
-        () => {
-          deferred.reject(options.signal?.reason);
-        },
-        {once: true},
-      );
-    }
+    const onAbort = () => {
+      deferred.reject(signal?.reason);
+    };
+    signal?.addEventListener('abort', onAbort, {once: true});
 
     try {
       return await deferred.valueOrThrow();
     } catch (error) {
       this.#fileChooserDeferreds.delete(deferred);
       throw error;
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
     }
   }
 

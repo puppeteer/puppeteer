@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import type {CDPSession} from '../api/CDPSession.js';
+
 import type {CdpFrame} from './Frame.js';
 
 /**
@@ -20,12 +22,11 @@ export class CdpPreloadScript {
    */
   #id: string;
   #source: string;
-  #frameToId = new WeakMap<CdpFrame, string>();
+  #frameToIds = new WeakMap<CdpFrame, WeakMap<CDPSession, string>>();
 
-  constructor(mainFrame: CdpFrame, id: string, source: string) {
+  constructor(id: string, source: string) {
     this.#id = id;
     this.#source = source;
-    this.#frameToId.set(mainFrame, id);
   }
 
   get id(): string {
@@ -36,11 +37,21 @@ export class CdpPreloadScript {
     return this.#source;
   }
 
+  /**
+   * Returns the ID in the current session of the frame. A frame that moves to
+   * another session (on prerender activation, or when an iframe becomes
+   * out-of-process again) needs the script in that session too.
+   */
   getIdForFrame(frame: CdpFrame): string | undefined {
-    return this.#frameToId.get(frame);
+    return this.#frameToIds.get(frame)?.get(frame.client);
   }
 
   setIdForFrame(frame: CdpFrame, identifier: string): void {
-    this.#frameToId.set(frame, identifier);
+    let ids = this.#frameToIds.get(frame);
+    if (!ids) {
+      ids = new WeakMap();
+      this.#frameToIds.set(frame, ids);
+    }
+    ids.set(frame.client, identifier);
   }
 }

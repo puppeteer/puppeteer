@@ -354,5 +354,126 @@ describe('EventEmitter', () => {
 
       expect(values).toMatch('121');
     });
+
+    it('forwards wildcard listeners on higher order emitters', () => {
+      const listener = sinon.spy();
+      const higherOrderEmitter = new EventEmitter(emitter);
+      higherOrderEmitter.on('*', listener);
+
+      emitter.emit('foo', 'bar');
+      expect(listener.callCount).toEqual(1);
+      expect(listener.firstCall.args).toEqual(['foo', 'bar']);
+
+      higherOrderEmitter.removeAllListeners();
+      emitter.emit('foo', 'baz');
+      expect(listener.callCount).toEqual(1);
+    });
+  });
+
+  describe('symbols', () => {
+    it('supports symbol event types', () => {
+      const symbolEmitter = new EventEmitter<Record<symbol, unknown>>();
+      const sym = Symbol('event');
+      const listener = sinon.spy();
+      const wildcard = sinon.spy();
+
+      symbolEmitter.on(sym, listener);
+      symbolEmitter.on('*', wildcard);
+      expect(symbolEmitter.listenerCount(sym)).toEqual(1);
+
+      expect(symbolEmitter.emit(sym, 'payload')).toBe(true);
+      expect(listener.callCount).toEqual(1);
+      expect(listener.firstCall.args).toEqual(['payload']);
+      expect(wildcard.callCount).toEqual(1);
+      expect(wildcard.firstCall.args).toEqual([sym, 'payload']);
+
+      symbolEmitter.off(sym, listener);
+      expect(symbolEmitter.listenerCount(sym)).toEqual(0);
+      expect(symbolEmitter.emit(sym, 'payload2')).toBe(false);
+      expect(listener.callCount).toEqual(1);
+      expect(wildcard.callCount).toEqual(2);
+    });
+  });
+
+  describe('dispatch semantics', () => {
+    it('calls duplicate registrations in registration order', () => {
+      const calls: string[] = [];
+      const listener = () => {
+        calls.push('a');
+      };
+      emitter.on('foo', listener);
+      emitter.on('foo', () => {
+        calls.push('b');
+      });
+      emitter.on('foo', listener);
+
+      emitter.emit('foo', undefined);
+      expect(calls).toEqual(['a', 'b', 'a']);
+    });
+
+    it('does not call listeners added during emit in the same emit', () => {
+      const late = sinon.spy();
+      emitter.on('foo', () => {
+        emitter.on('foo', late);
+      });
+
+      emitter.emit('foo', undefined);
+      expect(late.callCount).toEqual(0);
+
+      emitter.emit('foo', undefined);
+      expect(late.callCount).toEqual(1);
+    });
+
+    it('does not skip subsequent listeners when a listener removes itself during emit', () => {
+      const calls: string[] = [];
+      const first = () => {
+        calls.push('first');
+        emitter.off('foo', first);
+      };
+      emitter.on('foo', first);
+      emitter.on('foo', () => {
+        calls.push('second');
+      });
+
+      emitter.emit('foo', undefined);
+      expect(calls).toEqual(['first', 'second']);
+    });
+
+    it('removes all listeners for a type when off is called without a handler', () => {
+      const listener1 = sinon.spy();
+      const listener2 = sinon.spy();
+      emitter.on('foo', listener1).on('foo', listener2);
+
+      emitter.off('foo');
+      expect(emitter.listenerCount('foo')).toEqual(0);
+      expect(emitter.emit('foo', undefined)).toBe(false);
+      expect(listener1.callCount).toEqual(0);
+      expect(listener2.callCount).toEqual(0);
+    });
+
+    it('calls wildcard listeners after specific listeners and returns false when only wildcard listeners exist', () => {
+      const order: string[] = [];
+      emitter.on('*', () => {
+        order.push('wildcard');
+      });
+      expect(emitter.emit('foo', undefined)).toBe(false);
+      expect(order).toEqual(['wildcard']);
+
+      order.length = 0;
+      emitter.on('foo', () => {
+        order.push('specific');
+      });
+      expect(emitter.emit('foo', undefined)).toBe(true);
+      expect(order).toEqual(['specific', 'wildcard']);
+    });
+
+    it('propagates errors synchronously from listeners', () => {
+      emitter.on('foo', () => {
+        throw new Error('sync error');
+      });
+      expect(() => {
+        emitter.emit('foo', undefined);
+      }).toThrow('sync error');
+    });
   });
 });

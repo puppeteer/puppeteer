@@ -42,6 +42,11 @@ describe('`puppeteer`', () => {
     await this.runScript(script, 'mjs');
   });
 
+  it('runs with WebDriver BiDi', async function () {
+    const script = await readAsset('puppeteer', 'bidi.js');
+    await this.runScript(script, 'mjs');
+  });
+
   it('runs in the browser', async function () {
     const puppeteerInBrowserPath = join(this.sandbox, 'puppeteer-in-browser');
     cpSync(join(EXAMPLES_DIR, 'puppeteer-in-browser'), puppeteerInBrowserPath, {

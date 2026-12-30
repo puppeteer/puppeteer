@@ -57,6 +57,25 @@ describe('Puppeteer CLI', () => {
     assert.equal(files[0], 'chrome');
   });
 
+  it('downloads from the configured base URL', async function () {
+    const result = spawnSync(
+      'npx',
+      ['puppeteer', 'browsers', 'install', 'chrome'],
+      {
+        // npx is not found without the shell flag on Windows.
+        shell: process.platform === 'win32',
+        cwd: this.sandbox,
+        env: {
+          ...process.env,
+          PUPPETEER_CACHE_DIR: join(this.sandbox, '.cache', 'puppeteer'),
+          PUPPETEER_CHROME_DOWNLOAD_BASE_URL: 'http://127.0.0.1:1',
+        },
+      },
+    );
+    assert.notStrictEqual(result.status, 0);
+    assert.match(result.stderr.toString('utf-8'), /127\.0\.0\.1:1/);
+  });
+
   it('can download all browser', async function () {
     assert.ok(!existsSync(join(this.sandbox, '.cache', 'puppeteer')));
     const result = spawnSync('npx', ['puppeteer', 'browsers', 'install'], {

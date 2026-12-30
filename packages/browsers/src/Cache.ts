@@ -10,7 +10,7 @@ import path from 'node:path';
 
 import {
   Browser,
-  type BrowserPlatform,
+  BrowserPlatform,
   executablePathByBrowser,
   getVersionComparator,
 } from './browser-data/browser-data.js';
@@ -287,7 +287,7 @@ export class Cache {
             this,
             browser,
             result.buildId,
-            result.platform as BrowserPlatform,
+            result.platform,
           );
         })
         .filter((item: InstalledBrowser | null): item is InstalledBrowser => {
@@ -334,14 +334,16 @@ export class Cache {
 
 function parseFolderPath(
   folderPath: string,
-): {platform: string; buildId: string} | undefined {
+): {platform: BrowserPlatform; buildId: string} | undefined {
   const name = path.basename(folderPath);
-  const splits = name.split('-');
-  if (splits.length !== 2) {
+  const platform = Object.values(BrowserPlatform).find(platform => {
+    return name.startsWith(`${platform}-`);
+  });
+  if (!platform) {
     return;
   }
-  const [platform, buildId] = splits;
-  if (!buildId || !platform) {
+  const buildId = name.slice(platform.length + 1);
+  if (!buildId) {
     return;
   }
   return {platform, buildId};

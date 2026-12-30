@@ -1105,6 +1105,13 @@
     "comment": "Unknown command emulation.setScriptingEnabled"
   },
   {
+    "testIdPattern": "[page.test] Page Page.setUserAgent should not modify the provided userAgentMetadata",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox"],
+    "expectations": ["FAIL"],
+    "comment": "BiDi not supporting platform option"
+  },
+  {
     "testIdPattern": "[page.test] Page Page.setUserAgent should work with platform option",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["firefox"],
@@ -1334,6 +1341,34 @@
     "parameters": ["chrome", "pipe"],
     "expectations": ["SKIP"],
     "comment": "We can't connect to a browser started with pipe:true"
+  },
+  {
+    "testIdPattern": "[browsercontext-cookies.test] BrowserContext cookies BrowserContext.deleteMatchingCookies should delete cookies matching {\"name\":\"cookie1\",\"partitionKey\":{\"sourceOrigin\":\"https://example.test\"}}",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "Skipped by the test itself in Firefox: WebDriver BiDi does not report the storage partition of a cookie (https://github.com/w3c/webdriver-bidi/issues/1257)"
+  },
+  {
+    "testIdPattern": "[browsercontext-cookies.test] BrowserContext cookies BrowserContext.deleteMatchingCookies should match hasCrossSiteAncestor in partitionKey",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "Skipped by the test itself in Firefox: WebDriver BiDi does not report the storage partition of a cookie (https://github.com/w3c/webdriver-bidi/issues/1257)"
+  },
+  {
+    "testIdPattern": "[browsercontext-cookies.test] BrowserContext cookies BrowserContext.deleteMatchingCookies should not delete unpartitioned cookies when partitionKey is given",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "Skipped by the test itself in Firefox: WebDriver BiDi does not report the storage partition of a cookie (https://github.com/w3c/webdriver-bidi/issues/1257)"
+  },
+  {
+    "testIdPattern": "[browsercontext-cookies.test] BrowserContext cookies BrowserContext.deleteMatchingCookies should only delete cookies in the matching partition",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["firefox", "webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "Skipped by the test itself in Firefox: WebDriver BiDi does not report the storage partition of a cookie (https://github.com/w3c/webdriver-bidi/issues/1257)"
   },
   {
     "testIdPattern": "[browsercontext.test] BrowserContext BrowserContext.on(\"console\") should only report console messages from workers of its own pages",
@@ -1981,6 +2016,13 @@
     "comment": "The test uses page.createCDPSession() and CDP Target/Network commands. Firefox does not support CDP sessions over WebDriver BiDi."
   },
   {
+    "testIdPattern": "[oopif.test] OOPIF should keep track of a frames OOP state",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "With WebDriver BiDi in Chrome, the Frame is detached when an OOPIF moves back to the parent process, so its URL does not update."
+  },
+  {
     "testIdPattern": "[oopif.test] OOPIF should load oopif iframes with subresources and request interception",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome", "webDriverBiDi"],
@@ -2000,6 +2042,13 @@
     "parameters": ["firefox", "webDriverBiDi"],
     "expectations": ["FAIL"],
     "comment": "https://bugzilla.mozilla.org/show_bug.cgi?id=1862018 - Requires multiple session support"
+  },
+  {
+    "testIdPattern": "[oopif.test] OOPIF should support evaluateOnNewDocument in OOP iframes that become OOP iframes again",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "With WebDriver BiDi in Chrome, the Frame is detached or its browsing context is not found after the frame moves to a different process."
   },
   {
     "testIdPattern": "[page.test] Page Page.addScriptTag should work after JavaScript is re-enabled",
@@ -2098,6 +2147,20 @@
     "parameters": ["firefox", "webDriverBiDi"],
     "expectations": ["FAIL"],
     "comment": "`HTTPRequest.resourceType()` has no eqivalent in BiDi spec"
+  },
+  {
+    "testIdPattern": "[stacktrace.test] Stack trace should point to the failing line",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "chromium-bidi subtracts the line offset of its own wrapper from every call frame"
+  },
+  {
+    "testIdPattern": "[stacktrace.test] Stack trace should point to the failing line",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDiOnly"],
+    "expectations": ["FAIL"],
+    "comment": "chromium-bidi subtracts the line offset of its own wrapper from every call frame"
   },
   {
     "testIdPattern": "[target.test] Target should create a worker from a service worker",

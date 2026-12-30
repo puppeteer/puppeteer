@@ -30,8 +30,10 @@ import {
   filterByPlatform,
   getExpectationUpdates,
   getSuggestionsForAction,
+  getTimingsBucket,
   printSuggestions,
   readJSON,
+  resolveShardSpecs,
   writeJSON,
   type RecommendedExpectation,
 } from './utils.js';
@@ -214,28 +216,13 @@ async function main() {
         return a.localeCompare(b);
       });
 
-      if (shard) {
-        // Shard ID is 1-based.
-        const [shardId, shards] = shard.split('-').map(s => {
-          return Number(s);
-        }) as [number, number];
-        const argsLength = args.length;
-        for (let i = 0; i < specs.length; i++) {
-          if (i % shards === shardId - 1) {
-            args.push(specs[i]!);
-          }
-        }
-        if (argsLength === args.length) {
-          throw new Error('Shard did not result in any test files');
-        }
-        console.log(
-          `Running shard ${shardId}-${shards}. Picked ${
-            args.length - argsLength
-          } files out of ${specs.length}.`,
-        );
-      } else {
-        args.push(...specs);
-      }
+      args.push(
+        ...resolveShardSpecs(specs, {
+          shard,
+          timingsPath: path.join(process.cwd(), 'test', 'TestTimings.json'),
+          timingsBucket: getTimingsBucket(parameters),
+        }),
+      );
 
       const mochaBinary = fileURLToPath(
         import.meta.resolve('mocha/bin/mocha.js'),

@@ -743,6 +743,17 @@ describe('Page', function () {
       abortController.abort();
       await expect(task).rejects.toThrow(/aborted/);
     });
+    it('should preserve the original abort reason cause', async () => {
+      const {page, server} = await getTestState();
+      const cause = new Error('original cause');
+      const reason = new Error('aborted', {cause});
+      await expect(
+        page.waitForRequest(server.PREFIX + '/abortme', {
+          signal: AbortSignal.abort(reason),
+        }),
+      ).rejects.toBe(reason);
+      expect(reason.cause).toBe(cause);
+    });
   });
 
   describe('Page.waitForResponse', function () {
@@ -1710,6 +1721,28 @@ describe('Page', function () {
       expect(uaData['platform']).toBe('MockOS');
       expect(uaData['platformVersion']).toBe('3.1');
       expect(request.headers['user-agent']).toBe('MockBrowser');
+    });
+    it('should not modify the provided userAgentMetadata', async () => {
+      const {page} = await getTestState();
+
+      const userAgentMetadata = {
+        architecture: 'Mock1',
+        mobile: false,
+        model: 'Mockbook',
+        platform: 'MockOS',
+        platformVersion: '3.1',
+      };
+      await page.setUserAgent({
+        userAgentMetadata,
+        platform: 'MockPlatform',
+      });
+
+      expect(userAgentMetadata.platform).toBe('MockOS');
+      expect(
+        await page.evaluate(() => {
+          return navigator.platform;
+        }),
+      ).toBe('MockPlatform');
     });
     it('should restore original', async () => {
       const {page, server} = await getTestState();

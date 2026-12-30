@@ -252,6 +252,10 @@ export class NetworkEventManager {
     this.#requestPausedMap.set(networkRequestId, {event, client});
   }
 
+  requests(): IterableIterator<CdpHTTPRequest> {
+    return this.#httpRequestsMap.values();
+  }
+
   getRequest(networkRequestId: NetworkRequestId): CdpHTTPRequest | undefined {
     return this.#httpRequestsMap.get(networkRequestId);
   }

@@ -282,7 +282,7 @@ function unsubscribeFromProcessEvent(
   event: 'exit' | 'SIGINT' | 'SIGHUP' | 'SIGTERM',
   handler: EventHandler,
 ): void {
-  const listeners = processListeners.get(event) || [];
+  const listeners = [...(processListeners.get(event) || [])];
   const existingListenerIdx = listeners.indexOf(handler);
   if (existingListenerIdx === -1) {
     return;

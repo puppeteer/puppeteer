@@ -11,7 +11,10 @@ import type {Platform, TestExpectation, MochaTestResult} from './types.js';
 import {
   filterByParameters,
   getTestResultForFailure,
+  getTimingsBucket,
   isWildCardPattern,
+  resolveShardSpecs,
+  selectShardSpecs,
   testIdMatchesExpectationPattern,
   getExpectationUpdates,
 } from './utils.js';
@@ -465,5 +468,137 @@ describe('logger and Mocha Runner integration', async () => {
       setLogCapture(false);
       clearCapturedLogs();
     }
+  });
+});
+
+describe('getTimingsBucket', () => {
+  it('selects bucket from suite parameters', () => {
+    assert.equal(getTimingsBucket(['chrome', 'headless', 'cdp']), 'chrome-cdp');
+    assert.equal(
+      getTimingsBucket(['chrome', 'headless', 'webDriverBiDi']),
+      'chrome-bidi',
+    );
+    assert.equal(
+      getTimingsBucket(['chrome', 'headless', 'webDriverBiDiOnly']),
+      'chrome-bidi',
+    );
+    assert.equal(
+      getTimingsBucket(['firefox', 'headful', 'webDriverBiDi']),
+      'firefox',
+    );
+  });
+});
+
+describe('selectShardSpecs', () => {
+  const baseDir = path.resolve('/repo/test/build');
+
+  it('balances specs across shards using LPT weights', () => {
+    const specs = [
+      path.join(baseDir, 'a.test.js'),
+      path.join(baseDir, 'b.test.js'),
+      path.join(baseDir, 'c.test.js'),
+      path.join(baseDir, 'd.test.js'),
+    ];
+    const weights = {
+      'a.test.js': 100,
+      'b.test.js': 60,
+      'c.test.js': 50,
+      'd.test.js': 10,
+    };
+
+    const shard1 = selectShardSpecs(specs, 1, 2, weights, baseDir);
+    const shard2 = selectShardSpecs(specs, 2, 2, weights, baseDir);
+
+    assert.deepEqual(shard1, [
+      path.join(baseDir, 'a.test.js'),
+      path.join(baseDir, 'd.test.js'),
+    ]);
+    assert.deepEqual(shard2, [
+      path.join(baseDir, 'b.test.js'),
+      path.join(baseDir, 'c.test.js'),
+    ]);
+  });
+
+  it('partitions all specs with no duplicates when some files have no recorded weight', () => {
+    const specs = [
+      path.join(baseDir, 'a.test.js'),
+      path.join(baseDir, 'b.test.js'),
+      path.join(baseDir, 'cdp', 'new.test.js'),
+      path.join(baseDir, 'd.test.js'),
+    ];
+    const weights = {
+      'a.test.js': 200,
+      'b.test.js': 40,
+      'd.test.js': 20,
+    };
+
+    const shard1 = selectShardSpecs(specs, 1, 2, weights, baseDir);
+    const shard2 = selectShardSpecs(specs, 2, 2, weights, baseDir);
+
+    assert.deepEqual([...shard1, ...shard2].sort(), [...specs].sort());
+    assert.equal(shard1.length + shard2.length, specs.length);
+  });
+
+  it('ignores stale weight entries for deleted files and includes new files', () => {
+    const specs = [
+      path.join(baseDir, 'a.test.js'),
+      path.join(baseDir, 'new-only.test.js'),
+    ];
+    const weights = {
+      'deleted.test.js': 9999,
+      'also-deleted.test.js': 5000,
+    };
+
+    const shard1 = selectShardSpecs(specs, 1, 2, weights, baseDir);
+    const shard2 = selectShardSpecs(specs, 2, 2, weights, baseDir);
+
+    assert.deepEqual([...shard1, ...shard2].sort(), [...specs].sort());
+    assert.equal(shard1.length, 1);
+    assert.equal(shard2.length, 1);
+  });
+
+  it('falls back to round-robin when weights are omitted', () => {
+    const specs = [
+      path.join(baseDir, 'a.test.js'),
+      path.join(baseDir, 'b.test.js'),
+      path.join(baseDir, 'c.test.js'),
+      path.join(baseDir, 'd.test.js'),
+    ];
+
+    assert.deepEqual(selectShardSpecs(specs, 1, 2, undefined, baseDir), [
+      path.join(baseDir, 'a.test.js'),
+      path.join(baseDir, 'c.test.js'),
+    ]);
+    assert.deepEqual(selectShardSpecs(specs, 2, 2, undefined, baseDir), [
+      path.join(baseDir, 'b.test.js'),
+      path.join(baseDir, 'd.test.js'),
+    ]);
+  });
+});
+
+describe('resolveShardSpecs', () => {
+  const baseDir = path.resolve('/repo/test/build');
+
+  it('returns all specs when shard is omitted', () => {
+    const specs = [
+      path.join(baseDir, 'a.test.js'),
+      path.join(baseDir, 'b.test.js'),
+    ];
+    assert.deepEqual(resolveShardSpecs(specs, {baseDir}), specs);
+  });
+
+  it('falls back to round-robin when timingsPath does not exist', () => {
+    const specs = [
+      path.join(baseDir, 'a.test.js'),
+      path.join(baseDir, 'b.test.js'),
+    ];
+    assert.deepEqual(
+      resolveShardSpecs(specs, {
+        shard: '1-2',
+        timingsPath: path.join(baseDir, 'missing.json'),
+        baseDir,
+      }),
+      [path.join(baseDir, 'a.test.js')],
+    );
   });
 });

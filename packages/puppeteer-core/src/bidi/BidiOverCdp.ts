@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import {BidiMapper} from 'chromium-bidi';
 import type {ProtocolMapping} from 'devtools-protocol/types/protocol-mapping.js';
 
+import {BidiMapper} from '../../third_party/chromium-bidi/chromium-bidi.js';
 import {
   CDPSessionEvent,
   type CDPEvents,

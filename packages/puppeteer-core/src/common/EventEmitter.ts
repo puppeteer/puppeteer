@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import mitt, {type Emitter} from '../../third_party/mitt/mitt.js';
 import {asyncDisposeSymbol, disposeSymbol} from '../util/disposable.js';
 
 import {DEBUG_PREFIXES, type Logger} from './Debug.js';
@@ -61,8 +60,8 @@ export type EventsWithWildcard<Events extends Record<EventType, unknown>> =
 export class EventEmitter<
   Events extends Record<EventType, unknown>,
 > implements CommonEventEmitter<EventsWithWildcard<Events>> {
-  #emitter: Emitter<EventsWithWildcard<Events>> | EventEmitter<Events>;
-  #handlers = new Map<keyof Events | '*', any[]>();
+  #emitter?: EventEmitter<Events>;
+  #handlers = new Map<keyof Events | '*', Array<(...args: any[]) => void>>();
   // Maps the handlers registered by `once` to the handlers passed to it.
   #onceHandlers = new WeakMap<object, unknown>();
   #logger?: Logger;
@@ -72,12 +71,7 @@ export class EventEmitter<
    *
    * @internal
    */
-  constructor(
-    emitter: Emitter<EventsWithWildcard<Events>> | EventEmitter<Events> = mitt(
-      new Map(),
-    ),
-    logger?: Logger,
-  ) {
+  constructor(emitter?: EventEmitter<Events>, logger?: Logger) {
     this.#emitter = emitter;
     this.#logger = logger;
   }
@@ -102,7 +96,7 @@ export class EventEmitter<
       handlers.push(handler);
     }
 
-    this.#emitter.on(type, handler as Handler<EventsWithWildcard<Events>[Key]>);
+    this.#emitter?.on(type, handler);
     return this;
   }
 
@@ -119,24 +113,39 @@ export class EventEmitter<
       eventData: Key extends '*' ? Events[keyof Events] : never,
     ) => void,
   ): this {
-    const handlers = this.#handlers.get(type) ?? [];
+    const handlers = this.#handlers.get(type);
+    if (handlers === undefined) {
+      return this;
+    }
     if (handler === undefined) {
-      for (const handler of handlers) {
-        this.#emitter.off(type, handler);
+      if (this.#emitter) {
+        for (const registeredHandler of handlers) {
+          this.#emitter.off(type, registeredHandler);
+        }
       }
       this.#handlers.delete(type);
       return this;
     }
     let index = handlers.length - 1;
-    while (
-      index > -1 &&
-      handlers[index] !== handler &&
-      this.#onceHandlers.get(handlers[index]) !== handler
-    ) {
+    while (index > -1) {
+      const registeredHandler = handlers[index];
+      if (
+        registeredHandler === handler ||
+        (registeredHandler !== undefined &&
+          this.#onceHandlers.get(registeredHandler) === handler)
+      ) {
+        break;
+      }
       index--;
     }
     if (index > -1) {
-      this.#emitter.off(type, ...handlers.splice(index, 1));
+      const [removed] = handlers.splice(index, 1);
+      if (handlers.length === 0) {
+        this.#handlers.delete(type);
+      }
+      if (removed) {
+        this.#emitter?.off(type, removed);
+      }
     }
     return this;
   }
@@ -153,7 +162,24 @@ export class EventEmitter<
     event: EventsWithWildcard<Events>[Key],
   ): boolean {
     const hasListeners = this.listenerCount(type) > 0;
-    this.#emitter.emit(type, event);
+    if (this.#emitter) {
+      this.#emitter.emit(type, event);
+      return hasListeners;
+    }
+    const handlers = this.#handlers.get(type);
+    if (handlers) {
+      for (const handler of [...handlers]) {
+        handler(event);
+      }
+    }
+    if (type !== '*') {
+      const wildcardHandlers = this.#handlers.get('*');
+      if (wildcardHandlers) {
+        for (const handler of [...wildcardHandlers]) {
+          handler(type, event);
+        }
+      }
+    }
     return hasListeners;
   }
 
@@ -172,7 +198,7 @@ export class EventEmitter<
   ): this {
     let called = false;
     const onceHandler: any = (...args: [any, any]) => {
-      // mitt iterates over a snapshot, so a re-entrant emit can still reach
+      // emit() iterates over a snapshot, so a re-entrant emit can still reach
       // this handler after it was removed.
       if (called) {
         return;
@@ -191,8 +217,9 @@ export class EventEmitter<
     // handler that was registered last. Only do it if `on` added exactly one
     // handler, otherwise `off(type, handler)` could remove an unrelated one.
     const handlers = this.#handlers.get(type);
-    if (handlers && handlers.length === handlerCount + 1) {
-      this.#onceHandlers.set(handlers[handlers.length - 1], handler);
+    const lastHandler = handlers?.[handlers.length - 1];
+    if (handlers && handlers.length === handlerCount + 1 && lastHandler) {
+      this.#onceHandlers.set(lastHandler, handler);
     }
     return this;
   }
@@ -229,9 +256,11 @@ export class EventEmitter<
   }
 
   async [asyncDisposeSymbol](): Promise<void> {
-    for (const [type, handlers] of this.#handlers) {
-      for (const handler of handlers) {
-        this.#emitter.off(type, handler);
+    if (this.#emitter) {
+      for (const [type, handlers] of this.#handlers) {
+        for (const handler of handlers) {
+          this.#emitter.off(type, handler);
+        }
       }
     }
     this.#handlers.clear();

@@ -447,17 +447,21 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
   async evaluateOnNewDocument(
     source: string,
   ): Promise<NewDocumentScriptEvaluation> {
-    const {identifier} = await this.mainFrame()
-      ._client()
-      .send('Page.addScriptToEvaluateOnNewDocument', {
+    const mainFrame = this.mainFrame();
+    const client = mainFrame._client();
+    const {identifier} = await client.send(
+      'Page.addScriptToEvaluateOnNewDocument',
+      {
         source,
-      });
-
-    const preloadScript = new CdpPreloadScript(
-      this.mainFrame(),
-      identifier,
-      source,
+      },
     );
+
+    const preloadScript = new CdpPreloadScript(identifier, source);
+    // The main frame might have moved to another session in the meantime. The
+    // script is added there below.
+    if (mainFrame._client() === client) {
+      preloadScript.setIdForFrame(mainFrame, identifier);
+    }
 
     this.#scriptsToEvaluateOnNewDocument.set(identifier, preloadScript);
 

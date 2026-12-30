@@ -318,6 +318,54 @@ describe('CLI', function () {
     }
   });
 
+  it('should download pinned browsers from their downloadBaseUrl unless --base-url is set', async () => {
+    const requests: string[] = [];
+    const server = http.createServer((req, res) => {
+      requests.push(req.url!);
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>(resolve => {
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const serverUrl = `http://127.0.0.1:${(server.address() as {port: number}).port}`;
+    const cli = new CLI({
+      cachePath: tmpDir,
+      allowCachePathOverride: false,
+      pinnedBrowsers: {
+        [Browser.CHROME]: {
+          buildId: testChromeBuildId,
+          skipDownload: false,
+          downloadBaseUrl: `${serverUrl}/pinned`,
+        },
+      },
+    });
+    const install = ['npx', 'puppeteer', 'install', '--platform=linux'];
+
+    try {
+      await runAndCaptureFailure(cli, install);
+      await runAndCaptureFailure(cli, [...install, 'chrome']);
+      await runAndCaptureFailure(cli, [
+        ...install,
+        'chrome',
+        `--base-url=${serverUrl}/flag`,
+      ]);
+
+      const archive = `${testChromeBuildId}/linux64/chrome-linux64.zip`;
+      assert.deepStrictEqual(requests, [
+        `/pinned/${archive}`,
+        `/pinned/${archive}`,
+        `/flag/${archive}`,
+      ]);
+    } finally {
+      await new Promise<void>(resolve => {
+        server.close(() => {
+          return resolve();
+        });
+      });
+    }
+  });
+
   it('rejects invalid --retry option values', async () => {
     const outputNaN = await runAndCaptureFailure(new CLI(tmpDir), [
       'npx',

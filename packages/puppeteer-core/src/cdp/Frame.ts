@@ -43,6 +43,7 @@ import {CDP_BINDING_PREFIX} from './utils.js';
  */
 export class CdpFrame extends Frame {
   #url = '';
+  #registrableDomain = '';
   #detached = false;
   #client: CDPSession;
 
@@ -90,11 +91,7 @@ export class CdpFrame extends Frame {
       ),
     };
 
-    this.accessibility = new Accessibility(
-      this.worlds[MAIN_WORLD],
-      frameId,
-      logger,
-    );
+    this.accessibility = new Accessibility(this.worlds[MAIN_WORLD], logger);
 
     this.on(FrameEvent.FrameSwappedByActivation, () => {
       // Emulate loading process for swapped frames.
@@ -373,13 +370,18 @@ export class CdpFrame extends Frame {
     if (preloadScript.getIdForFrame(this)) {
       return;
     }
-    const {identifier} = await this.#client.send(
+    const client = this.#client;
+    const {identifier} = await client.send(
       'Page.addScriptToEvaluateOnNewDocument',
       {
         source: preloadScript.source,
       },
     );
-    preloadScript.setIdForFrame(this, identifier);
+    // The frame might have moved to another session in the meantime. The ID is
+    // not valid there.
+    if (this.#client === client) {
+      preloadScript.setIdForFrame(this, identifier);
+    }
   }
 
   @throwIfDetached
@@ -432,6 +434,16 @@ export class CdpFrame extends Frame {
   _navigated(framePayload: Protocol.Page.Frame): void {
     this._name = framePayload.name;
     this.#url = `${framePayload.url}${framePayload.urlFragment || ''}`;
+    this.#registrableDomain = framePayload.domainAndRegistry;
+  }
+
+  /**
+   * The registrable domain of the frame's URL, for example, `example.co.uk` for
+   * `https://www.example.co.uk`. Empty if there is none, for example, for
+   * `localhost` and IP addresses.
+   */
+  _registrableDomain(): string {
+    return this.#registrableDomain;
   }
 
   _navigatedWithinDocument(url: string): void {

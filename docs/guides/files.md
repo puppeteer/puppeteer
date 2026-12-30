@@ -5,5 +5,5 @@ For uploading files, you need to locate a file input element and call [`ElementH
 
 ```ts
 const fileElement = await page.waitForSelector('input[type=file]');
-await fileElement.uploadFile(['./path-to-local-file']);
+await fileElement.uploadFile('./path-to-local-file');
 ```

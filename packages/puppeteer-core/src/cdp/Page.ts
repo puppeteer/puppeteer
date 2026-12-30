@@ -659,21 +659,16 @@ export class CdpPage extends Page {
     options.signal?.throwIfAborted();
 
     const needsEnable = this.#fileChooserDeferreds.size === 0;
-    const {timeout = this._timeoutSettings.timeout()} = options;
+    const {timeout = this._timeoutSettings.timeout(), signal} = options;
     const deferred = Deferred.create<FileChooser>({
       message: `Waiting for \`FileChooser\` failed: ${timeout}ms exceeded`,
       timeout,
     });
 
-    if (options.signal) {
-      options.signal.addEventListener(
-        'abort',
-        () => {
-          deferred.reject(options.signal?.reason);
-        },
-        {once: true},
-      );
-    }
+    const onAbort = () => {
+      deferred.reject(signal?.reason);
+    };
+    signal?.addEventListener('abort', onAbort, {once: true});
 
     this.#fileChooserDeferreds.add(deferred);
     let enablePromise: Promise<void> | undefined;
@@ -695,6 +690,7 @@ export class CdpPage extends Page {
       this.#fileChooserDeferreds.delete(deferred);
       throw error;
     } finally {
+      signal?.removeEventListener('abort', onAbort);
       // Once nobody is waiting anymore, stop intercepting so that file choosers
       // opened later (e.g. by a user of a headful browser) are shown again.
       if (this.#fileChooserDeferreds.size === 0) {
@@ -903,6 +899,7 @@ export class CdpPage extends Page {
     ...cookies: DeleteCookiesRequest[]
   ): Promise<void> {
     const pageURL = this.url();
+    const pageDomain = this.mainFrame()._registrableDomain();
     for (const cookie of cookies) {
       const item = {
         ...cookie,
@@ -916,11 +913,12 @@ export class CdpPage extends Page {
       await this.#primaryTargetClient.send('Network.deleteCookies', item);
       if (pageURL.startsWith('http') && !item.partitionKey) {
         const url = new URL(pageURL);
-        // Delete also cookies from the page's partition.
+        // Delete also cookies from the page's partition. Its key is a site, so
+        // it does not include subdomains.
         await this.#primaryTargetClient.send('Network.deleteCookies', {
           ...item,
           partitionKey: {
-            topLevelSite: `${url.protocol}//${url.hostname}`,
+            topLevelSite: `${url.protocol}//${pageDomain || url.hostname}`,
             hasCrossSiteAncestor: false,
           },
         });
@@ -1675,6 +1673,7 @@ function getIntersectionRect(
   const x = Math.max(clip.x, viewport.x);
   const y = Math.max(clip.y, viewport.y);
   return {
+    ...clip,
     x,
     y,
     width: Math.max(
