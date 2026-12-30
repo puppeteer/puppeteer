@@ -13,6 +13,43 @@ import {PCombinator} from '../injected/PQuerySelector.js';
 
 const ESCAPE_REGEXP = /\\[\s\S]/g;
 
+const enum CharCode {
+  Tab = 0x09,
+  LF = 0x0a,
+  FF = 0x0c,
+  CR = 0x0d,
+  Space = 0x20,
+  DoubleQuote = 0x22,
+  Hash = 0x23,
+  Ampersand = 0x26,
+  SingleQuote = 0x27,
+  LeftParen = 0x28,
+  RightParen = 0x29,
+  Asterisk = 0x2a,
+  Plus = 0x2b,
+  Comma = 0x2c,
+  Hyphen = 0x2d,
+  Dot = 0x2e,
+  Slash = 0x2f,
+  Digit0 = 0x30,
+  Digit9 = 0x39,
+  Colon = 0x3a,
+  GreaterThan = 0x3e,
+  UpperA = 0x41,
+  UpperF = 0x46,
+  UpperZ = 0x5a,
+  LeftBracket = 0x5b,
+  Backslash = 0x5c,
+  RightBracket = 0x5d,
+  Underscore = 0x5f,
+  LowerA = 0x61,
+  LowerF = 0x66,
+  LowerZ = 0x7a,
+  Pipe = 0x7c,
+  Tilde = 0x7e,
+  NonAsciiStart = 0x80,
+}
+
 const unquote = (text: string): string => {
   if (text.length <= 1) {
     return text;
@@ -28,37 +65,46 @@ const unquote = (text: string): string => {
   });
 };
 
+const isNewline = (code: number): boolean => {
+  return code === CharCode.LF || code === CharCode.CR || code === CharCode.FF;
+};
+
 // CSS Syntax Level 3 whitespace: SPACE, TAB, LF, FF, CR.
 const isWhitespace = (code: number): boolean => {
-  return (
-    code === 0x20 ||
-    code === 0x09 ||
-    code === 0x0a ||
-    code === 0x0c ||
-    code === 0x0d
-  );
+  return code === CharCode.Space || code === CharCode.Tab || isNewline(code);
 };
 
 const isHexDigit = (code: number): boolean => {
   return (
-    (code >= 0x30 && code <= 0x39) ||
-    (code >= 0x41 && code <= 0x46) ||
-    (code >= 0x61 && code <= 0x66)
+    (code >= CharCode.Digit0 && code <= CharCode.Digit9) ||
+    (code >= CharCode.UpperA && code <= CharCode.UpperF) ||
+    (code >= CharCode.LowerA && code <= CharCode.LowerF)
   );
 };
 
 const isAsciiLetter = (code: number): boolean => {
-  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+  return (
+    (code >= CharCode.UpperA && code <= CharCode.UpperZ) ||
+    (code >= CharCode.LowerA && code <= CharCode.LowerZ)
+  );
 };
 
 const isIdentChar = (code: number): boolean => {
   return (
-    (code >= 0x61 && code <= 0x7a) || // a-z
-    (code >= 0x41 && code <= 0x5a) || // A-Z
-    (code >= 0x30 && code <= 0x39) || // 0-9
-    code === 0x2d || // -
-    code === 0x5f || // _
-    code >= 0x80 // non-ASCII
+    (code >= CharCode.LowerA && code <= CharCode.LowerZ) ||
+    (code >= CharCode.UpperA && code <= CharCode.UpperZ) ||
+    (code >= CharCode.Digit0 && code <= CharCode.Digit9) ||
+    code === CharCode.Hyphen ||
+    code === CharCode.Underscore ||
+    code >= CharCode.NonAsciiStart
+  );
+};
+
+const isCommentStart = (selector: string, i: number, end: number): boolean => {
+  return (
+    selector.charCodeAt(i) === CharCode.Slash &&
+    i + 1 < end &&
+    selector.charCodeAt(i + 1) === CharCode.Asterisk
   );
 };
 
@@ -69,10 +115,12 @@ const isCombinatorStart = (
 ): boolean => {
   const code = selector.charCodeAt(i);
   return (
-    code === 0x3e || // >
-    code === 0x2b || // +
-    code === 0x7e || // ~
-    (code === 0x7c && i + 1 < end && selector.charCodeAt(i + 1) === 0x7c) // ||
+    code === CharCode.GreaterThan ||
+    code === CharCode.Plus ||
+    code === CharCode.Tilde ||
+    (code === CharCode.Pipe &&
+      i + 1 < end &&
+      selector.charCodeAt(i + 1) === CharCode.Pipe)
   );
 };
 
@@ -93,11 +141,7 @@ const skipWhitespaceAndComments = (
     const code = selector.charCodeAt(i);
     if (isWhitespace(code)) {
       i++;
-    } else if (
-      code === 0x2f &&
-      i + 1 < end &&
-      selector.charCodeAt(i + 1) === 0x2a
-    ) {
+    } else if (isCommentStart(selector, i, end)) {
       i = skipComment(selector, i, end);
     } else {
       break;
@@ -111,7 +155,7 @@ const scanEscape = (selector: string, i: number, end: number): number => {
     throw new Error('Unexpected trailing backslash in selector');
   }
   const next = selector.charCodeAt(i + 1);
-  if (next === 0x0a || next === 0x0d || next === 0x0c) {
+  if (isNewline(next)) {
     throw new Error('Unexpected newline after backslash in selector');
   }
   if (isHexDigit(next)) {
@@ -122,7 +166,11 @@ const scanEscape = (selector: string, i: number, end: number): number => {
     }
     if (j < end) {
       const ws = selector.charCodeAt(j);
-      if (ws === 0x0d && j + 1 < end && selector.charCodeAt(j + 1) === 0x0a) {
+      if (
+        ws === CharCode.CR &&
+        j + 1 < end &&
+        selector.charCodeAt(j + 1) === CharCode.LF
+      ) {
         j += 2;
       } else if (isWhitespace(ws)) {
         j++;
@@ -138,7 +186,7 @@ const scanIdent = (selector: string, i: number, end: number): number => {
     const code = selector.charCodeAt(i);
     if (isIdentChar(code)) {
       i++;
-    } else if (code === 0x5c) {
+    } else if (code === CharCode.Backslash) {
       i = scanEscape(selector, i, end);
     } else {
       break;
@@ -152,14 +200,14 @@ const scanCssString = (selector: string, i: number, end: number): number => {
   i++;
   while (i < end) {
     const code = selector.charCodeAt(i);
-    if (code === 0x5c) {
+    if (code === CharCode.Backslash) {
       if (i + 1 >= end) {
         throw new Error('Unterminated string in selector');
       }
       if (
-        selector.charCodeAt(i + 1) === 0x0d &&
+        selector.charCodeAt(i + 1) === CharCode.CR &&
         i + 2 < end &&
-        selector.charCodeAt(i + 2) === 0x0a
+        selector.charCodeAt(i + 2) === CharCode.LF
       ) {
         i += 3;
       } else {
@@ -167,7 +215,7 @@ const scanCssString = (selector: string, i: number, end: number): number => {
       }
     } else if (code === quote) {
       return i + 1;
-    } else if (code === 0x0a || code === 0x0d || code === 0x0c) {
+    } else if (isNewline(code)) {
       throw new Error('Unescaped newline in CSS string');
     } else {
       i++;
@@ -180,18 +228,14 @@ const scanAttribute = (selector: string, i: number, end: number): number => {
   i++; // skip '['
   while (i < end) {
     const code = selector.charCodeAt(i);
-    if (code === 0x5d) {
+    if (code === CharCode.RightBracket) {
       return i + 1;
     }
-    if (code === 0x22 || code === 0x27) {
+    if (code === CharCode.DoubleQuote || code === CharCode.SingleQuote) {
       i = scanCssString(selector, i, end);
-    } else if (code === 0x5c) {
+    } else if (code === CharCode.Backslash) {
       i = scanEscape(selector, i, end);
-    } else if (
-      code === 0x2f &&
-      i + 1 < end &&
-      selector.charCodeAt(i + 1) === 0x2a
-    ) {
+    } else if (isCommentStart(selector, i, end)) {
       i = skipComment(selector, i, end);
     } else {
       i++;
@@ -205,21 +249,17 @@ const scanCssParens = (selector: string, i: number, end: number): number => {
   i++; // skip '('
   while (i < end && depth > 0) {
     const code = selector.charCodeAt(i);
-    if (code === 0x28) {
+    if (code === CharCode.LeftParen) {
       depth++;
       i++;
-    } else if (code === 0x29) {
+    } else if (code === CharCode.RightParen) {
       depth--;
       i++;
-    } else if (code === 0x22 || code === 0x27) {
+    } else if (code === CharCode.DoubleQuote || code === CharCode.SingleQuote) {
       i = scanCssString(selector, i, end);
-    } else if (code === 0x5c) {
+    } else if (code === CharCode.Backslash) {
       i = scanEscape(selector, i, end);
-    } else if (
-      code === 0x2f &&
-      i + 1 < end &&
-      selector.charCodeAt(i + 1) === 0x2a
-    ) {
+    } else if (isCommentStart(selector, i, end)) {
       i = skipComment(selector, i, end);
     } else {
       i++;
@@ -239,7 +279,7 @@ const findClosingQuote = (
 ): number => {
   while (i < end) {
     const code = selector.charCodeAt(i);
-    if (code === 0x5c) {
+    if (code === CharCode.Backslash) {
       i += 2;
     } else if (code === quote) {
       return i;
@@ -259,19 +299,24 @@ const scanPParens = (selector: string, i: number, end: number): number => {
 
   while (i < end && depth > 0) {
     const code = selector.charCodeAt(i);
-    if (code === 0x5c) {
+    if (code === CharCode.Backslash) {
       if (i + 1 >= end) {
         throw new Error('Unexpected trailing backslash in P-selector');
       }
       i += 2;
-    } else if (code === 0x28) {
+    } else if (code === CharCode.LeftParen) {
       depth++;
       i++;
-    } else if (code === 0x29) {
+    } else if (code === CharCode.RightParen) {
       depth--;
       i++;
-    } else if (code === 0x22 && !noMoreDoubleQuote) {
-      const close = findClosingQuote(selector, 0x22, i + 1, end);
+    } else if (code === CharCode.DoubleQuote && !noMoreDoubleQuote) {
+      const close = findClosingQuote(
+        selector,
+        CharCode.DoubleQuote,
+        i + 1,
+        end,
+      );
       if (close !== -1) {
         i = close + 1;
       } else {
@@ -279,11 +324,16 @@ const scanPParens = (selector: string, i: number, end: number): number => {
         i++;
       }
     } else if (
-      code === 0x27 &&
+      code === CharCode.SingleQuote &&
       !noMoreSingleQuote &&
       !(i > argStart && isAsciiLetter(selector.charCodeAt(i - 1)))
     ) {
-      const close = findClosingQuote(selector, 0x27, i + 1, end);
+      const close = findClosingQuote(
+        selector,
+        CharCode.SingleQuote,
+        i + 1,
+        end,
+      );
       if (close !== -1) {
         i = close + 1;
       } else {
@@ -370,7 +420,7 @@ export function parsePSelectors(
     const code = selector.charCodeAt(i);
 
     // CSS comment: discarded without producing whitespace.
-    if (code === 0x2f && i + 1 < end && selector.charCodeAt(i + 1) === 0x2a) {
+    if (isCommentStart(selector, i, end)) {
       i = skipComment(selector, i, end);
       continue;
     }
@@ -381,7 +431,7 @@ export function parsePSelectors(
       i = skipWhitespaceAndComments(selector, i + 1, end);
       if (
         i < end &&
-        selector.charCodeAt(i) !== 0x2c &&
+        selector.charCodeAt(i) !== CharCode.Comma &&
         !isCombinatorStart(selector, i, end)
       ) {
         appendChar(' ');
@@ -390,7 +440,7 @@ export function parsePSelectors(
     }
 
     // Comma: starts a new ComplexPSelector branch.
-    if (code === 0x2c) {
+    if (code === CharCode.Comma) {
       flushCSS();
       compoundSelector = [];
       complexSelector = [compoundSelector];
@@ -400,16 +450,19 @@ export function parsePSelectors(
     }
 
     // Child or deep combinators: '>', '>>>', '>>>>'.
-    if (code === 0x3e) {
+    if (code === CharCode.GreaterThan) {
       if (
         i + 2 < end &&
-        selector.charCodeAt(i + 1) === 0x3e &&
-        selector.charCodeAt(i + 2) === 0x3e
+        selector.charCodeAt(i + 1) === CharCode.GreaterThan &&
+        selector.charCodeAt(i + 2) === CharCode.GreaterThan
       ) {
         isPureCSS = false;
         flushCSS();
         compoundSelector = [];
-        if (i + 3 < end && selector.charCodeAt(i + 3) === 0x3e) {
+        if (
+          i + 3 < end &&
+          selector.charCodeAt(i + 3) === CharCode.GreaterThan
+        ) {
           complexSelector.push(PCombinator.Child);
           i = skipWhitespaceAndComments(selector, i + 4, end);
         } else {
@@ -425,24 +478,24 @@ export function parsePSelectors(
     }
 
     // Sibling combinators: '+', '~'.
-    if (code === 0x2b || code === 0x7e) {
+    if (code === CharCode.Plus || code === CharCode.Tilde) {
       appendRaw(i, i + 1);
       i = skipWhitespaceAndComments(selector, i + 1, end);
       continue;
     }
 
     // Column combinator '||' or namespace prefix '|'.
-    if (code === 0x7c) {
-      if (i + 1 < end && selector.charCodeAt(i + 1) === 0x7c) {
+    if (code === CharCode.Pipe) {
+      if (i + 1 < end && selector.charCodeAt(i + 1) === CharCode.Pipe) {
         appendRaw(i, i + 2);
         i = skipWhitespaceAndComments(selector, i + 2, end);
         continue;
       }
       if (
         i + 1 >= end ||
-        (selector.charCodeAt(i + 1) !== 0x2a &&
+        (selector.charCodeAt(i + 1) !== CharCode.Asterisk &&
           !isIdentChar(selector.charCodeAt(i + 1)) &&
-          selector.charCodeAt(i + 1) !== 0x5c)
+          selector.charCodeAt(i + 1) !== CharCode.Backslash)
       ) {
         throw new Error(`Unexpected '|' at index ${i}`);
       }
@@ -452,7 +505,7 @@ export function parsePSelectors(
     }
 
     // Attribute selector '[...]'.
-    if (code === 0x5b) {
+    if (code === CharCode.LeftBracket) {
       const next = scanAttribute(selector, i, end);
       appendRaw(i, next);
       i = next;
@@ -460,8 +513,8 @@ export function parsePSelectors(
     }
 
     // Pseudo-element '::...' or pseudo-class ':...'.
-    if (code === 0x3a) {
-      if (i + 1 < end && selector.charCodeAt(i + 1) === 0x3a) {
+    if (code === CharCode.Colon) {
+      if (i + 1 < end && selector.charCodeAt(i + 1) === CharCode.Colon) {
         const nameStart = i + 2;
         const nameEnd = scanIdent(selector, nameStart, end);
         if (nameEnd === nameStart) {
@@ -476,7 +529,10 @@ export function parsePSelectors(
             hasAria = true;
           }
           let rawArg = '';
-          if (nameEnd < end && selector.charCodeAt(nameEnd) === 0x28) {
+          if (
+            nameEnd < end &&
+            selector.charCodeAt(nameEnd) === CharCode.LeftParen
+          ) {
             const parensEnd = scanPParens(selector, nameEnd, end);
             rawArg = selector.slice(nameEnd + 1, parensEnd - 1);
             i = parensEnd;
@@ -489,7 +545,10 @@ export function parsePSelectors(
           });
         } else {
           let tokenEnd = nameEnd;
-          if (tokenEnd < end && selector.charCodeAt(tokenEnd) === 0x28) {
+          if (
+            tokenEnd < end &&
+            selector.charCodeAt(tokenEnd) === CharCode.LeftParen
+          ) {
             tokenEnd = scanCssParens(selector, tokenEnd, end);
           }
           appendRaw(i, tokenEnd);
@@ -503,7 +562,10 @@ export function parsePSelectors(
         }
         hasPseudoClasses = true;
         let tokenEnd = nameEnd;
-        if (tokenEnd < end && selector.charCodeAt(tokenEnd) === 0x28) {
+        if (
+          tokenEnd < end &&
+          selector.charCodeAt(tokenEnd) === CharCode.LeftParen
+        ) {
           tokenEnd = scanCssParens(selector, tokenEnd, end);
         }
         appendRaw(i, tokenEnd);
@@ -513,7 +575,7 @@ export function parsePSelectors(
     }
 
     // ID '#' or class '.' selector.
-    if (code === 0x23 || code === 0x2e) {
+    if (code === CharCode.Hash || code === CharCode.Dot) {
       const nameStart = i + 1;
       const nameEnd = scanIdent(selector, nameStart, end);
       if (nameEnd === nameStart) {
@@ -525,14 +587,14 @@ export function parsePSelectors(
     }
 
     // Nesting '&' or universal '*' selector.
-    if (code === 0x26 || code === 0x2a) {
+    if (code === CharCode.Ampersand || code === CharCode.Asterisk) {
       appendRaw(i, i + 1);
       i++;
       continue;
     }
 
     // Type selector (ident or escape).
-    if (isIdentChar(code) || code === 0x5c) {
+    if (isIdentChar(code) || code === CharCode.Backslash) {
       const next = scanIdent(selector, i, end);
       appendRaw(i, next);
       i = next;
