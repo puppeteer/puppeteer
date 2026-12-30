@@ -8,12 +8,18 @@ import assert from 'node:assert';
 import path from 'node:path';
 
 import expect from 'expect';
+import type {JSHandle} from 'puppeteer-core/internal/api/JSHandle.js';
 
 import {setupSeparateTestBrowserHooks} from '../mocha-utils.js';
 
 const EXTENSION_PATH = path.join(
   import.meta.dirname,
   '../../assets/simple-extension',
+);
+
+const EXTENSION_WITH_EXCEPTION_PATH = path.join(
+  import.meta.dirname,
+  '../../assets/extension-with-exception',
 );
 
 describe('extension realms', function () {
@@ -113,5 +119,29 @@ describe('extension realms', function () {
     });
 
     expect(isContentScriptInMain).toBeUndefined();
+  });
+
+  it('should expose exceptions from content scripts via a moved handle', async () => {
+    const {browser, server} = state;
+
+    const page = await browser.newPage();
+    await browser.installExtension(EXTENSION_WITH_EXCEPTION_PATH);
+    await page.goto(server.EMPTY_PAGE);
+
+    const handlePromise = new Promise<JSHandle | undefined>(resolve => {
+      page.once('exception', exception => {
+        resolve(exception.handle()?.move());
+      });
+    });
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('throw-from-content-script'));
+    });
+    using handle = await handlePromise;
+    expect(handle).toBeDefined();
+    expect(
+      await handle!.evaluate(error => {
+        return (error as Error).message;
+      }),
+    ).toBe('from-content-script');
   });
 });

@@ -90,7 +90,7 @@ import {FrameManager} from './FrameManager.js';
 import {FrameManagerEvent} from './FrameManagerEvents.js';
 import {CdpKeyboard, CdpMouse, CdpTouchscreen} from './Input.js';
 import type {IsolatedWorld} from './IsolatedWorld.js';
-import {MAIN_WORLD, PUPPETEER_WORLD} from './IsolatedWorlds.js';
+import {MAIN_WORLD} from './IsolatedWorlds.js';
 import {releaseObject} from './JSHandle.js';
 import type {NetworkConditions} from './NetworkManager.js';
 import {CdpScreenRecording} from './ScreenRecording.js';
@@ -244,6 +244,12 @@ export class CdpPage extends Page {
       FrameManagerEvent.BindingCalled,
       ([world, event]) => {
         void this.#onBindingCalled(world, event);
+      },
+    );
+    frameManagerEmitter.on(
+      FrameManagerEvent.ExceptionThrown,
+      ([client, event, world]) => {
+        this.#onExceptionThrown(client, event, world);
       },
     );
 
@@ -432,10 +438,6 @@ export class CdpPage extends Page {
     });
     clientEmitter.on('Page.javascriptDialogOpening', this.#onDialog.bind(this));
     clientEmitter.on(
-      'Runtime.exceptionThrown',
-      this.#onExceptionThrown.bind(this, this.#primaryTargetClient),
-    );
-    clientEmitter.on(
       'Inspector.targetCrashed',
       this.#onTargetCrashed.bind(this),
     );
@@ -463,12 +465,6 @@ export class CdpPage extends Page {
     assert(session instanceof CdpCDPSession);
     const target = session.target();
     this.#frameManager.onAttachedToTarget(target);
-    if (target._getTargetInfo().type === 'iframe') {
-      session.on(
-        'Runtime.exceptionThrown',
-        this.#onExceptionThrown.bind(this, session),
-      );
-    }
     if (target._getTargetInfo().type === 'worker') {
       const worker = new CdpWebWorker(
         session,
@@ -1123,15 +1119,10 @@ export class CdpPage extends Page {
   #onExceptionThrown(
     client: CDPSession,
     event: Protocol.Runtime.ExceptionThrownEvent,
+    world: IsolatedWorld | undefined,
   ): void {
     this.#handleException(event);
-    this.#onFrameTargetException(client, event);
-  }
 
-  #onFrameTargetException(
-    client: CDPSession,
-    event: Protocol.Runtime.ExceptionThrownEvent,
-  ): void {
     const details = event.exceptionDetails;
     if (this.listenerCount(PageEvent.Exception) === 0) {
       // Nobody can use a handle, but the browser keeps the exception alive
@@ -1143,52 +1134,25 @@ export class CdpPage extends Page {
     }
     // Disposed when this scope ends, i.e. right after dispatch. This is a no-op
     // if a listener called `move()` on the handle.
-    using handle = this.#createExceptionHandle(client, details);
+    using handle = this.#createExceptionHandle(client, details, world);
     this.emit(PageEvent.Exception, createRemoteException(details, handle));
   }
 
   #createExceptionHandle(
     client: CDPSession,
     details: Protocol.Runtime.ExceptionDetails,
+    world: IsolatedWorld | undefined,
   ): JSHandle | undefined {
     const remoteObject = details.exception;
     if (!remoteObject?.objectId) {
       return;
     }
-    const world = this.#findWorldByExecutionContextId(
-      client,
-      details.executionContextId,
-    );
     if (world) {
       return world.createCdpHandle(remoteObject);
     }
     // We cannot bind the handle to a realm, but the remote object must still
     // be released to avoid leaking it.
     void releaseObject(client, remoteObject, this.logger);
-    return;
-  }
-
-  #findWorldByExecutionContextId(
-    client: CDPSession,
-    executionContextId: number | undefined,
-  ): IsolatedWorld | undefined {
-    if (executionContextId === undefined) {
-      return;
-    }
-    for (const frame of this.#frameManager.frames()) {
-      // Execution context IDs are only unique per session.
-      if (frame.client !== client) {
-        continue;
-      }
-      for (const world of [
-        frame.worlds[MAIN_WORLD],
-        frame.worlds[PUPPETEER_WORLD],
-      ]) {
-        if (world.context?.id === executionContextId) {
-          return world;
-        }
-      }
-    }
     return;
   }
 
