@@ -33,10 +33,9 @@ import {
   getTimingsBucket,
   printSuggestions,
   readJSON,
-  selectShardSpecs,
+  resolveShardSpecs,
   writeJSON,
   type RecommendedExpectation,
-  type TimingsBucket,
 } from './utils.js';
 
 const {
@@ -217,43 +216,13 @@ async function main() {
         return a.localeCompare(b);
       });
 
-      if (shard) {
-        // Shard ID is 1-based.
-        const [shardId, shards] = shard.split('-').map(s => {
-          return Number(s);
-        }) as [number, number];
-        const timingsPath = path.join(
-          process.cwd(),
-          'test',
-          'TestTimings.json',
-        );
-        let weights: Record<string, number> | undefined;
-        if (fs.existsSync(timingsPath)) {
-          try {
-            const timings = readJSON(timingsPath) as Partial<
-              Record<TimingsBucket, Record<string, number>>
-            >;
-            weights = timings[getTimingsBucket(parameters)];
-          } catch (error) {
-            console.warn(
-              `Failed to read ${timingsPath}, falling back to round-robin sharding:`,
-              error,
-            );
-          }
-        }
-        const selectedSpecs = selectShardSpecs(specs, shardId, shards, weights);
-        if (selectedSpecs.length === 0) {
-          throw new Error('Shard did not result in any test files');
-        }
-        args.push(...selectedSpecs);
-        console.log(
-          `Running shard ${shardId}-${shards}. Picked ${
-            selectedSpecs.length
-          } files out of ${specs.length}.`,
-        );
-      } else {
-        args.push(...specs);
-      }
+      args.push(
+        ...resolveShardSpecs(specs, {
+          shard,
+          timingsPath: path.join(process.cwd(), 'test', 'TestTimings.json'),
+          timingsBucket: getTimingsBucket(parameters),
+        }),
+      );
 
       const mochaBinary = fileURLToPath(
         import.meta.resolve('mocha/bin/mocha.js'),

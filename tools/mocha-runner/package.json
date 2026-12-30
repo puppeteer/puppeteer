@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "type": "module",
   "private": true,
-  "bin": "./bin/mocha-runner.js",
+  "bin": {
+    "mocha-runner": "./bin/mocha-runner.js",
+    "mocha-shard": "./bin/mocha-shard.js"
+  },
   "description": "Mocha runner for Puppeteer",
   "license": "Apache-2.0",
   "scripts": {
@@ -13,7 +16,7 @@
   },
   "wireit": {
     "build": {
-      "command": "tsc -b && node --experimental-strip-types ../../tools/chmod.ts 755 ./bin/mocha-runner.js",
+      "command": "tsc -b && node --experimental-strip-types ../../tools/chmod.ts 755 ./bin/mocha-runner.js ./bin/mocha-shard.js",
       "clean": "if-file-deleted",
       "files": [
         "src/**",

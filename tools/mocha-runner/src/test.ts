@@ -13,6 +13,7 @@ import {
   getTestResultForFailure,
   getTimingsBucket,
   isWildCardPattern,
+  resolveShardSpecs,
   selectShardSpecs,
   testIdMatchesExpectationPattern,
   getExpectationUpdates,
@@ -572,5 +573,32 @@ describe('selectShardSpecs', () => {
       path.join(baseDir, 'b.test.js'),
       path.join(baseDir, 'd.test.js'),
     ]);
+  });
+});
+
+describe('resolveShardSpecs', () => {
+  const baseDir = path.resolve('/repo/test/build');
+
+  it('returns all specs when shard is omitted', () => {
+    const specs = [
+      path.join(baseDir, 'a.test.js'),
+      path.join(baseDir, 'b.test.js'),
+    ];
+    assert.deepEqual(resolveShardSpecs(specs, {baseDir}), specs);
+  });
+
+  it('falls back to round-robin when timingsPath does not exist', () => {
+    const specs = [
+      path.join(baseDir, 'a.test.js'),
+      path.join(baseDir, 'b.test.js'),
+    ];
+    assert.deepEqual(
+      resolveShardSpecs(specs, {
+        shard: '1-2',
+        timingsPath: path.join(baseDir, 'missing.json'),
+        baseDir,
+      }),
+      [path.join(baseDir, 'a.test.js')],
+    );
   });
 });

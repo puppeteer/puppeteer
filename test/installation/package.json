@@ -7,14 +7,15 @@
     "build": "wireit",
     "clean": "node ../../tools/clean.mjs",
     "test": "wireit",
-    "test-ci": "mocha"
+    "test-ci": "node ../../tools/mocha-runner/bin/mocha-shard.js --spec \"build/**/*.test.js\""
   },
   "wireit": {
     "build": {
       "command": "tsc -b",
       "clean": "if-file-deleted",
       "dependencies": [
-        "build:packages"
+        "build:packages",
+        "../../tools/mocha-runner:build"
       ],
       "files": [
         "tsconfig.json",
@@ -39,7 +40,7 @@
       ]
     },
     "test": {
-      "command": "mocha",
+      "command": "mocha \"build/**/*.test.js\"",
       "dependencies": [
         "build"
       ]
