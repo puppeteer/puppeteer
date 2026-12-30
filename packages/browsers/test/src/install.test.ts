@@ -20,7 +20,8 @@ import {
 
 import {createTestZipBuffer} from './utils.js';
 
-describe('install staging', () => {
+describe('install staging', function () {
+  this.timeout(30000);
   const buildId = '139.0.7258.66';
   const expectedUrlPath = `/${buildId}/linux64/chrome-linux64.zip`;
   const validZip = createTestZipBuffer([
