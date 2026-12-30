@@ -127,6 +127,10 @@ import {
 class SimpleMirrorProvider implements BrowserProvider {
   constructor(private mirrorUrl: string) {}
 
+  getName(): string {
+    return 'SimpleMirrorProvider';
+  }
+
   supports(options: DownloadOptions): boolean {
     return options.browser === Browser.CHROME;
   }
