@@ -22,6 +22,7 @@ const MUTATION_OBSERVER_OPTIONS: MutationObserverInit = {
   childList: true,
   subtree: true,
   attributes: true,
+  characterData: true,
 };
 
 function canHostShadowRoots(node: Node): boolean {
