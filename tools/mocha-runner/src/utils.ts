@@ -406,3 +406,57 @@ export function selectShardSpecs(
     return a.localeCompare(b);
   });
 }
+
+export interface ResolveShardSpecsOptions {
+  shard?: string;
+  timingsPath?: string;
+  timingsBucket?: string;
+  baseDir?: string;
+}
+
+export function resolveShardSpecs(
+  specs: string[],
+  options: ResolveShardSpecsOptions,
+): string[] {
+  const {shard, timingsPath, timingsBucket, baseDir} = options;
+  if (!shard) {
+    return specs;
+  }
+
+  // Shard ID is 1-based.
+  const [shardId, shards] = shard.split('-').map(part => {
+    return Number(part);
+  }) as [number, number];
+
+  let weights: Record<string, number> | undefined;
+  if (timingsPath && fs.existsSync(timingsPath)) {
+    try {
+      const parsed = readJSON(timingsPath) as Record<string, unknown>;
+      if (timingsBucket) {
+        weights = parsed[timingsBucket] as Record<string, number> | undefined;
+      } else {
+        weights = parsed as Record<string, number>;
+      }
+    } catch (error) {
+      console.warn(
+        `Failed to read ${timingsPath}, falling back to round-robin sharding:`,
+        error,
+      );
+    }
+  }
+
+  const selectedSpecs = selectShardSpecs(
+    specs,
+    shardId,
+    shards,
+    weights,
+    baseDir,
+  );
+  if (selectedSpecs.length === 0) {
+    throw new Error(`Shard ${shard} did not result in any test files.`);
+  }
+  console.log(
+    `Running shard ${shardId}-${shards}. Picked ${selectedSpecs.length} files out of ${specs.length}.`,
+  );
+  return selectedSpecs;
+}

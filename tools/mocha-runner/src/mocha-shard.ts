@@ -7,14 +7,14 @@
  */
 
 import {spawn} from 'node:child_process';
-import fs, {globSync} from 'node:fs';
+import {globSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import yargs from 'yargs';
 import {hideBin} from 'yargs/helpers';
 
-import {readJSON, selectShardSpecs} from './utils.js';
+import {resolveShardSpecs} from './utils.js';
 
 const {
   _: mochaArgs,
@@ -54,25 +54,6 @@ const {
   })
   .parseSync();
 
-function loadWeights(): Record<string, number> | undefined {
-  if (!timingsPath || !fs.existsSync(timingsPath)) {
-    return undefined;
-  }
-  try {
-    const parsed = readJSON(timingsPath) as Record<string, unknown>;
-    if (timingsBucket) {
-      return parsed[timingsBucket] as Record<string, number> | undefined;
-    }
-    return parsed as Record<string, number>;
-  } catch (error) {
-    console.warn(
-      `Failed to read ${timingsPath}, falling back to round-robin sharding:`,
-      error,
-    );
-    return undefined;
-  }
-}
-
 async function main(): Promise<void> {
   const specs = globSync(specPattern).sort((a, b) => {
     return a.localeCompare(b);
@@ -81,28 +62,12 @@ async function main(): Promise<void> {
     throw new Error(`No test files matched pattern "${specPattern}".`);
   }
 
-  let selectedSpecs = specs;
-  if (shard) {
-    const [shardId, shards] = shard.split('-').map(part => {
-      return Number(part);
-    }) as [number, number];
-    const resolvedBaseDir = baseDir
-      ? path.resolve(baseDir)
-      : path.resolve(process.cwd());
-    selectedSpecs = selectShardSpecs(
-      specs,
-      shardId,
-      shards,
-      loadWeights(),
-      resolvedBaseDir,
-    );
-    if (selectedSpecs.length === 0) {
-      throw new Error(`Shard ${shard} did not result in any test files.`);
-    }
-    console.log(
-      `Running shard ${shardId}-${shards}. Picked ${selectedSpecs.length} files out of ${specs.length}.`,
-    );
-  }
+  const selectedSpecs = resolveShardSpecs(specs, {
+    shard,
+    timingsPath,
+    timingsBucket,
+    baseDir: baseDir ? path.resolve(baseDir) : path.resolve(process.cwd()),
+  });
 
   const mochaBinary = fileURLToPath(import.meta.resolve('mocha/bin/mocha.js'));
   const mochaCommand = [
