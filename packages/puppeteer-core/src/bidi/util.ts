@@ -15,7 +15,7 @@ import type {
 } from '../common/ConsoleMessage.js';
 import {ProtocolError, TimeoutError} from '../common/Errors.js';
 import {RemoteException} from '../common/RemoteException.js';
-import {PuppeteerURL} from '../common/util.js';
+import {getEvaluationStackLines} from '../common/util.js';
 
 import type {BidiElementHandle} from './bidi.js';
 import {BidiDeserializer} from './Deserializer.js';
@@ -190,36 +190,10 @@ export function createEvaluationError(
   const error = new Error(message);
   error.name = name;
 
-  // The first line is this function which we ignore.
-  const stackLines = [];
-  if (details.stackTrace && stackLines.length < Error.stackTraceLimit) {
-    for (const frame of details.stackTrace.callFrames.reverse()) {
-      if (
-        PuppeteerURL.isPuppeteerURL(frame.url) &&
-        frame.url !== PuppeteerURL.INTERNAL_URL
-      ) {
-        const url = PuppeteerURL.parse(frame.url);
-        stackLines.unshift(
-          `    at ${frame.functionName || url.functionName} (${
-            url.functionName
-          } at ${url.siteString}, <anonymous>:${frame.lineNumber}:${
-            frame.columnNumber
-          })`,
-        );
-      } else {
-        stackLines.push(
-          `    at ${frame.functionName || '<anonymous>'} (${frame.url}:${
-            frame.lineNumber
-          }:${frame.columnNumber})`,
-        );
-      }
-      if (stackLines.length >= Error.stackTraceLimit) {
-        break;
-      }
-    }
-  }
-
-  error.stack = [details.text, ...stackLines].join('\n');
+  error.stack = [
+    details.text,
+    ...getEvaluationStackLines(details.stackTrace?.callFrames),
+  ].join('\n');
   return error;
 }
 

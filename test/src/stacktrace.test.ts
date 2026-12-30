@@ -192,4 +192,86 @@ describe('Stack trace', function () {
 
     expect(error).toBeTruthy();
   });
+
+  it('should list functions of the page in call order', async () => {
+    const {page, server} = await getTestState();
+    await page.goto(server.PREFIX + '/error.html');
+
+    const error = (await page
+      .evaluate(() => {
+        (globalThis as any).a();
+      })
+      .catch((error: Error) => {
+        return error;
+      })) as Error;
+
+    assert(error.stack);
+    expect(
+      parseStackTrace(error.stack)
+        .replace(/error\.html:\d+:\d+/g, 'error.html:<line>:<col>')
+        .split('\n    at ')
+        .slice(0, 5),
+    ).toEqual([
+      'Error: Fancy error!',
+      `c (${server.PREFIX}/error.html:<line>:<col>)`,
+      `b (${server.PREFIX}/error.html:<line>:<col>)`,
+      `a (${server.PREFIX}/error.html:<line>:<col>)`,
+      'evaluate (evaluate at Context.<anonymous> (<filename>:<line>:<col>), <anonymous>:<line>:<col>)',
+    ]);
+  });
+
+  it('should point to the failing line', async () => {
+    const {page, server} = await getTestState();
+    await page.goto(server.PREFIX + '/error.html');
+
+    const error = (await page
+      .evaluate(() => {
+        (globalThis as any).a();
+      })
+      .catch((error: Error) => {
+        return error;
+      })) as Error;
+
+    // `throw new Error('Fancy error!')` is on line 14.
+    expect(error.stack).toContain('error.html:14:');
+  });
+
+  it('should work with a long Node.js stack', async () => {
+    const {page} = await getTestState();
+
+    const evaluate = async (depth: number): Promise<void> => {
+      if (depth > 0) {
+        return await evaluate(depth - 1);
+      }
+      await page.evaluate(() => {
+        function a() {
+          throw new Error('Test');
+        }
+        function b() {
+          a();
+        }
+        b();
+      });
+    };
+    // Mocha removes the limit.
+    const stackTraceLimit = Error.stackTraceLimit;
+    Error.stackTraceLimit = 10;
+    try {
+      const error = (await evaluate(10).catch((error: Error) => {
+        return error;
+      })) as Error;
+
+      assert(error.stack);
+      expect(
+        error.stack
+          .split('\n    at ')
+          .slice(0, 4)
+          .map(line => {
+            return line.split(' (')[0];
+          }),
+      ).toEqual(['Error: Test', 'a', 'b', 'evaluate']);
+    } finally {
+      Error.stackTraceLimit = stackTraceLimit;
+    }
+  });
 });

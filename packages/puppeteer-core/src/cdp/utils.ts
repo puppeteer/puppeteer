@@ -14,7 +14,7 @@ import {
   type ConsoleMessageType,
 } from '../common/ConsoleMessage.js';
 import {type CallFrame, RemoteException} from '../common/RemoteException.js';
-import {PuppeteerURL, evaluationString} from '../common/util.js';
+import {evaluationString, getEvaluationStackLines} from '../common/util.js';
 import {assert} from '../util/assert.js';
 
 /**
@@ -88,34 +88,12 @@ export function createEvaluationError(
 
   // The first line is this function which we ignore.
   stackLines.shift();
-  if (details.stackTrace && stackLines.length < Error.stackTraceLimit) {
-    for (const frame of details.stackTrace.callFrames.reverse()) {
-      if (
-        PuppeteerURL.isPuppeteerURL(frame.url) &&
-        frame.url !== PuppeteerURL.INTERNAL_URL
-      ) {
-        const url = PuppeteerURL.parse(frame.url);
-        stackLines.unshift(
-          `    at ${frame.functionName || url.functionName} (${
-            url.functionName
-          } at ${url.siteString}, <anonymous>:${frame.lineNumber}:${
-            frame.columnNumber
-          })`,
-        );
-      } else {
-        stackLines.push(
-          `    at ${frame.functionName || '<anonymous>'} (${frame.url}:${
-            frame.lineNumber
-          }:${frame.columnNumber})`,
-        );
-      }
-      if (stackLines.length >= Error.stackTraceLimit) {
-        break;
-      }
-    }
-  }
 
-  error.stack = [...messageLines, ...stackLines].join('\n');
+  error.stack = [
+    ...messageLines,
+    ...getEvaluationStackLines(details.stackTrace?.callFrames),
+    ...stackLines,
+  ].join('\n');
   return error;
 }
 

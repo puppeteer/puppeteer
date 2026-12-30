@@ -2142,6 +2142,20 @@
     "comment": "`HTTPRequest.resourceType()` has no eqivalent in BiDi spec"
   },
   {
+    "testIdPattern": "[stacktrace.test] Stack trace should point to the failing line",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "chromium-bidi subtracts the line offset of its own wrapper from every call frame"
+  },
+  {
+    "testIdPattern": "[stacktrace.test] Stack trace should point to the failing line",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDiOnly"],
+    "expectations": ["FAIL"],
+    "comment": "chromium-bidi subtracts the line offset of its own wrapper from every call frame"
+  },
+  {
     "testIdPattern": "[target.test] Target should create a worker from a service worker",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome", "webDriverBiDi"],
