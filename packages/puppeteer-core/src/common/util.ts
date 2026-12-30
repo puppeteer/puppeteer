@@ -532,8 +532,17 @@ export function fromAbortSignal(
       }).pipe(
         map(() => {
           if (signal.reason instanceof Error) {
-            if (cause !== undefined && signal.reason.cause === undefined) {
-              signal.reason.cause = cause;
+            if (cause !== undefined) {
+              try {
+                if (signal.reason.cause === undefined) {
+                  signal.reason.cause = cause;
+                }
+              } catch {
+                // The caller-provided reason may be frozen or sealed, have
+                // a non-writable `cause`, or define a throwing `cause`
+                // getter. Attaching the operation cause is best-effort and
+                // must not mask the abort reason itself.
+              }
             }
             throw signal.reason;
           }

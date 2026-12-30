@@ -152,11 +152,19 @@ export class LifecycleWatcher {
 
     if (signal) {
       const onAbort = () => {
-        if (
-          signal.reason instanceof Error &&
-          signal.reason.cause === undefined
-        ) {
-          signal.reason.cause = this.#error;
+        try {
+          if (
+            signal.reason instanceof Error &&
+            signal.reason.cause === undefined
+          ) {
+            signal.reason.cause = this.#error;
+          }
+        } catch {
+          // The caller-provided reason may be frozen or sealed, have a
+          // non-writable `cause`, or define a throwing `cause` getter.
+          // Attaching the watcher error is best-effort: it must not throw
+          // out of the abort listener (or the constructor for an
+          // already-aborted signal) and lose the abort itself.
         }
         this.#terminationDeferred.reject(signal.reason);
       };
