@@ -344,6 +344,44 @@ describe('BrowserContext cookies', () => {
       });
     }
 
+    it('should delete the cookies that apply to the given url', async () => {
+      const {context} = state;
+      const cookies = [
+        {domain: 'app.example.test', path: '/'},
+        {domain: 'app.example.test', path: '/account'},
+        {domain: '.example.test', path: '/'},
+        // These do not apply to the URL below.
+        {domain: 'app.example.test', path: '/acc'},
+        {domain: 'app.example.test', path: '/admin'},
+        {domain: 'example.test', path: '/'},
+      ];
+      await context.setCookie(
+        ...cookies.map(cookie => {
+          return {
+            ...cookie,
+            name: 'cookie1',
+            value: 'secret',
+            expires: -1,
+            httpOnly: false,
+            secure: true,
+          };
+        }),
+      );
+      expect(await context.cookies()).toHaveLength(6);
+      await context.deleteMatchingCookies({
+        name: 'cookie1',
+        url: 'https://app.example.test/account/login',
+      });
+      const remaining = (await context.cookies()).map(cookie => {
+        return `${cookie.domain}${cookie.path}`;
+      });
+      expect(remaining.sort()).toEqual([
+        'app.example.test/acc',
+        'app.example.test/admin',
+        'example.test/',
+      ]);
+    });
+
     it('should only delete cookies in the matching partition', async function () {
       const {context, isChrome} = state;
       if (!isChrome) {

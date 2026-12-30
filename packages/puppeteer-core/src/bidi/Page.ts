@@ -65,6 +65,7 @@ import {assert} from '../util/assert.js';
 import {bubble} from '../util/decorators.js';
 import {Deferred} from '../util/Deferred.js';
 import {stringToTypedArray} from '../util/encoding.js';
+import {testUrlMatchCookie} from '../util/httpUtils.js';
 
 import type {BidiBrowser} from './Browser.js';
 import type {BidiBrowserContext} from './BrowserContext.js';
@@ -1113,68 +1114,6 @@ export class BidiPage extends Page {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
 function evaluationExpression(fun: Function | string, ...args: unknown[]) {
   return `() => {${evaluationString(fun, ...args)}}`;
-}
-
-/**
- * Check domains match.
- */
-function testUrlMatchCookieHostname(
-  cookie: Cookie,
-  normalizedUrl: URL,
-): boolean {
-  const cookieDomain = cookie.domain.toLowerCase();
-  const urlHostname = normalizedUrl.hostname.toLowerCase();
-  if (cookieDomain === urlHostname) {
-    return true;
-  }
-  // TODO: does not consider additional restrictions w.r.t to IP
-  // addresses which is fine as it is for representation and does not
-  // mean that cookies actually apply that way in the browser.
-  // https://datatracker.ietf.org/doc/html/rfc6265#section-5.1.3
-  // A leading dot marks a domain cookie, which also applies to the domain
-  // itself, so `.example.com` matches both `example.com` and `a.example.com`.
-  return (
-    cookieDomain.startsWith('.') && `.${urlHostname}`.endsWith(cookieDomain)
-  );
-}
-
-/**
- * Check paths match.
- * Spec: https://datatracker.ietf.org/doc/html/rfc6265#section-5.1.4
- */
-function testUrlMatchCookiePath(cookie: Cookie, normalizedUrl: URL): boolean {
-  const uriPath = normalizedUrl.pathname;
-  const cookiePath = cookie.path;
-
-  if (uriPath === cookiePath) {
-    // The cookie-path and the request-path are identical.
-    return true;
-  }
-  if (uriPath.startsWith(cookiePath)) {
-    // The cookie-path is a prefix of the request-path.
-    if (cookiePath.endsWith('/')) {
-      // The last character of the cookie-path is %x2F ("/").
-      return true;
-    }
-    if (uriPath[cookiePath.length] === '/') {
-      // The first character of the request-path that is not included in the cookie-path
-      // is a %x2F ("/") character.
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
- * Checks the cookie matches the URL according to the spec:
- */
-function testUrlMatchCookie(cookie: Cookie, url: URL): boolean {
-  const normalizedUrl = new URL(url);
-  assert(cookie !== undefined);
-  if (!testUrlMatchCookieHostname(cookie, normalizedUrl)) {
-    return false;
-  }
-  return testUrlMatchCookiePath(cookie, normalizedUrl);
 }
 
 export function bidiToPuppeteerCookie(
