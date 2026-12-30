@@ -82,6 +82,8 @@ export const buildTask = task({
         minify: false,
         legalComments: 'inline',
         metafile: true,
+        // chromium-bidi uses the global DisposableStack, which Node 22 lacks.
+        inject: name === 'chromium-bidi' ? ['src/util/disposable.ts'] : [],
       });
       builders.push(buildResult);
       let license = '';
