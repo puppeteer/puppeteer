@@ -9,6 +9,7 @@ import {describe, it, mock, afterEach} from 'node:test';
 import expect from 'expect';
 
 import {environment} from '../environment.js';
+import {NodeWebSocketTransport} from '../node/NodeWebSocketTransport.js';
 
 import {_connectToBrowser, getWSEndpointURL} from './BrowserConnector.js';
 import {UnsupportedOperation} from './Errors.js';
@@ -67,6 +68,38 @@ describe('BrowserConnector', () => {
   describe('_connectToBrowser', () => {
     afterEach(() => {
       mock.restoreAll();
+    });
+
+    it('closes only its own transport when initialization fails', async () => {
+      const error = new Error('Failed to send the first command');
+      const transport = {
+        send() {
+          throw error;
+        },
+        close: mock.fn(),
+      };
+      mock.method(NodeWebSocketTransport, 'create', async () => {
+        return transport;
+      });
+      const logger = () => {
+        return undefined;
+      };
+
+      await expect(
+        _connectToBrowser({
+          browserWSEndpoint: 'ws://localhost:1234',
+          logger,
+        }),
+      ).rejects.toBe(error);
+      expect(transport.close.mock.callCount()).toBe(1);
+
+      await expect(
+        _connectToBrowser({
+          transport,
+          logger,
+        }),
+      ).rejects.toBe(error);
+      expect(transport.close.mock.callCount()).toBe(1);
     });
 
     it('should throw an error when both blocklist and allowlist are specified', async () => {
