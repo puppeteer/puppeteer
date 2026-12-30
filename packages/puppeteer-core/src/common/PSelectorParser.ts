@@ -11,8 +11,6 @@ import type {
 } from '../injected/PQuerySelector.js';
 import {PCombinator} from '../injected/PQuerySelector.js';
 
-const ESCAPE_REGEXP = /\\[\s\S]/g;
-
 const enum CharCode {
   Tab = 0x09,
   LF = 0x0a,
@@ -48,20 +46,70 @@ const enum CharCode {
   Pipe = 0x7c,
   Tilde = 0x7e,
   NonAsciiStart = 0x80,
+  HighSurrogateStart = 0xd800,
+  HighSurrogateEnd = 0xdbff,
+  LowSurrogateStart = 0xdc00,
+  LowSurrogateEnd = 0xdfff,
 }
+
+const ESCAPE_REGEXP = /\\[\s\S]/gu;
+
+const isHighSurrogate = (code: number): boolean => {
+  return (
+    code >= CharCode.HighSurrogateStart && code <= CharCode.HighSurrogateEnd
+  );
+};
+
+const isLowSurrogate = (code: number): boolean => {
+  return code >= CharCode.LowSurrogateStart && code <= CharCode.LowSurrogateEnd;
+};
+
+const skipEscapedChar = (selector: string, i: number, end: number): number => {
+  if (
+    i + 2 < end &&
+    isHighSurrogate(selector.charCodeAt(i + 1)) &&
+    isLowSurrogate(selector.charCodeAt(i + 2))
+  ) {
+    return i + 3;
+  }
+  return i + 2;
+};
+
+const findClosingQuote = (
+  selector: string,
+  quote: number,
+  i: number,
+  end: number,
+): number => {
+  while (i < end) {
+    const code = selector.charCodeAt(i);
+    if (code === CharCode.Backslash) {
+      i = skipEscapedChar(selector, i, end);
+    } else if (code === quote) {
+      return i;
+    } else {
+      i++;
+    }
+  }
+  return -1;
+};
 
 const unquote = (text: string): string => {
   if (text.length <= 1) {
     return text;
   }
-  if ((text[0] === '"' || text[0] === "'") && text.endsWith(text[0])) {
+  const first = text.charCodeAt(0);
+  if (
+    (first === CharCode.DoubleQuote || first === CharCode.SingleQuote) &&
+    findClosingQuote(text, first, 1, text.length) === text.length - 1
+  ) {
     text = text.slice(1, -1);
   }
   if (!text.includes('\\')) {
     return text;
   }
   return text.replace(ESCAPE_REGEXP, match => {
-    return match[1] as string;
+    return match.slice(1);
   });
 };
 
@@ -82,10 +130,12 @@ const isHexDigit = (code: number): boolean => {
   );
 };
 
-const isAsciiLetter = (code: number): boolean => {
+const isApostrophePrefix = (code: number): boolean => {
   return (
     (code >= CharCode.UpperA && code <= CharCode.UpperZ) ||
-    (code >= CharCode.LowerA && code <= CharCode.LowerZ)
+    (code >= CharCode.LowerA && code <= CharCode.LowerZ) ||
+    (code >= CharCode.Digit0 && code <= CharCode.Digit9) ||
+    code >= CharCode.NonAsciiStart
   );
 };
 
@@ -178,7 +228,7 @@ const scanEscape = (selector: string, i: number, end: number): number => {
     }
     return j;
   }
-  return i + 2;
+  return skipEscapedChar(selector, i, end);
 };
 
 const scanIdent = (selector: string, i: number, end: number): number => {
@@ -211,7 +261,7 @@ const scanCssString = (selector: string, i: number, end: number): number => {
       ) {
         i += 3;
       } else {
-        i += 2;
+        i = skipEscapedChar(selector, i, end);
       }
     } else if (code === quote) {
       return i + 1;
@@ -255,6 +305,8 @@ const scanCssParens = (selector: string, i: number, end: number): number => {
     } else if (code === CharCode.RightParen) {
       depth--;
       i++;
+    } else if (code === CharCode.LeftBracket) {
+      i = scanAttribute(selector, i, end);
     } else if (code === CharCode.DoubleQuote || code === CharCode.SingleQuote) {
       i = scanCssString(selector, i, end);
     } else if (code === CharCode.Backslash) {
@@ -271,25 +323,6 @@ const scanCssParens = (selector: string, i: number, end: number): number => {
   return i;
 };
 
-const findClosingQuote = (
-  selector: string,
-  quote: number,
-  i: number,
-  end: number,
-): number => {
-  while (i < end) {
-    const code = selector.charCodeAt(i);
-    if (code === CharCode.Backslash) {
-      i += 2;
-    } else if (code === quote) {
-      return i;
-    } else {
-      i++;
-    }
-  }
-  return -1;
-};
-
 const scanPParens = (selector: string, i: number, end: number): number => {
   let depth = 1;
   let noMoreDoubleQuote = false;
@@ -303,7 +336,7 @@ const scanPParens = (selector: string, i: number, end: number): number => {
       if (i + 1 >= end) {
         throw new Error('Unexpected trailing backslash in P-selector');
       }
-      i += 2;
+      i = skipEscapedChar(selector, i, end);
     } else if (code === CharCode.LeftParen) {
       depth++;
       i++;
@@ -326,7 +359,7 @@ const scanPParens = (selector: string, i: number, end: number): number => {
     } else if (
       code === CharCode.SingleQuote &&
       !noMoreSingleQuote &&
-      !(i > argStart && isAsciiLetter(selector.charCodeAt(i - 1)))
+      !(i > argStart && isApostrophePrefix(selector.charCodeAt(i - 1)))
     ) {
       const close = findClosingQuote(
         selector,
@@ -421,7 +454,19 @@ export function parsePSelectors(
 
     // CSS comment: discarded without producing whitespace.
     if (isCommentStart(selector, i, end)) {
-      i = skipComment(selector, i, end);
+      const commentStart = i;
+      while (isCommentStart(selector, i, end)) {
+        i = skipComment(selector, i, end);
+      }
+      if (
+        commentStart > 0 &&
+        i < end &&
+        isIdentChar(selector.charCodeAt(commentStart - 1)) &&
+        (isIdentChar(selector.charCodeAt(i)) ||
+          selector.charCodeAt(i) === CharCode.Backslash)
+      ) {
+        throw new Error(`Unexpected token after comment at index ${i}`);
+      }
       continue;
     }
 

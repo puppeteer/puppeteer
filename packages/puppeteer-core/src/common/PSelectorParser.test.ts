@@ -134,6 +134,9 @@ describe('PSelectorParser', () => {
           '.a\\>\\>\\>b',
           '.日本語#über',
           '.\\31 23',
+          '.🚀#🎉',
+          '.\\🚀',
+          '[data-x="\\🚀"]',
         ];
         for (const input of cases) {
           expectPureCss(input);
@@ -373,6 +376,9 @@ describe('PSelectorParser', () => {
           ["::-p-text('it\\'s')", "it's"],
           ['::-p-text("a\\\\b")', 'a\\b'],
           ['::-p-text(foo\\(bar\\))', 'foo(bar)'],
+          ['::-p-text(\\🚀)', '🚀'],
+          ['::-p-text("a" and "b")', '"a" and "b"'],
+          ['::-p-text("foo\\")', '"foo"'],
         ];
         for (const [input, value] of cases) {
           expectPValue(input, 'text', value);
@@ -414,6 +420,18 @@ describe('PSelectorParser', () => {
         expectParsed("::-p-text(Don't click), ::-p-text(It's fine)", [
           [[{name: 'text', value: "Don't click"}]],
           [[{name: 'text', value: "It's fine"}]],
+        ]);
+        expectParsed("::-p-text(café's), ::-p-text(it's)", [
+          [[{name: 'text', value: "café's"}]],
+          [[{name: 'text', value: "it's"}]],
+        ]);
+        expectParsed("::-p-text(90's), ::-p-text(80's)", [
+          [[{name: 'text', value: "90's"}]],
+          [[{name: 'text', value: "80's"}]],
+        ]);
+        expectParsed("::-p-text(🚀's), ::-p-text(🎉's)", [
+          [[{name: 'text', value: "🚀's"}]],
+          [[{name: 'text', value: "🎉's"}]],
         ]);
       });
 
@@ -514,8 +532,11 @@ describe('PSelectorParser', () => {
         const cases = [
           '::-p-text(unclosed',
           ':is(div',
+          ':is(div[unclosed)',
           'div[data-x="unclosed]',
           'div[data-x="line1\nline2"]',
+          'div/*comment*/span',
+          'div/*a*//*b*/span',
         ];
         for (const input of cases) {
           expect(() => {
