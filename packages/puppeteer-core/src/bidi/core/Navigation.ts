@@ -25,6 +25,8 @@ export interface NavigationInfo {
 export class Navigation extends EventEmitter<{
   /** Emitted when navigation has a request associated with it. */
   request: Request;
+  /** Emitted when navigation committed. */
+  committed: void;
   /** Emitted when fragment navigation occurred. */
   fragment: NavigationInfo;
   /** Emitted when navigation failed. */
@@ -55,14 +57,19 @@ export class Navigation extends EventEmitter<{
   }
 
   #setRequest(request: Request) {
-    this.#request = request;
-    this.emit('request', request);
-    const requestEmitter = this.#disposables.use(
-      new EventEmitter(this.#request),
-    );
+    const currentRequest = request.lastRedirect ?? request;
+    this.#request = currentRequest;
+    this.emit('request', currentRequest);
+    this.#trackRedirects(currentRequest);
+  }
 
-    requestEmitter.on('redirect', redirectedRequest => {
-      this.#request = redirectedRequest;
+  #trackRedirects(request: Request) {
+    const requestEmitter = this.#disposables.use(new EventEmitter(request));
+    requestEmitter.once('redirect', redirectedRequest => {
+      const currentRequest =
+        redirectedRequest.lastRedirect ?? redirectedRequest;
+      this.#request = currentRequest;
+      this.#trackRedirects(currentRequest);
     });
   }
 
@@ -104,7 +111,7 @@ export class Navigation extends EventEmitter<{
     sessionEmitter.on('browsingContext.navigationStarted', info => {
       if (
         info.context !== this.#browsingContext.id ||
-        this.#navigation !== undefined
+        (this.#navigation !== undefined && !this.#navigation.disposed)
       ) {
         return;
       }
@@ -112,6 +119,13 @@ export class Navigation extends EventEmitter<{
         this.#browsingContext,
         info.navigation,
       );
+      const nestedEmitter = this.#disposables.use(
+        new EventEmitter(this.#navigation),
+      );
+      nestedEmitter.once('committed', () => {
+        this.emit('committed', undefined);
+        this.dispose();
+      });
     });
 
     sessionEmitter.on('browsingContext.navigationCommitted', info => {
@@ -127,6 +141,7 @@ export class Navigation extends EventEmitter<{
       if (!this.#matches(info.navigation)) {
         return;
       }
+      this.emit('committed', undefined);
       this.dispose();
     });
 
@@ -193,13 +208,12 @@ export class Navigation extends EventEmitter<{
     return this.#disposables.disposed;
   }
   get request(): Request | undefined {
-    if (this.#request) {
-      return this.#request;
-    }
-    if (this.#id !== undefined && this.#id !== null) {
-      return this.#browsingContext.getNavigationRequest(this.#id);
-    }
-    return undefined;
+    const request =
+      this.#request ??
+      (this.#id !== undefined && this.#id !== null
+        ? this.#browsingContext.getNavigationRequest(this.#id)
+        : undefined);
+    return request?.lastRedirect ?? request;
   }
   get navigation(): Navigation | undefined {
     return this.#navigation;
