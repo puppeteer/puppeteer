@@ -66,6 +66,25 @@ describe('Cache', () => {
     assert.strictEqual(installed[0]?.buildId, 'stable_128.0');
   });
 
+  it('lists the full build ID when it contains hyphens', () => {
+    const buildId = '123.0.0-beta-2';
+    const dir = cache.installationDir(
+      Browser.CHROME,
+      BrowserPlatform.LINUX,
+      buildId,
+    );
+    fs.mkdirSync(dir, {recursive: true});
+    fs.mkdirSync(
+      path.join(cache.browserRoot(Browser.CHROME), '.install-tmp-ab12cd'),
+    );
+
+    const installed = cache.getInstalledBrowsers();
+    assert.strictEqual(installed.length, 1);
+    assert.strictEqual(installed[0]?.buildId, buildId);
+    assert.strictEqual(installed[0]?.platform, BrowserPlatform.LINUX);
+    assert.strictEqual(installed[0]?.path, dir);
+  });
+
   it('resolves latest', async function () {
     cache.writeMetadata(Browser.CHROME, {
       aliases: {
