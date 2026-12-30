@@ -163,7 +163,41 @@ class ExtensionInstallTestBrowserLauncher extends BrowserLauncher {
   }
 }
 
+// @ts-expect-error abstract methods not needed for spawn failure test
+class SpawnFailureTestBrowserLauncher extends BrowserLauncher {
+  cleanedUserDataDir = Deferred.create<string>();
+
+  constructor() {
+    super({} as PuppeteerNode, 'chrome', logger);
+  }
+
+  protected override async computeLaunchArguments(): Promise<ResolvedLaunchArgs> {
+    return {
+      isTempUserDataDir: true,
+      userDataDir: '/temp/profile',
+      // A directory exists but cannot be executed.
+      executablePath: tmpdir(),
+      args: ['--remote-debugging-pipe'],
+    };
+  }
+
+  protected override async cleanUserDataDir(path: string): Promise<void> {
+    this.cleanedUserDataDir.resolve(path);
+  }
+}
+
 describe('BrowserLauncher.launch', () => {
+  it('rejects and cleans up if the browser fails to spawn in pipe mode', async () => {
+    const launcher = new SpawnFailureTestBrowserLauncher();
+
+    await expect(launcher.launch({pipe: true})).rejects.toThrow(
+      'Failed to launch the browser process: spawn',
+    );
+    expect(await launcher.cleanedUserDataDir.valueOrThrow()).toBe(
+      '/temp/profile',
+    );
+  });
+
   it('rejects targetFilter for Chrome with WebDriver BiDi before launching', async () => {
     const launcher = new TestBrowserLauncher('chrome');
 
