@@ -903,5 +903,32 @@ describe('Cookie specs', () => {
       await page.deleteCookie({name: 'partitionCookie'});
       expect(await page.cookies()).toHaveLength(0);
     });
+    it('should delete cookie from the page partition on a subdomain', async () => {
+      const {page} = await getTestState();
+      await page.setRequestInterception(true);
+      page.on('request', request => {
+        void request.respond({
+          status: 200,
+          contentType: 'text/html',
+          body: '<!DOCTYPE html>',
+        });
+      });
+      for (const [url, site] of [
+        ['https://www.example.com/', 'https://example.com'],
+        ['https://a.b.example.co.uk/', 'https://example.co.uk'],
+      ] as const) {
+        await page.goto(url);
+        await page.setCookie({
+          url,
+          name: 'partitionCookie',
+          value: 'partition',
+          secure: true,
+          partitionKey: site,
+        });
+        expect(await page.cookies()).toHaveLength(1);
+        await page.deleteCookie({name: 'partitionCookie'});
+        expect(await page.cookies()).toHaveLength(0);
+      }
+    });
   });
 });
