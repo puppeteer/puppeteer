@@ -8,6 +8,8 @@ import {describe, it} from 'node:test';
 
 import expect from 'expect';
 
+import type {CDPSession} from './CDPSession.js';
+import type {Frame} from './Frame.js';
 import {HTTPRequest} from './HTTPRequest.js';
 import {Page, PageEvent} from './Page.js';
 
@@ -40,6 +42,34 @@ async function timeout(ms: number) {
 }
 
 describe('Page', function () {
+  describe('screencast sessions', function () {
+    it('should stop the screencast when the last session stops', async () => {
+      const commands: string[] = [];
+      const client = {
+        once: (_event: string, handler: () => void) => {
+          return handler();
+        },
+        send: async (method: string) => {
+          commands.push(method);
+        },
+      } as unknown as CDPSession;
+      const page = new MockPage();
+      page.mainFrame = () => {
+        return {client} as Frame;
+      };
+
+      await page._startScreencast();
+      await page._startScreencast();
+      expect(commands).toEqual(['Page.startScreencast']);
+
+      await page._stopScreencast();
+      expect(commands).toEqual(['Page.startScreencast']);
+
+      await page._stopScreencast();
+      expect(commands).toEqual(['Page.startScreencast', 'Page.stopScreencast']);
+    });
+  });
+
   describe('waitForNetworkIdle', function () {
     it('should return after idle time with no requests', async () => {
       const page = new MockPage();

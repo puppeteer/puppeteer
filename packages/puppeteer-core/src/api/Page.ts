@@ -2969,8 +2969,8 @@ export abstract class Page extends EventEmitter<PageEvents> {
     if (!this.#startScreencastPromise) {
       return;
     }
-    this.#startScreencastPromise = undefined;
     if (this.#screencastSessionCount === 0) {
+      this.#startScreencastPromise = undefined;
       await this.mainFrame().client.send('Page.stopScreencast');
     }
   }
