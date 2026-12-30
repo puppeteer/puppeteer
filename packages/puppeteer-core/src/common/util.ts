@@ -62,10 +62,20 @@ export class PuppeteerURL {
 
   static parse = (url: string): PuppeteerURL => {
     url = url.slice('pptr:'.length);
-    const [functionName = '', siteString = ''] = url.split(';');
+    // Split on the first ';' only: the site string may contain further
+    // semicolons, which must not be silently truncated.
+    const separator = url.indexOf(';');
+    const functionName = separator === -1 ? url : url.slice(0, separator);
+    const siteString = separator === -1 ? '' : url.slice(separator + 1);
     const puppeteerUrl = new PuppeteerURL();
-    puppeteerUrl.#functionName = functionName;
-    puppeteerUrl.#siteString = decodeURIComponent(siteString);
+    puppeteerUrl.#functionName = sanitizeStackField(functionName);
+    // The URL comes from the page (e.g. a `//# sourceURL=` comment), so a
+    // malformed percent-encoding must not throw here: this runs while
+    // formatting an evaluation error, and a URIError would mask the
+    // original error. Fall back to the raw site string.
+    puppeteerUrl.#siteString = sanitizeStackField(
+      safeDecodeURIComponent(siteString),
+    );
     return puppeteerUrl;
   };
 
@@ -92,6 +102,24 @@ export class PuppeteerURL {
   }
 }
 
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * Call-frame fields come from the page, so strip control characters before
+ * interpolating them into a stack line. Otherwise a page can embed
+ * newlines (e.g. via a crafted `pptr:` sourceURL) and forge additional
+ * stack frames in the error Puppeteer reports.
+ */
+function sanitizeStackField(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f]/g, ' ');
+}
+
 /**
  * Formats the call frames of an error thrown during an evaluation as stack
  * lines, innermost call first.
@@ -114,11 +142,13 @@ export function getEvaluationStackLines(
       frame.url !== PuppeteerURL.INTERNAL_URL
     ) {
       const url = PuppeteerURL.parse(frame.url);
-      return `    at ${frame.functionName || url.functionName} (${
-        url.functionName
-      } at ${url.siteString}, <anonymous>:${position})`;
+      return `    at ${
+        sanitizeStackField(frame.functionName) || url.functionName
+      } (${url.functionName} at ${url.siteString}, <anonymous>:${position})`;
     }
-    return `    at ${frame.functionName || '<anonymous>'} (${frame.url}:${position})`;
+    return `    at ${
+      sanitizeStackField(frame.functionName) || '<anonymous>'
+    } (${sanitizeStackField(frame.url)}:${position})`;
   });
 }
 
