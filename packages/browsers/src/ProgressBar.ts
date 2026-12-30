@@ -28,7 +28,6 @@ export class ProgressBar {
   }> = [];
   #renderScheduled = false;
   #lastRenderTime = 0;
-  #allDone = false;
 
   private constructor(stream: NodeJS.WriteStream) {
     this.#stream = stream;
@@ -87,7 +86,7 @@ export class ProgressBar {
 
       if (isDone && !doneNotified) {
         doneNotified = true;
-        this.#onBarDone();
+        this.#doneCount++;
       }
     };
   }
@@ -153,19 +152,10 @@ export class ProgressBar {
     // Park cursor at col 0 of the bottom row.
     this.#stream.cursorTo(0);
 
-    if (this.#allDone) {
+    // More bars may have joined since the render microtask was queued.
+    if (this.#doneCount === N) {
       activeBar = null;
       this.#stream.write('\n');
-    }
-  }
-
-  #onBarDone(): void {
-    this.#doneCount++;
-    if (this.#doneCount >= this.#totalRows && this.#totalRows > 0) {
-      this.#allDone = true;
-      // Don't emit \n here — the pending render microtask hasn't run yet.
-      // #renderAll() will emit it after the final pass so the cursor is
-      // already past the last bar line before the newline moves it.
     }
   }
 }

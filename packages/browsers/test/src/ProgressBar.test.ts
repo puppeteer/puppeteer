@@ -92,6 +92,21 @@ describe('ProgressBar', () => {
     assert.strictEqual(writes[writes.length - 1], '\n');
   });
 
+  it('keeps the session open when another bar starts before rendering', async () => {
+    const stream = createMockStream(true);
+    const first = ProgressBar.createBarTicker('First', 10, stream);
+    first(10);
+    const second = ProgressBar.createBarTicker('Second', 10, stream);
+    second(5);
+    await Promise.resolve();
+
+    assert.notStrictEqual(writes.at(-1), '\n');
+
+    second(5);
+    await Promise.resolve();
+    assert.strictEqual(writes.at(-1), '\n');
+  });
+
   it('should auto-group concurrent bars on separate lines', async () => {
     const stream = createMockStream(true, 80);
     const tick1 = ProgressBar.createBarTicker('Browser1', 10, stream);
