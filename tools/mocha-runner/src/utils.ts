@@ -317,3 +317,92 @@ export function testIdMatchesExpectationPattern(
 
   return patternRegEx.test(getTestId(test.file ?? '', fullTitle));
 }
+
+export type TimingsBucket = 'chrome-cdp' | 'chrome-bidi' | 'firefox';
+
+export function getTimingsBucket(parameters: string[]): TimingsBucket {
+  if (parameters.includes('firefox')) {
+    return 'firefox';
+  }
+  if (
+    parameters.includes('webDriverBiDi') ||
+    parameters.includes('webDriverBiDiOnly')
+  ) {
+    return 'chrome-bidi';
+  }
+  return 'chrome-cdp';
+}
+
+function normalizeSpecKey(spec: string, baseDir: string): string {
+  const relativePath = path.relative(baseDir, path.resolve(spec));
+  if (
+    relativePath &&
+    relativePath !== '..' &&
+    !relativePath.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relativePath)
+  ) {
+    return relativePath.replace(/\\/g, '/');
+  }
+  return spec.replace(/\\/g, '/');
+}
+
+function getMedianWeight(weights: Record<string, number>): number {
+  const values = Object.values(weights).sort((a, b) => {
+    return a - b;
+  });
+  if (values.length === 0) {
+    return 1;
+  }
+  return values[Math.floor(values.length / 2)]!;
+}
+
+export function selectShardSpecs(
+  specs: string[],
+  shardId: number,
+  shards: number,
+  weights?: Record<string, number>,
+  baseDir = path.join(process.cwd(), 'test', 'build'),
+): string[] {
+  const sortedSpecs = [...specs].sort((a, b) => {
+    return a.localeCompare(b);
+  });
+  if (!weights || Object.keys(weights).length === 0) {
+    return sortedSpecs.filter((_, index) => {
+      return index % shards === shardId - 1;
+    });
+  }
+
+  const fallbackWeight = getMedianWeight(weights);
+  const weightedSpecs = sortedSpecs
+    .map(spec => {
+      const key = normalizeSpecKey(spec, baseDir);
+      return {
+        spec,
+        weight: weights[key] ?? fallbackWeight,
+      };
+    })
+    .sort((a, b) => {
+      if (b.weight !== a.weight) {
+        return b.weight - a.weight;
+      }
+      return a.spec.localeCompare(b.spec);
+    });
+
+  const bins = Array.from({length: shards}, () => {
+    return {weight: 0, specs: [] as string[]};
+  });
+  for (const item of weightedSpecs) {
+    let minIndex = 0;
+    for (let i = 1; i < bins.length; i++) {
+      if (bins[i]!.weight < bins[minIndex]!.weight) {
+        minIndex = i;
+      }
+    }
+    bins[minIndex]!.specs.push(item.spec);
+    bins[minIndex]!.weight += item.weight;
+  }
+
+  return bins[shardId - 1]!.specs.sort((a, b) => {
+    return a.localeCompare(b);
+  });
+}

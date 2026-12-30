@@ -30,10 +30,13 @@ import {
   filterByPlatform,
   getExpectationUpdates,
   getSuggestionsForAction,
+  getTimingsBucket,
   printSuggestions,
   readJSON,
+  selectShardSpecs,
   writeJSON,
   type RecommendedExpectation,
+  type TimingsBucket,
 } from './utils.js';
 
 const {
@@ -219,18 +222,33 @@ async function main() {
         const [shardId, shards] = shard.split('-').map(s => {
           return Number(s);
         }) as [number, number];
-        const argsLength = args.length;
-        for (let i = 0; i < specs.length; i++) {
-          if (i % shards === shardId - 1) {
-            args.push(specs[i]!);
+        const timingsPath = path.join(
+          process.cwd(),
+          'test',
+          'TestTimings.json',
+        );
+        let weights: Record<string, number> | undefined;
+        if (fs.existsSync(timingsPath)) {
+          try {
+            const timings = readJSON(timingsPath) as Partial<
+              Record<TimingsBucket, Record<string, number>>
+            >;
+            weights = timings[getTimingsBucket(parameters)];
+          } catch (error) {
+            console.warn(
+              `Failed to read ${timingsPath}, falling back to round-robin sharding:`,
+              error,
+            );
           }
         }
-        if (argsLength === args.length) {
+        const selectedSpecs = selectShardSpecs(specs, shardId, shards, weights);
+        if (selectedSpecs.length === 0) {
           throw new Error('Shard did not result in any test files');
         }
+        args.push(...selectedSpecs);
         console.log(
           `Running shard ${shardId}-${shards}. Picked ${
-            args.length - argsLength
+            selectedSpecs.length
           } files out of ${specs.length}.`,
         );
       } else {
