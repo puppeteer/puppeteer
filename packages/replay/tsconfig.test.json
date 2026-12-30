@@ -9,6 +9,5 @@
     "declaration": false,
     "declarationMap": false
   },
-  "include": ["test/**/*.ts", "src/**/*.ts", "types/**/*.d.ts"],
-  "exclude": ["test/e2e/lighthouse.test.ts"]
+  "include": ["test/**/*.ts", "src/**/*.ts"]
 }

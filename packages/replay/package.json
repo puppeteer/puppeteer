@@ -20,7 +20,6 @@
     "build:test": "wireit",
     "clean": "node ../../tools/clean.mjs",
     "test": "wireit",
-    "test:e2e:lighthouse": "node tools/lighthouse-e2e.mjs",
     "test:headful": "cross-env PUPPETEER_HEADFUL=true npm run test -- --test-concurrency=1"
   },
   "wireit": {
@@ -28,7 +27,6 @@
       "command": "tsc -b && rollup --config rollup.config.js && api-extractor run --local --config ./api-extractor.json && node --experimental-strip-types ../../tools/chmod.ts 755 lib/cli.js lib/extension-test.js",
       "files": [
         "src/**/*.ts",
-        "types/**/*.d.ts",
         "tsconfig.json",
         "api-extractor.json",
         "rollup.config.js"
@@ -54,7 +52,6 @@
       "files": [
         "test/**/*.ts",
         "src/**/*.ts",
-        "types/**/*.d.ts",
         "tsconfig.test.json"
       ],
       "output": [
@@ -68,7 +65,7 @@
       ]
     },
     "test": {
-      "command": "node --test --test-reporter=spec --import ./lib/test/setup.js lib/test/*.test.js lib/test/lighthouse/*.test.js lib/test/e2e/cli.test.js",
+      "command": "node --test --test-reporter=spec --import ./lib/test/setup.js lib/test/*.test.js lib/test/lighthouse/*.test.js lib/test/e2e/*.test.js",
       "dependencies": [
         "build:test"
       ]
@@ -88,7 +85,8 @@
   "type": "module",
   "devDependencies": {
     "@pptr/testserver": "*",
-    "cross-env": "10.1.0"
+    "cross-env": "10.1.0",
+    "lighthouse": "13.5.0"
   },
   "peerDependencies": {
     "lighthouse": ">=13.0.0",

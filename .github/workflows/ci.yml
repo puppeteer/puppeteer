@@ -576,45 +576,12 @@ jobs:
         if: ${{ matrix.os == 'ubuntu-latest' }}
         run: xvfb-run --auto-servernum npm run test:headful --workspace @puppeteer/replay
 
-  replay-lighthouse-tests:
-    name: Replay Lighthouse tests
-    runs-on: ubuntu-latest
-    needs: check-changes
-    if: ${{ contains(fromJSON(needs.check-changes.outputs.changes), 'replay') }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          cache: npm
-          node-version-file: '.nvmrc'
-      - name: Disable AppArmor
-        run: echo 0 | sudo tee /proc/sys/kernel/apparmor_restrict_unprivileged_userns
-      - name: Install dependencies
-        run: npm ci
-        env:
-          PUPPETEER_SKIP_DOWNLOAD: true
-      # Set up GitHub Actions caching for Wireit.
-      - uses: google/wireit@9d7c2e5346f8ef1b1ab6014c4e96c74e234f7ed5 # setup-github-actions-caching/v2.0.4
-      - name: Build packages
-        run: npm run build:test --workspace @puppeteer/replay
-      - name: Setup cache for browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/puppeteer/
-          key: Browsers-${{ runner.os }}-${{ hashFiles('packages/puppeteer-core/src/revisions.ts') }}-${{ hashFiles('packages/puppeteer/src/node/install.ts') }}
-      - name: Install browsers
-        run: npm run postinstall
-      - name: Run Lighthouse e2e tests
-        run: npm run test:e2e:lighthouse --workspace @puppeteer/replay
-
   replay-tests-required:
     name: '[Required] Replay tests'
-    needs: [check-changes, replay-tests, replay-lighthouse-tests]
+    needs: [check-changes, replay-tests]
     runs-on: ubuntu-latest
     if: ${{ !cancelled() && needs.check-changes.result != 'skipped' }}
     steps:
-      - if: ${{ (needs.replay-tests.result != 'success' || needs.replay-lighthouse-tests.result != 'success') && contains(fromJSON(needs.check-changes.outputs.changes), 'replay') }}
+      - if: ${{ needs.replay-tests.result != 'success' && contains(fromJSON(needs.check-changes.outputs.changes), 'replay') }}
         run: 'exit 1'
       - run: 'exit 0'
