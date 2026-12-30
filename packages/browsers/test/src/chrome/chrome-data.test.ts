@@ -5,6 +5,7 @@
  */
 
 import assert from 'node:assert';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -132,6 +133,48 @@ describe('Chrome', () => {
       ),
       ['/opt/google/chrome-canary/chrome'],
     );
+  });
+
+  it('should resolve system executable paths on WSL', function () {
+    if (os.platform() === 'win32') {
+      this.skip();
+    }
+    const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'puppeteer-wsl-'));
+    const originalPath = process.env['PATH'];
+    const commands = {
+      wslinfo: `echo 2.6.3.0`,
+      wslpath: `printf '%s\\n' "$1"`,
+      'cmd.exe': `case "$3" in
+        '%PROGRAMFILES%' | '%PROGRAMW6432%') printf '%s\\r\\n' 'C:\\Program Files' ;;
+        '%PROGRAMFILES(X86)%') printf '%s\\r\\n' 'C:\\Program Files (x86)' ;;
+        '%LOCALAPPDATA%') printf '%s\\r\\n' 'C:\\LocalAppData' ;;
+      esac`,
+    };
+
+    try {
+      for (const [name, script] of Object.entries(commands)) {
+        fs.writeFileSync(path.join(binDir, name), `#!/bin/sh\n${script}\n`, {
+          mode: 0o755,
+        });
+      }
+      process.env['PATH'] = `${binDir}${path.delimiter}${originalPath}`;
+
+      assert.deepStrictEqual(
+        resolveSystemExecutablePaths(
+          BrowserPlatform.LINUX,
+          ChromeReleaseChannel.STABLE,
+        ),
+        [
+          '/opt/google/chrome/chrome',
+          'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+          'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+          'C:\\LocalAppData\\Google\\Chrome\\Application\\chrome.exe',
+        ],
+      );
+    } finally {
+      process.env['PATH'] = originalPath;
+      fs.rmSync(binDir, {recursive: true, force: true});
+    }
   });
 
   describe('should resolve default user data dir', () => {

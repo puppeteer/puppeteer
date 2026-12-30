@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import {execSync} from 'node:child_process';
+import {execFileSync, execSync} from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -206,8 +206,11 @@ function getWslVariable(variable: string): string | undefined {
     // from which the env can be access with all uppercase names.
     // The return value is a Windows Path - `C:\Program Files`.
 
-    const result = execSync(
-      `cmd.exe /c echo %${variable.toLocaleUpperCase()}%`,
+    // Run without a shell: the parentheses in `%PROGRAMFILES(X86)%` are
+    // a syntax error in `sh`.
+    const result = execFileSync(
+      'cmd.exe',
+      ['/c', 'echo', `%${variable.toLocaleUpperCase()}%`],
       {
         // We need to ignore the stderr as cmd.exe
         // prints a message about wrong UNC path not supported.
