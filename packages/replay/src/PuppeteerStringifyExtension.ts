@@ -271,15 +271,15 @@ export class PuppeteerStringifyExtension extends StringifyExtension {
   }
 
   #appendScrollStep(out: LineWriter, step: ScrollStep): void {
+    const x = Number(step.x);
+    const y = Number(step.y);
     if ('selectors' in step) {
       this.#appendLocators(out, step, () => {
-        out.appendLine(
-          `.scroll({ scrollTop: ${step.y}, scrollLeft: ${step.x}});`,
-        );
+        out.appendLine(`.scroll({ scrollTop: ${y}, scrollLeft: ${x}});`);
       });
     } else {
       out.appendLine(
-        `await targetPage.evaluate((x, y) => { window.scroll(x, y); }, ${step.x}, ${step.y})`,
+        `await targetPage.evaluate((x, y) => { window.scroll(x, y); }, ${x}, ${y})`,
       );
     }
   }

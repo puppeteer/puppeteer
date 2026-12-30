@@ -17,7 +17,7 @@ function isLighthouseInstalled() {
 
 if (!isLighthouseInstalled()) {
   if (process.env['CI']) {
-    execSync('npm install --no-save lighthouse', {
+    execSync('npm install --no-save --no-workspaces lighthouse', {
       stdio: 'inherit',
       env: {
         ...process.env,
@@ -26,7 +26,7 @@ if (!isLighthouseInstalled()) {
     });
   } else {
     console.error(
-      'Lighthouse is not installed. Run `npm install --no-save lighthouse` to run Lighthouse e2e tests.',
+      'Lighthouse is not installed. Run `npm install --no-save --no-workspaces lighthouse` in packages/replay to run Lighthouse e2e tests.',
     );
     process.exit(1);
   }

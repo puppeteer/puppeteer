@@ -103,9 +103,7 @@ const escapedReplacements = new Map([
   ['\v', '\\v'],
   ["'", "\\'"],
   ['\\', '\\\\'],
-  ['<!--', '\\x3C!--'],
-  ['<script', '\\x3Cscript'],
-  ['</script', '\\x3C/script'],
+  ['<', '\\x3C'],
 ]);
 
 export const formatAsJSLiteral = (
@@ -113,9 +111,9 @@ export const formatAsJSLiteral = (
   allowTemplateLiteral = true,
 ): string => {
   const patternsToEscape =
-    /(\\|<(?:!--|\/?script))|(\p{Control})|(\p{Surrogate})/gu;
+    /(\\|<(?=!--|\/?script))|(\p{Control})|(\p{Surrogate})/gu;
   const patternsToEscapePlusSingleQuote =
-    /(\\|'|<(?:!--|\/?script))|(\p{Control})|(\p{Surrogate})/gu;
+    /(\\|'|<(?=!--|\/?script))|(\p{Control})|(\p{Surrogate})/gu;
   const escapePattern = (
     match: string,
     pattern: string,
@@ -135,7 +133,7 @@ export const formatAsJSLiteral = (
       return '\\u' + fourDigitHex;
     }
     if (pattern) {
-      return escapedReplacements.get(pattern) || '';
+      return escapedReplacements.get(pattern) ?? match;
     }
     return match;
   };

@@ -2,11 +2,11 @@
 
 <!-- [START badges] -->
 
-[![Build status](https://github.com/puppeteer/replay/workflows/run-checks/badge.svg)](https://github.com/puppeteer/replay/actions?query=workflow%3Arun-checks) [![npm puppeteer package](https://img.shields.io/npm/v/@puppeteer/replay.svg)](https://npmjs.org/package/@puppeteer/replay)
+[![Build status](https://github.com/puppeteer/puppeteer/actions/workflows/ci.yml/badge.svg)](https://github.com/puppeteer/puppeteer/actions/workflows/ci.yml) [![npm puppeteer package](https://img.shields.io/npm/v/@puppeteer/replay.svg)](https://npmjs.org/package/@puppeteer/replay)
 
 <!-- [END badges] -->
 
-###### [API](https://github.com/puppeteer/replay/blob/main/docs/api) | [Contributing](https://github.com/puppeteer/replay/blob/main/docs/contributing.md)
+###### [Contributing](https://github.com/puppeteer/puppeteer/blob/main/docs/contributing.md)
 
 > Puppeteer Replay is a library that provides an API to replay and stringify recordings created using [Chrome DevTools Recorder](https://developer.chrome.com/docs/devtools/recorder/)
 
@@ -26,7 +26,7 @@ npm install puppeteer --save
 
 You can use Puppeteer Replay to:
 
-1. **Replay recording**. Replay recording with CLI or using [the replay lib API](/examples/replay-from-file-using-puppeteer/main.js).
+1. **Replay recording**. Replay recording with CLI or using [the replay lib API](./examples/replay-from-file-using-puppeteer/main.js).
 2. **Customize replay**. Customize how a recording is run. For example, capture screenshots after each step or integrate with 3rd party libraries.
 3. **Transform recording**. Customize how a recording is stringified. For example, transform the recording into another format.
 
@@ -91,7 +91,7 @@ PUPPETEER_HEADLESS=false npx @puppeteer/replay recording.json # runs in headful 
 PUPPETEER_HEADLESS=chrome npx @puppeteer/replay recording.json # runs in the new experimental headless mode.
 ```
 
-Use the `--extension` CLI flag to provide a [custom replay extension](https://github.com/puppeteer/replay#2-customize-replay) for running the recording. For [example](https://github.com/puppeteer/replay/blob/main/examples/cli-extension/extension.js),
+Use the `--extension` CLI flag to provide a [custom replay extension](#2-customize-replay) for running the recording. For [example](./examples/cli-extension/extension.js),
 
 ```sh
 npx @puppeteer/replay --extension examples/cli-extension/extension.js recording.json
@@ -99,7 +99,7 @@ npx @puppeteer/replay --extension examples/cli-extension/extension.js recording.
 
 Run `npx @puppeteer/replay --help` to see all CLI options.
 
-Using [the replay lib API](/examples/replay-from-file-using-puppeteer/main.js):
+Using [the replay lib API](./examples/replay-from-file-using-puppeteer/main.js):
 
 ```js
 import {createRunner, parse} from '@puppeteer/replay';
@@ -119,7 +119,7 @@ await runner.run();
 The library offers a way to customize how a recording is run. You can extend
 the `PuppeteerRunnerExtension` class as shown in the example below.
 
-Full example of the `PuppeteerRunnerExtension`: [link](/examples/extend-runner/main.js)
+Full example of the `PuppeteerRunnerExtension`: [link](./examples/extend-runner/main.js)
 
 ```js
 import {createRunner, PuppeteerRunnerExtension} from '@puppeteer/replay';
@@ -192,7 +192,7 @@ console.log(
 
 You can customize how a recording is stringified by extending the `PuppeteerStringifyExtension` class as shown in the example below.
 
-Full example of `PuppeteerStringifyExtension` : [link](/examples/extend-stringify/main.js)
+Full example of `PuppeteerStringifyExtension` : [link](./examples/extend-stringify/main.js)
 
 ```js
 import {stringify, PuppeteerStringifyExtension} from '@puppeteer/replay';
@@ -273,11 +273,11 @@ For example, here are some of the third party extensions:
 
 This feature only available from Chrome 104 onwards. Check your current Chrome version with `chrome://version`. Consider installing [Chrome Canary](https://www.google.com/chrome/canary/) to try out cutting-edge features in Chrome.
 
-This repository contains an [example extension](https://github.com/puppeteer/replay/tree/main/examples/chrome-extension). Once installed, the Recorder will have a new export option **Export as a Custom JSON script** in the [export dropdown](https://developer.chrome.com/docs/devtools/recorder/#export-flows).
+This repository contains an [example extension](./examples/chrome-extension). Once installed, the Recorder will have a new export option **Export as a Custom JSON script** in the [export dropdown](https://developer.chrome.com/docs/devtools/recorder/#export-flows).
 
 To load the example into Chrome DevTools. Follow these steps:
 
-1. Download the [chrome-extension](https://github.com/puppeteer/replay/tree/main/examples/chrome-extension) folder.
+1. Download the [chrome-extension](./examples/chrome-extension) folder.
 2. [Load the folder as unpacked extension](https://developer.chrome.com/docs/extensions/mv3/getstarted/#unpacked) in Chrome.
 3. [Open a recording](https://developer.chrome.com/docs/devtools/recorder/#record) in the Recorder.
 4. Click on [export](https://developer.chrome.com/docs/devtools/recorder/#export-flows). Now you can see a new **Export as a Custom JSON script** option in the export menu.

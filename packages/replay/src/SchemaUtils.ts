@@ -629,7 +629,7 @@ export function selectorToPElementSelector(
   }
 
   function escape(input: string) {
-    return input.replace(/['"()]/g, `\\$&`);
+    return input.replace(/[\\'"()]/g, `\\$&`);
   }
 
   const result = selector.map(s => {
