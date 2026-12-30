@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<button id="button" onclick="logEvent(event)" ondblclick="logEvent(event)">
+    Click
+</button>
+<button
+    id="hover"
+    onmouseenter="logEvent(event)"
+>
+    Hover
+</button>
+<input id="input" oncontextmenu="logEvent(event)" onchange="logEvent(event)" />
+<input id="input-prefilled" onchange="logEvent(event)" value="test" />
+<select id="select" onchange="logEvent(event)">
+    <option value=""></option>
+    <option value="optionA">Option A</option>
+    <option value="optionB">Option B</option>
+</select>
+<pre id="log"></pre>
+<script>
+    function logStr(str) {
+      log.innerText += str;
+      const data = { username: 'example' };
+      fetch('/log', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/text',
+        },
+        body: str,
+      })
+        .catch((error) => {
+          console.error(error);
+        });
+    }
+    function logEvent(event) {
+      logStr(
+          '\n' +
+          event.type +
+          ' targetId=' +
+          event.target.id +
+          ' button=' +
+          event.button +
+          ' detail=' +
+          event.detail +
+          ' value=' +
+          event.target.value
+      );
+    }
+    logStr(`window dimensions ${window.innerWidth}x${window.innerHeight}`);
+    input.addEventListener('contextmenu', (e) => e.preventDefault(), false);
+</script>

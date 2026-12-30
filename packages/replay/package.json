@@ -1,0 +1,105 @@
+{
+  "name": "@puppeteer/replay",
+  "version": "4.0.2",
+  "description": "Replay is a library which provides an API to replay and stringify recordings created using Chrome DevTools Recorder (https://developer.chrome.com/docs/devtools/recorder/)",
+  "types": "lib/main.d.ts",
+  "main": "lib/main.js",
+  "bin": {
+    "@puppeteer/replay": "lib/cli.js",
+    "replay-extension-test": "lib/extension-test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/puppeteer/puppeteer/tree/main/packages/replay"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "wireit",
+    "build:test": "wireit",
+    "clean": "node ../../tools/clean.mjs",
+    "test": "wireit",
+    "test:e2e:lighthouse": "node tools/lighthouse-e2e.mjs",
+    "test:headful": "cross-env PUPPETEER_HEADFUL=true npm run test -- --test-concurrency=1"
+  },
+  "wireit": {
+    "build": {
+      "command": "tsc -b && rollup --config rollup.config.js && api-extractor run --local --config ./api-extractor.json && node --experimental-strip-types ../../tools/chmod.ts 755 lib/cli.js lib/extension-test.js",
+      "files": [
+        "src/**/*.ts",
+        "types/**/*.d.ts",
+        "tsconfig.json",
+        "api-extractor.json",
+        "rollup.config.js"
+      ],
+      "clean": "if-file-deleted",
+      "output": [
+        "build/**",
+        "*.tsbuildinfo",
+        "lib/main.js",
+        "lib/main.js.map",
+        "lib/main.d.ts",
+        "lib/cli.js",
+        "lib/cli.js.map",
+        "lib/extension-test.js",
+        "lib/extension-test.js.map"
+      ],
+      "dependencies": [
+        "../puppeteer:build"
+      ]
+    },
+    "build:test": {
+      "command": "tsc -p tsconfig.test.json",
+      "files": [
+        "test/**/*.ts",
+        "src/**/*.ts",
+        "types/**/*.d.ts",
+        "tsconfig.test.json"
+      ],
+      "output": [
+        "lib/test/**",
+        "lib/src/**"
+      ],
+      "dependencies": [
+        "build",
+        "../testserver:build",
+        "../puppeteer:build"
+      ]
+    },
+    "test": {
+      "command": "node --test --test-reporter=spec --import ./lib/test/setup.js lib/test/*.test.js lib/test/lighthouse/*.test.js lib/test/e2e/cli.test.js",
+      "dependencies": [
+        "build:test"
+      ]
+    }
+  },
+  "files": [
+    "lib/main.js",
+    "lib/main.js.map",
+    "lib/main.d.ts",
+    "lib/cli.js",
+    "lib/cli.js.map",
+    "lib/extension-test.js",
+    "lib/extension-test.js.map"
+  ],
+  "author": "Chrome DevTools authors",
+  "license": "Apache-2.0",
+  "type": "module",
+  "devDependencies": {
+    "@pptr/testserver": "*",
+    "cross-env": "10.1.0"
+  },
+  "peerDependencies": {
+    "lighthouse": ">=13.0.0",
+    "puppeteer": ">=25.0.0"
+  },
+  "peerDependenciesMeta": {
+    "puppeteer": {
+      "optional": true
+    },
+    "lighthouse": {
+      "optional": true
+    }
+  }
+}

@@ -347,6 +347,7 @@ export default defineConfig([
     name: 'Packages',
     files: [
       'packages/puppeteer-core/src/**/*.test.ts',
+      'packages/replay/test/**/*.test.ts',
       'tools/mocha-runner/src/test.ts',
     ],
     rules: {

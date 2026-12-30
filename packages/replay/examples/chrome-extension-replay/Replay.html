@@ -1,0 +1,21 @@
+<head>
+  <script
+    async
+    type="module"
+    src="./Replay.js"
+  ></script>
+  <style>
+    #recording {
+      /* In this example, we render long JSON strings which don't wrap automatically. Depending on your extension this should not be needed. */
+      word-wrap: break-word;
+    }
+  </style>
+</head>
+<body>
+  <div>
+    CoffeeTest is a dummy extension that emulates a basic auth flow and displays
+    the recording in DOM.
+  </div>
+  <button>log out</button>
+  <div id="recording"></div>
+</body>

@@ -54,3 +54,7 @@ versioned_*/
 /packages/ng-schematics/files/
 /packages/ng-schematics/sandbox/
 /packages/ng-schematics/multi/
+
+# Replay
+packages/replay/test/**/*.snapshot
+packages/replay/test/resources/
