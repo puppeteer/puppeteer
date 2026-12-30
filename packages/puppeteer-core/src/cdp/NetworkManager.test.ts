@@ -20,6 +20,7 @@ import type {WebWorker} from '../api/WebWorker.js';
 import {TargetCloseError} from '../common/Errors.js';
 import {EventEmitter} from '../common/EventEmitter.js';
 import {NetworkManagerEvent} from '../common/NetworkManagerEvents.js';
+import {Deferred} from '../util/Deferred.js';
 
 import type {Connection} from './cdp.js';
 import type {CdpFrame} from './Frame.js';
@@ -62,11 +63,19 @@ class MockCDPSession extends EventEmitter<CDPSessionEvents> {
   }
   async send(method: string, params?: unknown): Promise<any> {
     this.sent.push({method, params});
+    if (this.detached) {
+      throw new TargetCloseError(`Protocol error (${method}): Session closed.`);
+    }
+    return method === 'Network.getResponseBody' ? {body: 'body'} : undefined;
   }
   connection() {
     return this.closed ? ({_closed: true} as Connection) : undefined;
   }
-  readonly detached = false;
+  detached = false;
+  disconnect() {
+    this.detached = true;
+    this.emit(CDPSessionEvent.Disconnected, undefined);
+  }
   async detach() {}
   id() {
     return this.sessionId;
@@ -734,6 +743,77 @@ describe('NetworkManager', () => {
 
       expect(requests).toHaveLength(0);
       expect(failed).toHaveLength(0);
+    });
+
+    const setupBodies = async () => {
+      const context = await setup({interception: false});
+      const oopif = new MockCDPSession('oopif');
+      await context.manager.addClient(oopif);
+      const content = (session: MockCDPSession, id: string, type = 'Fetch') => {
+        const event = {
+          ...workerRequestWillBeSent(id, `http://localhost/${id}`),
+          loaderId: id,
+          type: type as Protocol.Network.ResourceType,
+        };
+        session.emit('Network.requestWillBeSent', event);
+        session.emit('Network.responseReceived', {
+          ...event,
+          response: {status: 200, headers: {}} as Protocol.Network.Response,
+          hasExtraInfo: false,
+        });
+        const body = context.requests.at(-1)!.response()!.content();
+        return body.catch(error => {
+          return error;
+        });
+      };
+      return {...context, oopif, content};
+    };
+    const settle = async (body: Promise<unknown>) => {
+      await new Promise(setImmediate);
+      return await Deferred.race([body, Promise.resolve('pending')]);
+    };
+
+    it('should reject pending response bodies once no session remains', async () => {
+      const {manager, pageSession, workerSession, oopif, failed, content} =
+        await setupBodies();
+      const body = content(pageSession, 'page-req-1');
+      const navigationBody = content(oopif, 'nav-1', 'Document');
+      pageSession.emit(
+        'Network.requestWillBeSent',
+        workerRequestWillBeSent('page-req-2', 'http://localhost/hang'),
+      );
+      oopif.disconnect();
+      workerSession.disconnect();
+      pageSession.disconnect();
+      expect(await settle(body)).toBeInstanceOf(TargetCloseError);
+      expect(await settle(navigationBody)).toBeInstanceOf(TargetCloseError);
+      expect(failed).toHaveLength(0);
+      expect(manager.inFlightRequestsCount()).toBe(1);
+    });
+
+    it('should reject pending response bodies when the worker connection closes', async () => {
+      const {workerSession, content} = await setupBodies();
+      const body = content(workerSession, 'worker-req-1');
+      workerSession.closed = true;
+      workerSession.disconnect();
+      expect(await settle(body)).toBeInstanceOf(TargetCloseError);
+    });
+
+    it('should only reject OOPIF bodies that cannot finish on another session', async () => {
+      const {pageSession, oopif, content} = await setupBodies();
+      const pageBody = content(pageSession, 'page-req-1');
+      const body = content(oopif, 'oopif-req-1');
+      const navigationBody = content(oopif, 'nav-1', 'Document');
+      oopif.disconnect();
+      expect(await settle(body)).toBeInstanceOf(TargetCloseError);
+      expect(await settle(pageBody)).toBe('pending');
+      expect(await settle(navigationBody)).toBe('pending');
+      pageSession.emit('Network.loadingFinished', {
+        requestId: 'nav-1',
+        timestamp: 3,
+        encodedDataLength: 0,
+      });
+      expect(await navigationBody).toEqual(new TextEncoder().encode('body'));
     });
   });
 
