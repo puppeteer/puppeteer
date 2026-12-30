@@ -4,11 +4,35 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/**
+ * Refreshes `test/TestTimings.json` from CI test result artifacts.
+ *
+ * Usage:
+ *
+ * node --experimental-strip-types tools/update_test_timings.ts
+ * node --experimental-strip-types tools/update_test_timings.ts --run-id <run-id>
+ * node --experimental-strip-types tools/update_test_timings.ts --dir <artifacts-dir>
+ */
+
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {parseArgs} from 'node:util';
+
+type TimingsBucket = 'chrome-cdp' | 'chrome-bidi' | 'firefox';
+
+interface SuiteGroup {
+  bucket: TimingsBucket;
+  byFile: Map<string, number>;
+}
+
+interface TestStatsFile {
+  tests?: Array<{
+    file?: string;
+    duration?: number;
+  }>;
+}
 
 const DEFAULT_REPO = 'puppeteer/puppeteer';
 const OUTPUT_PATH = path.resolve(
@@ -21,14 +45,14 @@ const OUTPUT_PATH = path.resolve(
 const ARTIFACT_PATTERN =
   /^test-results-(ubuntu-latest|macos-15|windows-latest)-(.+)-(\d+)-(\d+)$/;
 
-function normalizeTestFile(file) {
+function normalizeTestFile(file: string): string {
   const normalized = file.replace(/\\/g, '/');
   const marker = 'test/build/';
   const index = normalized.indexOf(marker);
   return index >= 0 ? normalized.slice(index + marker.length) : normalized;
 }
 
-function getBucketForSuite(suite) {
+function getBucketForSuite(suite: string): TimingsBucket {
   if (suite.startsWith('firefox')) {
     return 'firefox';
   }
@@ -38,7 +62,7 @@ function getBucketForSuite(suite) {
   return 'chrome-cdp';
 }
 
-function findLatestMainCiRunId(repo) {
+function findLatestMainCiRunId(repo: string): string {
   const stdout = execFileSync(
     'gh',
     [
@@ -67,7 +91,7 @@ function findLatestMainCiRunId(repo) {
   return stdout;
 }
 
-function downloadArtifacts(repo, runId) {
+function downloadArtifacts(repo: string, runId: string): string {
   const tmpDir = fs.mkdtempSync(
     path.join(os.tmpdir(), 'puppeteer-test-timings-'),
   );
@@ -77,22 +101,28 @@ function downloadArtifacts(repo, runId) {
   return tmpDir;
 }
 
-function computeTimings(artifactsDir) {
-  const groups = new Map();
+function computeTimings(
+  artifactsDir: string,
+): Record<TimingsBucket, Record<string, number>> {
+  const groups = new Map<string, SuiteGroup>();
   for (const entry of fs.readdirSync(artifactsDir).sort()) {
     const match = entry.match(ARTIFACT_PATTERN);
     if (!match) {
       continue;
     }
     const [, runnerOs, suite] = match;
+    if (!runnerOs || !suite) {
+      continue;
+    }
     const groupKey = `${suite} on ${runnerOs}`;
-    if (!groups.has(groupKey)) {
-      groups.set(groupKey, {
+    let group = groups.get(groupKey);
+    if (!group) {
+      group = {
         bucket: getBucketForSuite(suite),
         byFile: new Map(),
-      });
+      };
+      groups.set(groupKey, group);
     }
-    const group = groups.get(groupKey);
     const artifactPath = path.join(artifactsDir, entry);
     const jsonFile = fs.readdirSync(artifactPath).find(file => {
       return file.endsWith('.json');
@@ -102,7 +132,7 @@ function computeTimings(artifactsDir) {
     }
     const data = JSON.parse(
       fs.readFileSync(path.join(artifactPath, jsonFile), 'utf8'),
-    );
+    ) as TestStatsFile;
     for (const test of data.tests ?? []) {
       if (!test.file) {
         continue;
@@ -115,14 +145,14 @@ function computeTimings(artifactsDir) {
     }
   }
 
-  const buckets = ['chrome-cdp', 'chrome-bidi', 'firefox'];
-  const result = {};
+  const buckets: TimingsBucket[] = ['chrome-cdp', 'chrome-bidi', 'firefox'];
+  const result = {} as Record<TimingsBucket, Record<string, number>>;
   for (const bucket of buckets) {
     const subset = [...groups.values()].filter(group => {
       return group.bucket === bucket;
     });
-    const totals = new Map();
-    const counts = new Map();
+    const totals = new Map<string, number>();
+    const counts = new Map<string, number>();
     for (const group of subset) {
       const suiteTotal = [...group.byFile.values()].reduce((sum, duration) => {
         return sum + duration;
@@ -135,11 +165,11 @@ function computeTimings(artifactsDir) {
         counts.set(fileKey, (counts.get(fileKey) ?? 0) + 1);
       }
     }
-    const weights = {};
+    const weights: Record<string, number> = {};
     for (const fileKey of [...totals.keys()].sort((a, b) => {
       return a.localeCompare(b);
     })) {
-      const averageShare = totals.get(fileKey) / counts.get(fileKey);
+      const averageShare = totals.get(fileKey)! / counts.get(fileKey)!;
       weights[fileKey] = Math.max(1, Math.round(averageShare * 10000));
     }
     result[bucket] = weights;
@@ -148,7 +178,7 @@ function computeTimings(artifactsDir) {
   return result;
 }
 
-function main() {
+function main(): void {
   const {values} = parseArgs({
     options: {
       'run-id': {type: 'string'},
@@ -159,7 +189,7 @@ function main() {
   });
 
   let artifactsDir = values.dir;
-  let tempDir;
+  let tempDir: string | undefined;
   try {
     if (!artifactsDir) {
       const runId = values['run-id'] ?? findLatestMainCiRunId(values.repo);
