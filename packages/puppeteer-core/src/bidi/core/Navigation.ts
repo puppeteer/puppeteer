@@ -60,17 +60,6 @@ export class Navigation extends EventEmitter<{
     const currentRequest = request.lastRedirect ?? request;
     this.#request = currentRequest;
     this.emit('request', currentRequest);
-    this.#trackRedirects(currentRequest);
-  }
-
-  #trackRedirects(request: Request) {
-    const requestEmitter = this.#disposables.use(new EventEmitter(request));
-    requestEmitter.once('redirect', redirectedRequest => {
-      const currentRequest =
-        redirectedRequest.lastRedirect ?? redirectedRequest;
-      this.#request = currentRequest;
-      this.#trackRedirects(currentRequest);
-    });
   }
 
   #initialize() {
