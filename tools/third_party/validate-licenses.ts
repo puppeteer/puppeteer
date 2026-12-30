@@ -79,6 +79,7 @@ const licenseReplacements: {[key: string]: string} = {
 const ignoredPackages = [
   // * Development only
   'spdx-license-ids@3.0.5', // CC0 but it's content only (index.json, no code) and not distributed.
+  'axe-core@4.14.1', // MPL-2.0 (reciprocal) transitive devDependency of lighthouse; development only and not distributed or bundled.
 ];
 
 // Check if a license is accepted by an array of accepted licenses

@@ -78,3 +78,11 @@ jobs:
               - '.github/workflows/ci.yml'
               - 'packages/browsers/**'
               - 'tsconfig.base.json'
+            replay:
+              - '.nvmrc'
+              - '.github/workflows/ci.yml'
+              - 'packages/replay/**'
+              - 'packages/puppeteer/**'
+              - 'packages/puppeteer-core/**'
+              - 'packages/testserver/**'
+              - 'tsconfig.base.json'

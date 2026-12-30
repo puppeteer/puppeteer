@@ -41,6 +41,9 @@
           "path": "src/CLI.ts"
         }
       ]
+    },
+    "packages/replay": {
+      "component": "replay"
     }
   },
   "plugins": [

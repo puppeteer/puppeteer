@@ -48,6 +48,7 @@
         "./packages/ng-schematics:build",
         "./packages/puppeteer-core:build",
         "./packages/puppeteer:build",
+        "./packages/replay:build",
         "./packages/testserver:build",
         "./test:build",
         "./test/installation:build",
