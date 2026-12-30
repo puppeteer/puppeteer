@@ -1660,6 +1660,7 @@ function getIntersectionRect(
   const x = Math.max(clip.x, viewport.x);
   const y = Math.max(clip.y, viewport.y);
   return {
+    ...clip,
     x,
     y,
     width: Math.max(

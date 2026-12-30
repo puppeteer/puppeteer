@@ -1677,7 +1677,10 @@ export abstract class ElementHandle<
       elementClip.width = clip.width;
     }
 
-    return await page.screenshot({...options, clip: elementClip});
+    return await page.screenshot({
+      ...options,
+      clip: {...clip, ...elementClip},
+    });
   }
 
   async #nonEmptyVisibleBoundingBox() {
