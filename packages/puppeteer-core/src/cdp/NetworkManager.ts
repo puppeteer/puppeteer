@@ -476,7 +476,9 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     client: CDPSession,
     event: Protocol.Network.RequestWillBeSentEvent,
   ): void {
-    this.#pendingRequestTracker.requestSent(event);
+    if (this.#pendingRequestTracker.requestSent(event)) {
+      this.emit(NetworkManagerEvent.PreflightRequestResumed, undefined);
+    }
     // Request interception doesn't happen for data URLs with Network Service.
     if (
       this.#userRequestInterceptionEnabled &&

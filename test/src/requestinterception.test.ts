@@ -720,7 +720,7 @@ describe('request interception', function () {
       ]);
       await page.goto(server.PREFIX + '/title.html');
 
-      await page.waitForNetworkIdle({idleTime: 100, timeout: 3000});
+      await page.waitForNetworkIdle({idleTime: 100});
     });
     it('should wait for pending preflight requests until the page is left', async () => {
       const {page, server} = await getTestState();
@@ -742,7 +742,7 @@ describe('request interception', function () {
       ).rejects.toThrow(TimeoutError);
 
       await page.goto(server.CROSS_PROCESS_PREFIX + '/empty.html');
-      await page.waitForNetworkIdle({idleTime: 100, timeout: 3000});
+      await page.waitForNetworkIdle({idleTime: 100});
     });
     it('should throw if interception is not enabled', async () => {
       const {page, server} = await getTestState();

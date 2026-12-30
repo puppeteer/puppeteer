@@ -8,6 +8,8 @@ import {describe, it} from 'node:test';
 
 import expect from 'expect';
 
+import {NetworkManagerEvent} from '../common/NetworkManagerEvents.js';
+
 import type {Frame} from './Frame.js';
 import {HTTPRequest} from './HTTPRequest.js';
 import {Page, PageEvent} from './Page.js';
@@ -139,7 +141,7 @@ describe('Page', function () {
       expect(await isIdle()).toBe(true);
 
       page.suspendedRequestIds.clear();
-      page.emit(PageEvent.FrameNavigatedNewDocument, {} as Frame);
+      page.emit(NetworkManagerEvent.PreflightRequestResumed, undefined);
       expect(await isIdle()).toBe(false);
 
       page.emit(PageEvent.RequestFinished, request1);

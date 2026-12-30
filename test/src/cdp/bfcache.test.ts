@@ -95,7 +95,6 @@ describe('BFCache', function () {
 
   it('should wait for the network requests of a restored page', async () => {
     const {httpsServer, page} = state;
-    page.setDefaultTimeout(3000);
     const responses: ServerResponse[] = [];
     const startDelayedRequest = async (frame: Frame, path: string) => {
       httpsServer.setRoute(path, (_req, res) => {

@@ -281,6 +281,12 @@ export class CdpPage extends Page {
       this.browserContext().emit(BrowserContextEvent.RequestFinished, request);
       this.browser().emit(BrowserEvent.RequestFinished, request);
     });
+    networkManagerEmitter.on(
+      NetworkManagerEvent.PreflightRequestResumed,
+      () => {
+        this.emit(NetworkManagerEvent.PreflightRequestResumed, undefined);
+      },
+    );
 
     this.#tabTargetClient.on(
       CDPSessionEvent.Swapped,

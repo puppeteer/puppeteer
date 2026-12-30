@@ -3381,7 +3381,11 @@ describe('NetworkManager', () => {
   });
 
   describe('isRequestSuspended', () => {
-    const sendRequest = (session: MockCDPSession, requestId: string) => {
+    const sendRequest = (
+      session: MockCDPSession,
+      requestId: string,
+      event: Partial<Protocol.Network.RequestWillBeSentEvent> = {},
+    ) => {
       session.emit('Network.requestWillBeSent', {
         requestId,
         loaderId: 'loader-1',
@@ -3399,6 +3403,7 @@ describe('NetworkManager', () => {
         redirectHasExtraInfo: false,
         type: 'Fetch',
         frameId: 'frame-1',
+        ...event,
       });
     };
 
@@ -3512,6 +3517,31 @@ describe('NetworkManager', () => {
       pauseRequest(session, 'request-1');
       expect(requests).toHaveLength(1);
       expect(manager.isRequestSuspended(requests[0]!.id)).toBe(true);
+    });
+
+    it('should be false for an intercepted preflight request when the request that it is sent for arrives', async () => {
+      const session = new MockCDPSession();
+      const {manager, requests} = await createManager(session);
+      await manager.setRequestInterception(true);
+      let resumedEvents = 0;
+      manager.on(NetworkManagerEvent.PreflightRequestResumed, () => {
+        resumedEvents++;
+      });
+
+      pauseRequest(session, 'request-1');
+      sendRequest(session, 'request-1', {
+        loaderId: '',
+        frameId: undefined,
+        initiator: {type: 'preflight', requestId: 'request-2'},
+      });
+      expect(requests).toHaveLength(1);
+      expect(manager.isRequestSuspended('request-1')).toBe(true);
+      expect(resumedEvents).toBe(0);
+
+      sendRequest(session, 'request-2');
+      expect(requests).toHaveLength(1);
+      expect(manager.isRequestSuspended('request-1')).toBe(false);
+      expect(resumedEvents).toBe(1);
     });
 
     it('should be true for an intercepted request without network events', async () => {

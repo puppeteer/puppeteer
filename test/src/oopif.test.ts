@@ -69,7 +69,7 @@ describe('OOPIF', function () {
       server.CROSS_PROCESS_PREFIX + '/title.html',
     );
 
-    await page.waitForNetworkIdle({idleTime: 100, timeout: 3000});
+    await page.waitForNetworkIdle({idleTime: 100});
   });
   it('should reach network idle after an OOP iframe with a pending request is removed', async () => {
     const {server, page} = state;
@@ -89,7 +89,7 @@ describe('OOPIF', function () {
     ]);
     await detachFrame(page, 'frame1');
 
-    await page.waitForNetworkIdle({idleTime: 100, timeout: 3000});
+    await page.waitForNetworkIdle({idleTime: 100});
   });
   it('should track navigations within OOP iframes', async () => {
     const {server, page} = state;

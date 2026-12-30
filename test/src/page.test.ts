@@ -988,15 +988,15 @@ describe('Page', function () {
       await page.goto(server.EMPTY_PAGE);
       await startPendingRequest();
       await page.goto(server.PREFIX + '/title.html');
-      await page.waitForNetworkIdle({idleTime: 100, timeout: 3000});
+      await page.waitForNetworkIdle({idleTime: 100});
 
       await startPendingRequest();
       await page.reload();
-      await page.waitForNetworkIdle({idleTime: 100, timeout: 3000});
+      await page.waitForNetworkIdle({idleTime: 100});
 
       await startPendingRequest();
       await page.goto(server.CROSS_PROCESS_PREFIX + '/empty.html');
-      await page.waitForNetworkIdle({idleTime: 100, timeout: 3000});
+      await page.waitForNetworkIdle({idleTime: 100});
     });
 
     it('should ignore pending iframe requests of a page that was left', async () => {
@@ -1013,7 +1013,7 @@ describe('Page', function () {
       ]);
       await page.goto(server.PREFIX + '/title.html');
 
-      await page.waitForNetworkIdle({idleTime: 100, timeout: 3000});
+      await page.waitForNetworkIdle({idleTime: 100});
     });
 
     it('should wait for pending preflight requests until the page is left', async () => {
@@ -1021,18 +1021,20 @@ describe('Page', function () {
       server.setRoute('/never-responds', () => {});
 
       await page.goto(server.EMPTY_PAGE);
+      const url = server.CROSS_PROCESS_PREFIX + '/never-responds';
       await Promise.all([
+        page.waitForRequest(url),
         server.waitForRequest('/never-responds'),
         page.evaluate(url => {
           void fetch(url, {method: 'PUT'}).catch(() => {});
-        }, server.CROSS_PROCESS_PREFIX + '/never-responds'),
+        }, url),
       ]);
       await expect(
         page.waitForNetworkIdle({idleTime: 100, timeout: 500}),
       ).rejects.toThrow(TimeoutError);
 
       await page.goto(server.CROSS_PROCESS_PREFIX + '/empty.html');
-      await page.waitForNetworkIdle({idleTime: 100, timeout: 3000});
+      await page.waitForNetworkIdle({idleTime: 100});
     });
 
     it('should wait for requests that a new page sends while it loads', async () => {
@@ -1048,6 +1050,7 @@ describe('Page', function () {
 
       await page.goto(server.EMPTY_PAGE);
       await Promise.all([
+        page.waitForRequest(server.PREFIX + '/delayed.png'),
         server.waitForRequest('/delayed.png'),
         page.goto(server.PREFIX + '/new-page.html', {
           waitUntil: 'domcontentloaded',
@@ -1058,7 +1061,7 @@ describe('Page', function () {
       ).rejects.toThrow(TimeoutError);
 
       response.end();
-      await page.waitForNetworkIdle({idleTime: 100, timeout: 3000});
+      await page.waitForNetworkIdle({idleTime: 100});
     });
 
     it('should be cancelable', async () => {

@@ -1136,7 +1136,7 @@
     "testIdPattern": "[requestinterception.test] request interception Page.setRequestInterception should reach network idle after leaving a page with an unresolved request interception",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["webDriverBiDi"],
-    "expectations": ["FAIL"],
+    "expectations": ["TIMEOUT"],
     "comment": "Neither chromium-bidi nor Firefox emits network.fetchError for a blocked request when another document replaces the one that sent it."
   },
   {
@@ -1998,7 +1998,7 @@
     "testIdPattern": "[oopif.test] OOPIF should reach network idle after an OOP iframe with a pending request navigates",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome", "webDriverBiDi"],
-    "expectations": ["FAIL"],
+    "expectations": ["TIMEOUT"],
     "comment": "chromium-bidi does not emit network.fetchError for requests that are pending when another document replaces theirs. Firefox does."
   },
   {
@@ -2054,7 +2054,7 @@
     "testIdPattern": "[page.test] Page Page.waitForNetworkIdle should ignore pending requests of a page that was left",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome", "webDriverBiDi"],
-    "expectations": ["FAIL"],
+    "expectations": ["TIMEOUT"],
     "comment": "chromium-bidi does not emit network.fetchError for requests that are pending when another document replaces theirs. Firefox does."
   },
   {
@@ -2096,7 +2096,7 @@
     "testIdPattern": "[requestinterception.test] request interception Page.setRequestInterception should wait for pending preflight requests until the page is left",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome", "webDriverBiDi"],
-    "expectations": ["FAIL"],
+    "expectations": ["TIMEOUT"],
     "comment": "chromium-bidi does not emit network.fetchError for requests that are pending when another document replaces theirs. Firefox does."
   },
   {

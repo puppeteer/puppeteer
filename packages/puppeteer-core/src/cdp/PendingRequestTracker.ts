@@ -10,7 +10,6 @@ interface PendingRequest {
   frameId?: Protocol.Page.FrameId;
   loaderId?: Protocol.Network.LoaderId;
   isNavigationRequest: boolean;
-  preflightedId?: Protocol.Network.RequestId;
 }
 
 /**
@@ -27,6 +26,14 @@ export class PendingRequestTracker {
   #active = new Map<Protocol.Network.RequestId, PendingRequest>();
   #suspended = new Map<Protocol.Network.RequestId, PendingRequest>();
   /**
+   * The IDs of the requests that the preflight requests are sent for, by the ID
+   * of the preflight request.
+   */
+  #preflightedIds = new Map<
+    Protocol.Network.RequestId,
+    Protocol.Network.RequestId
+  >();
+  /**
    * The requests that were suspended when the main frame left a document, by
    * the loader ID of this document.
    */
@@ -34,23 +41,35 @@ export class PendingRequestTracker {
     Protocol.Network.LoaderId,
     Protocol.Network.RequestId[]
   >();
+  /**
+   * The loader ID of the document in the main frame.
+   */
   #mainLoaderId: Protocol.Network.LoaderId = '';
+  /**
+   * The loader IDs of the documents in the child frames, by frame ID.
+   */
+  #childLoaderIds = new Map<Protocol.Page.FrameId, Protocol.Network.LoaderId>();
 
-  requestSent(event: Protocol.Network.RequestWillBeSentEvent): void {
+  /**
+   * Returns whether this resumes a preflight request. Chrome can report it
+   * before the request that it is sent for.
+   */
+  requestSent(event: Protocol.Network.RequestWillBeSentEvent): boolean {
     const {requestId, frameId, loaderId, type, initiator} = event;
-    // For a preflight request, this is the request that it is sent for. If it
-    // is not active, its document is not shown any more: Chrome does not always
-    // report the requests that a document sends right before it is replaced.
-    const preflightedId = initiator.requestId;
-    const isSuspended =
-      this.#suspended.has(requestId) ||
-      (preflightedId !== undefined && !this.#active.has(preflightedId));
+    if (initiator.requestId !== undefined) {
+      this.#preflightedIds.set(requestId, initiator.requestId);
+      return false;
+    }
+    const isSuspended = this.#suspended.has(requestId);
     (isSuspended ? this.#suspended : this.#active).set(requestId, {
       frameId,
       loaderId,
       isNavigationRequest: requestId === loaderId && type === 'Document',
-      preflightedId,
     });
+    return (
+      !isSuspended &&
+      Array.from(this.#preflightedIds.values()).includes(requestId)
+    );
   }
 
   /**
@@ -64,10 +83,19 @@ export class PendingRequestTracker {
   requestEnded(requestId: Protocol.Network.RequestId): void {
     this.#active.delete(requestId);
     this.#suspended.delete(requestId);
+    this.#preflightedIds.delete(requestId);
   }
 
   isSuspended(requestId: Protocol.Network.RequestId): boolean {
-    return this.#suspended.has(requestId);
+    const preflightedId = this.#preflightedIds.get(requestId);
+    if (preflightedId === undefined) {
+      return this.#suspended.has(requestId);
+    }
+    // Chrome does not report the document of a preflight request. It is the
+    // document of the request that the preflight request is sent for. If this
+    // request is not known, Chrome either reports it soon, or its document was
+    // replaced right after sending it.
+    return !this.#active.has(preflightedId);
   }
 
   /**
@@ -79,22 +107,33 @@ export class PendingRequestTracker {
     loaderId: Protocol.Network.LoaderId,
     isMainFrame: boolean,
   ): void {
+    const currentFrameLoaderId = isMainFrame
+      ? this.#mainLoaderId
+      : this.#childLoaderIds.get(frameId);
+    const lastNavigationRequest = Array.from(this.#active.values())
+      .filter(request => {
+        return request.frameId === frameId && request.isNavigationRequest;
+      })
+      .at(-1);
     const suspendedIds = this.#suspend(request => {
-      const isFromFrame = request.frameId === frameId;
+      // Only the last navigation request can be for the next document. An
+      // earlier one is still active if its document was not reported, for
+      // example if a prerendered page navigates before it is activated.
       const isNextNavigation =
-        isFromFrame &&
-        request.isNavigationRequest &&
-        request.loaderId !== this.#mainLoaderId;
+        request === lastNavigationRequest &&
+        request.loaderId !== currentFrameLoaderId;
       return (
-        (isMainFrame || isFromFrame) &&
+        (isMainFrame || request.frameId === frameId) &&
         // Requests of the new document can arrive before the navigation event.
         request.loaderId !== loaderId &&
         !isNextNavigation
       );
     });
     if (!isMainFrame) {
+      this.#childLoaderIds.set(frameId, loaderId);
       return;
     }
+    this.#childLoaderIds.clear();
     if (suspendedIds.length > 0) {
       this.#suspendedByPage.set(this.#mainLoaderId, suspendedIds);
     }
@@ -110,6 +149,7 @@ export class PendingRequestTracker {
   }
 
   frameDetached(frameId: Protocol.Page.FrameId): void {
+    this.#childLoaderIds.delete(frameId);
     this.#suspend(request => {
       return request.frameId === frameId;
     });
@@ -119,11 +159,7 @@ export class PendingRequestTracker {
     predicate: (request: PendingRequest) => boolean,
   ): Protocol.Network.RequestId[] {
     const requests = Array.from(this.#active).filter(([, request]) => {
-      // Chrome does not report the frame and the document of a preflight
-      // request. They are those of the request that it was sent for.
-      return predicate(
-        this.#active.get(request.preflightedId ?? '') ?? request,
-      );
+      return predicate(request);
     });
     return requests.map(([requestId, request]) => {
       this.#active.delete(requestId);
