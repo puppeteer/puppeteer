@@ -284,7 +284,7 @@ export class CdpPage extends Page {
     networkManagerEmitter.on(
       NetworkManagerEvent.PreflightRequestResumed,
       () => {
-        this.emit(NetworkManagerEvent.PreflightRequestResumed, undefined);
+        this.suspendedRequestsChanged$.next();
       },
     );
 

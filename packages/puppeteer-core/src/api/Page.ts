@@ -17,6 +17,7 @@ import {
   raceWith,
   ReplaySubject,
   startWith,
+  Subject,
   switchMap,
   takeUntil,
   tap,
@@ -47,7 +48,6 @@ import {
   type Handler,
 } from '../common/EventEmitter.js';
 import type {FileChooser} from '../common/FileChooser.js';
-import {NetworkManagerEvent} from '../common/NetworkManagerEvents.js';
 import type {PDFOptions} from '../common/PDFOptions.js';
 import type {RemoteException} from '../common/RemoteException.js';
 import {TimeoutSettings} from '../common/TimeoutSettings.js';
@@ -922,6 +922,14 @@ export abstract class Page extends EventEmitter<PageEvents> {
   #inflight$ = new ReplaySubject<number>(1);
 
   /**
+   * Emits when the result of `_isRequestSuspended()` changes for a pending
+   * request, except when a frame navigates or is detached.
+   *
+   * @internal
+   */
+  protected readonly suspendedRequestsChanged$ = new Subject<void>();
+
+  /**
    * @internal
    */
   logger: Logger;
@@ -965,7 +973,7 @@ export abstract class Page extends EventEmitter<PageEvents> {
       merge(
         fromEmitterEvent(this, PageEvent.FrameNavigatedNewDocument),
         fromEmitterEvent(this, PageEvent.FrameDetached),
-        fromEmitterEvent(this, NetworkManagerEvent.PreflightRequestResumed),
+        this.suspendedRequestsChanged$,
       ).pipe(
         tap(() => {
           inflight = new Set(

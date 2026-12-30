@@ -8,8 +8,6 @@ import {describe, it} from 'node:test';
 
 import expect from 'expect';
 
-import {NetworkManagerEvent} from '../common/NetworkManagerEvents.js';
-
 import type {Frame} from './Frame.js';
 import {HTTPRequest} from './HTTPRequest.js';
 import {Page, PageEvent} from './Page.js';
@@ -26,6 +24,11 @@ class MockPage extends Page {
 
   override _isRequestSuspended(requestId: string): boolean {
     return this.suspendedRequestIds.has(requestId);
+  }
+
+  resumeRequests(): void {
+    this.suspendedRequestIds.clear();
+    this.suspendedRequestsChanged$.next();
   }
 }
 
@@ -140,9 +143,13 @@ describe('Page', function () {
       page.emit(PageEvent.Request, request2);
       expect(await isIdle()).toBe(true);
 
-      page.suspendedRequestIds.clear();
-      page.emit(NetworkManagerEvent.PreflightRequestResumed, undefined);
+      const events: unknown[] = [];
+      page.on('*', type => {
+        events.push(type);
+      });
+      page.resumeRequests();
       expect(await isIdle()).toBe(false);
+      expect(events).toEqual([]);
 
       page.emit(PageEvent.RequestFinished, request1);
       page.emit(PageEvent.RequestFailed, request2);
