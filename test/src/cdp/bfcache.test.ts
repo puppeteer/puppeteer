@@ -8,7 +8,7 @@ import expect from 'expect';
 import {PageEvent} from 'puppeteer-core';
 
 import {setupSeparateTestBrowserHooks} from '../mocha-utils.js';
-import {waitEvent} from '../utils.js';
+import {attachFrame, waitEvent} from '../utils.js';
 
 describe('BFCache', function () {
   const state = setupSeparateTestBrowserHooks({
@@ -88,5 +88,49 @@ describe('BFCache', function () {
       page.goBack(),
     ]);
     expect(await worker2.evaluate('1 + 1')).toBe(2);
+  });
+
+  it('can access the OOPIFs of a page restored from bfcache', async () => {
+    const {httpsServer, page} = state;
+    page.setDefaultTimeout(3000);
+    const waitForFrames = async () => {
+      const oopif = await page.waitForFrame(frame => {
+        return frame.url().endsWith('?depth=1');
+      });
+      const nestedOopif = await page.waitForFrame(frame => {
+        return frame.url().endsWith('?depth=0');
+      });
+      return [page.mainFrame(), oopif, nestedOopif];
+    };
+    await page.goto(
+      httpsServer.PREFIX + '/cached/bfcache/nested-iframes.html?depth=2',
+    );
+    await waitForFrames();
+
+    await page.goto(httpsServer.PREFIX + '/cached/bfcache/target.html');
+    // The frames of this page should not stay in the frame tree.
+    for (const prefix of [
+      httpsServer.PREFIX,
+      httpsServer.CROSS_PROCESS_PREFIX,
+    ]) {
+      await attachFrame(page, 'frame', prefix + '/cached/bfcache/target.html');
+    }
+    expect(page.frames()).toHaveLength(3);
+
+    await Promise.all([page.waitForNavigation(), page.goBack()]);
+    const frames = await waitForFrames();
+    expect(page.frames()).toEqual(expect.arrayContaining(frames));
+    expect(page.frames()).toHaveLength(3);
+    expect(frames[1]!.parentFrame()).toBe(frames[0]);
+    expect(frames[2]!.parentFrame()).toBe(frames[1]);
+    expect(
+      await Promise.all(
+        frames.map(frame => {
+          return frame.evaluate(() => {
+            return location.search;
+          });
+        }),
+      ),
+    ).toEqual(['?depth=2', '?depth=1', '?depth=0']);
   });
 });

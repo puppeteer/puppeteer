@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<body>BFCached</body>
+<script>
+  // Nests as many iframes as the depth parameter says. Each iframe is cross-site
+  // to its parent frame.
+  window.addEventListener('DOMContentLoaded', () => {
+    const url = new URL(location.href);
+    const depth = Number(url.searchParams.get('depth'));
+    if (!depth) {
+      return;
+    }
+    url.hostname = url.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+    url.searchParams.set('depth', depth - 1);
+    const iframe = document.createElement('iframe');
+    iframe.src = url.toString();
+    document.body.appendChild(iframe);
+  }, false);
+</script>
