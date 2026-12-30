@@ -3380,7 +3380,7 @@ describe('NetworkManager', () => {
     });
   });
 
-  describe('isRequestSuspended', () => {
+  describe('suspended requests', () => {
     const sendRequest = (
       session: MockCDPSession,
       requestId: string,
@@ -3423,42 +3423,10 @@ describe('NetworkManager', () => {
       });
     };
 
-    const createManager = async (session: MockCDPSession) => {
-      const manager = createNetworkManager();
-      await manager.addClient(session);
-      manager.frameNavigated(
-        'frame-1',
-        'loader-1',
-        'http://localhost/1.html',
-        true,
-      );
-      const requests: HTTPRequest[] = [];
-      manager.on(NetworkManagerEvent.Request, (request: HTTPRequest) => {
-        requests.push(request);
-      });
-      return {manager, requests};
-    };
-
-    it('should be true until the end of a request whose page was left', async () => {
-      const session = new MockCDPSession();
-      const {manager, requests} = await createManager(session);
-      const failedRequests: HTTPRequest[] = [];
-      manager.on(NetworkManagerEvent.RequestFailed, (request: HTTPRequest) => {
-        failedRequests.push(request);
-      });
-
-      sendRequest(session, 'request-1');
-      expect(manager.isRequestSuspended('request-1')).toBe(false);
-
-      manager.frameNavigated(
-        'frame-1',
-        'loader-2',
-        'http://localhost/2.html',
-        true,
-      );
-      expect(manager.isRequestSuspended('request-1')).toBe(true);
-
-      // The end of the request is not emitted before the extra info arrives.
+    const receiveResponse = (
+      session: MockCDPSession,
+      hasExtraInfo: boolean,
+    ) => {
       session.emit('Network.responseReceived', {
         requestId: 'request-1',
         loaderId: 'loader-1',
@@ -3476,19 +3444,60 @@ describe('NetworkManager', () => {
           encodedDataLength: 0,
           securityState: 'neutral',
         },
-        hasExtraInfo: true,
+        hasExtraInfo,
         frameId: 'frame-1',
       });
-      session.emit('Network.loadingFailed', {
-        requestId: 'request-1',
-        timestamp: 0,
-        type: 'Fetch',
-        errorText: 'net::ERR_ABORTED',
-        canceled: true,
-      });
-      expect(failedRequests).toHaveLength(0);
-      expect(manager.isRequestSuspended('request-1')).toBe(true);
+    };
 
+    const showPage = (manager: NetworkManager, loaderId: string) => {
+      manager.frameNavigated(
+        'frame-1',
+        loaderId,
+        `http://localhost/${loaderId}.html`,
+        true,
+      );
+    };
+
+    /**
+     * `inFlightIds` are the requests that `Page` counts as in flight.
+     */
+    const createManager = async (session: MockCDPSession) => {
+      const manager = createNetworkManager();
+      await manager.addClient(session);
+      showPage(manager, 'loader-1');
+      const inFlightIds = new Set<string>();
+      const add = (request: HTTPRequest) => {
+        inFlightIds.add(request.id);
+      };
+      const remove = (request: HTTPRequest) => {
+        inFlightIds.delete(request.id);
+      };
+      manager.on(NetworkManagerEvent.Request, add);
+      manager.on(NetworkManagerEvent.RequestResumed, add);
+      manager.on(NetworkManagerEvent.RequestSuspended, remove);
+      manager.on(NetworkManagerEvent.RequestFinished, remove);
+      manager.on(NetworkManagerEvent.RequestFailed, remove);
+      manager.on(NetworkManagerEvent.Response, (response: HTTPResponse) => {
+        remove(response.request());
+      });
+      return {manager, inFlightIds};
+    };
+
+    it('should count a request again when its page is restored', async () => {
+      const session = new MockCDPSession();
+      const {manager, inFlightIds} = await createManager(session);
+
+      sendRequest(session, 'request-1');
+      expect(inFlightIds).toEqual(new Set(['request-1']));
+      showPage(manager, 'loader-2');
+      expect(inFlightIds).toEqual(new Set());
+      showPage(manager, 'loader-1');
+      expect(inFlightIds).toEqual(new Set(['request-1']));
+
+      // The response is not emitted before the extra info arrives.
+      receiveResponse(session, true);
+      showPage(manager, 'loader-2');
+      expect(inFlightIds).toEqual(new Set());
       session.emit('Network.responseReceivedExtraInfo', {
         requestId: 'request-1',
         blockedCookies: [],
@@ -3496,37 +3505,60 @@ describe('NetworkManager', () => {
         resourceIPAddressSpace: 'Local',
         statusCode: 200,
       });
-      expect(failedRequests).toEqual(requests);
-      expect(manager.isRequestSuspended('request-1')).toBe(false);
+      showPage(manager, 'loader-1');
+      expect(inFlightIds).toEqual(new Set());
     });
 
-    it('should be true for an intercepted request that is emitted after its page was left', async () => {
+    it('should not count a request with a response again', async () => {
       const session = new MockCDPSession();
-      const {manager, requests} = await createManager(session);
+      const {manager, inFlightIds} = await createManager(session);
+
+      sendRequest(session, 'request-1');
+      receiveResponse(session, false);
+      expect(inFlightIds).toEqual(new Set());
+
+      showPage(manager, 'loader-2');
+      showPage(manager, 'loader-1');
+      expect(inFlightIds).toEqual(new Set());
+    });
+
+    it('should only count the requests of pages that Chrome can restore again', async () => {
+      const session = new MockCDPSession();
+      const {manager, inFlightIds} = await createManager(session);
+
+      for (let i = 1; i <= 8; i++) {
+        showPage(manager, `loader-${i}`);
+        sendRequest(session, `request-${i}`, {loaderId: `loader-${i}`});
+        expect(inFlightIds).toEqual(new Set([`request-${i}`]));
+      }
+
+      // Seven pages were left, and Chrome keeps six of them.
+      showPage(manager, 'loader-2');
+      expect(inFlightIds).toEqual(new Set(['request-2']));
+      showPage(manager, 'loader-1');
+      expect(inFlightIds).toEqual(new Set());
+      showPage(manager, 'loader-2');
+      expect(inFlightIds).toEqual(new Set(['request-2']));
+    });
+
+    it('should not count an intercepted request that is emitted after its page was left', async () => {
+      const session = new MockCDPSession();
+      const {manager, inFlightIds} = await createManager(session);
       await manager.setRequestInterception(true);
 
       sendRequest(session, 'request-1');
-      manager.frameNavigated(
-        'frame-1',
-        'loader-2',
-        'http://localhost/2.html',
-        true,
-      );
-      expect(requests).toHaveLength(0);
-
+      showPage(manager, 'loader-2');
       pauseRequest(session, 'request-1');
-      expect(requests).toHaveLength(1);
-      expect(manager.isRequestSuspended(requests[0]!.id)).toBe(true);
+      expect(inFlightIds).toEqual(new Set());
+
+      showPage(manager, 'loader-1');
+      expect(inFlightIds).toEqual(new Set(['request-1']));
     });
 
-    it('should be false for an intercepted preflight request when the request that it is sent for arrives', async () => {
+    it('should count an intercepted preflight request when the request that it is sent for arrives', async () => {
       const session = new MockCDPSession();
-      const {manager, requests} = await createManager(session);
+      const {manager, inFlightIds} = await createManager(session);
       await manager.setRequestInterception(true);
-      let resumedEvents = 0;
-      manager.on(NetworkManagerEvent.PreflightRequestResumed, () => {
-        resumedEvents++;
-      });
 
       pauseRequest(session, 'request-1');
       sendRequest(session, 'request-1', {
@@ -3534,24 +3566,28 @@ describe('NetworkManager', () => {
         frameId: undefined,
         initiator: {type: 'preflight', requestId: 'request-2'},
       });
-      expect(requests).toHaveLength(1);
-      expect(manager.isRequestSuspended('request-1')).toBe(true);
-      expect(resumedEvents).toBe(0);
+      expect(inFlightIds).toEqual(new Set());
 
+      // This request is paused after the preflight request.
       sendRequest(session, 'request-2');
-      expect(requests).toHaveLength(1);
-      expect(manager.isRequestSuspended('request-1')).toBe(false);
-      expect(resumedEvents).toBe(1);
+      expect(inFlightIds).toEqual(new Set(['request-1']));
+
+      showPage(manager, 'loader-2');
+      expect(inFlightIds).toEqual(new Set());
     });
 
-    it('should be true for an intercepted request without network events', async () => {
+    it('should not count an intercepted request without network events', async () => {
       const session = new MockCDPSession();
-      const {manager, requests} = await createManager(session);
+      const {manager, inFlightIds} = await createManager(session);
       await manager.setRequestInterception(true);
+      let requests = 0;
+      manager.on(NetworkManagerEvent.Request, () => {
+        requests++;
+      });
 
       pauseRequest(session);
-      expect(requests).toHaveLength(1);
-      expect(manager.isRequestSuspended(requests[0]!.id)).toBe(true);
+      expect(requests).toBe(1);
+      expect(inFlightIds).toEqual(new Set());
     });
   });
 });

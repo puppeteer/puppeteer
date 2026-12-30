@@ -8,27 +8,23 @@ import {describe, it} from 'node:test';
 
 import expect from 'expect';
 
-import type {Frame} from './Frame.js';
 import {HTTPRequest} from './HTTPRequest.js';
 import {Page, PageEvent} from './Page.js';
 
 // @ts-expect-error no need to implement all methods
 class MockPage extends Page {
-  suspendedRequestIds = new Set<string>();
-
   constructor() {
     super(() => {
       return undefined;
     });
   }
 
-  override _isRequestSuspended(requestId: string): boolean {
-    return this.suspendedRequestIds.has(requestId);
+  suspendRequest(request: HTTPRequest): void {
+    this.suspendedRequests$.next(request);
   }
 
-  resumeRequests(): void {
-    this.suspendedRequestIds.clear();
-    this.suspendedRequestsChanged$.next();
+  resumeRequest(request: HTTPRequest): void {
+    this.resumedRequests$.next(request);
   }
 }
 
@@ -133,27 +129,27 @@ describe('Page', function () {
       };
 
       page.emit(PageEvent.Request, request1);
-      expect(await isIdle()).toBe(false);
-
-      page.suspendedRequestIds.add(request1.id);
-      page.emit(PageEvent.FrameNavigatedNewDocument, {} as Frame);
-      expect(await isIdle()).toBe(true);
-
-      page.suspendedRequestIds.add(request2.id);
       page.emit(PageEvent.Request, request2);
+      page.suspendRequest(request1);
+      expect(await isIdle()).toBe(false);
+      page.suspendRequest(request2);
       expect(await isIdle()).toBe(true);
 
       const events: unknown[] = [];
       page.on('*', type => {
         events.push(type);
       });
-      page.resumeRequests();
+      page.resumeRequest(request1);
       expect(await isIdle()).toBe(false);
+      page.suspendRequest(request1);
+      expect(await isIdle()).toBe(true);
       expect(events).toEqual([]);
 
+      // These requests are not in flight any more.
       page.emit(PageEvent.RequestFinished, request1);
       page.emit(PageEvent.RequestFailed, request2);
-      expect(await isIdle()).toBe(true);
+      page.emit(PageEvent.Request, new MockHTTPRequest('3'));
+      expect(await isIdle()).toBe(false);
     });
   });
 

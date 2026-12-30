@@ -281,12 +281,12 @@ export class CdpPage extends Page {
       this.browserContext().emit(BrowserContextEvent.RequestFinished, request);
       this.browser().emit(BrowserEvent.RequestFinished, request);
     });
-    networkManagerEmitter.on(
-      NetworkManagerEvent.PreflightRequestResumed,
-      () => {
-        this.suspendedRequestsChanged$.next();
-      },
-    );
+    networkManagerEmitter.on(NetworkManagerEvent.RequestSuspended, request => {
+      this.suspendedRequests$.next(request);
+    });
+    networkManagerEmitter.on(NetworkManagerEvent.RequestResumed, request => {
+      this.resumedRequests$.next(request);
+    });
 
     this.#tabTargetClient.on(
       CDPSessionEvent.Swapped,
@@ -761,10 +761,6 @@ export class CdpPage extends Page {
         ),
       );
     }
-  }
-
-  override _isRequestSuspended(requestId: string): boolean {
-    return this.#frameManager.networkManager.isRequestSuspended(requestId);
   }
 
   override mainFrame(): CdpFrame {

@@ -28,7 +28,7 @@ describe('PendingRequestTracker', () => {
     requestId: string,
     event: Partial<Protocol.Network.RequestWillBeSentEvent>,
   ) {
-    tracker.requestSent({
+    return tracker.requestSent({
       requestId,
       loaderId: '',
       type: 'Fetch',
@@ -90,6 +90,10 @@ describe('PendingRequestTracker', () => {
 
     leavePage(tracker);
     expect(suspendedOf(tracker, ['early', 'page-3'])).toEqual([]);
+
+    // `FrameManager` can report the same document again.
+    tracker.frameNavigated('main', 'page-2', true);
+    expect(suspendedOf(tracker, ['early', 'page-3'])).toEqual([]);
   });
 
   it('should suspend the requests of a frame that navigates or is detached', () => {
@@ -121,39 +125,74 @@ describe('PendingRequestTracker', () => {
     expect(suspendedOf(tracker, requestIds)).toEqual(requestIds);
   });
 
-  it('should suspend the navigation requests of a prerendered page that was left', () => {
+  it('should suspend the earlier navigation requests of an activated page', () => {
     const tracker = createTracker();
     sendNavigationRequest(tracker, 'prerendered', 'prerendered-1');
     // The page navigates before it is activated. Only its last document is
     // reported when it becomes the main frame.
     sendNavigationRequest(tracker, 'prerendered', 'prerendered-2');
     tracker.requestEnded('prerendered-2');
-    tracker.frameNavigated('prerendered', 'prerendered-2', true);
 
-    sendNavigationRequest(tracker, 'prerendered', 'page-2');
-    tracker.frameNavigated('prerendered', 'page-2', true);
-    expect(suspendedOf(tracker, ['prerendered-1', 'page-2'])).toEqual([
-      'prerendered-1',
-    ]);
+    tracker.frameNavigated('prerendered', 'prerendered-2', true);
+    expect(tracker.isSuspended('prerendered-1')).toBe(true);
   });
 
   it('should resume the requests of a restored page', () => {
     const tracker = createTracker();
-    sendRequest(tracker, 'removed', {frameId: 'removed', loaderId: 'iframe-2'});
-    tracker.frameDetached('removed');
     sendRequest(tracker, 'main', {frameId: 'main', loaderId: 'page-1'});
     sendRequest(tracker, 'iframe', {frameId: 'iframe', loaderId: 'iframe-1'});
+    sendRequest(tracker, 'ended', {frameId: 'main', loaderId: 'page-1'});
     leavePage(tracker);
     sendRequest(tracker, 'new', {frameId: 'main', loaderId: 'page-2'});
-    const requestIds = ['removed', 'main', 'iframe', 'new'];
-    expect(suspendedOf(tracker, requestIds)).toEqual([
-      'removed',
-      'main',
-      'iframe',
-    ]);
+    tracker.requestEnded('ended');
+    const requestIds = ['main', 'iframe', 'new'];
+    expect(suspendedOf(tracker, requestIds)).toEqual(['main', 'iframe']);
 
-    tracker.frameNavigated('main', 'page-1', true);
-    expect(suspendedOf(tracker, requestIds)).toEqual(['removed', 'new']);
+    expect(tracker.frameNavigated('main', 'page-1', true)).toEqual({
+      suspendedIds: ['new'],
+      resumedIds: ['main', 'iframe'],
+    });
+    expect(suspendedOf(tracker, requestIds)).toEqual(['new']);
+  });
+
+  it('should not resume the requests of a frame that navigated or was detached', () => {
+    const tracker = createTracker();
+    sendRequest(tracker, 'old', {frameId: 'iframe', loaderId: 'iframe-1'});
+    expect(tracker.frameNavigated('iframe', 'iframe-2', false)).toEqual({
+      suspendedIds: ['old'],
+      resumedIds: [],
+    });
+    sendRequest(tracker, 'removed', {frameId: 'iframe', loaderId: 'iframe-2'});
+    expect(tracker.frameDetached('iframe')).toEqual(['removed']);
+    sendRequest(tracker, 'main', {frameId: 'main', loaderId: 'page-1'});
+    leavePage(tracker);
+
+    const {resumedIds} = tracker.frameNavigated('main', 'page-1', true);
+    expect(resumedIds).toEqual(['main']);
+    expect(suspendedOf(tracker, ['old', 'removed', 'main'])).toEqual([
+      'old',
+      'removed',
+    ]);
+  });
+
+  it('should only resume the requests of pages that Chrome can restore', () => {
+    const tracker = new PendingRequestTracker();
+    for (let i = 1; i <= 8; i++) {
+      tracker.frameNavigated('main', `page-${i}`, true);
+      sendRequest(tracker, `request-${i}`, {
+        frameId: 'main',
+        loaderId: `page-${i}`,
+      });
+    }
+
+    // Seven pages were left, and Chrome keeps six of them.
+    const page2 = tracker.frameNavigated('main', 'page-2', true);
+    expect(page2.resumedIds).toEqual(['request-2']);
+    expect(tracker.isSuspended('request-2')).toBe(false);
+
+    const page1 = tracker.frameNavigated('main', 'page-1', true);
+    expect(page1.resumedIds).toEqual([]);
+    expect(tracker.isSuspended('request-1')).toBe(true);
   });
 
   it('should suspend a preflight request with the request that it is sent for', () => {
@@ -184,21 +223,46 @@ describe('PendingRequestTracker', () => {
 
   it('should resume a preflight request that arrives before the request that it is sent for', () => {
     const tracker = createTracker();
+    const event = {frameId: 'main', loaderId: 'page-1'};
     sendPreflightRequest(tracker, 'preflight', 'main');
     expect(tracker.isSuspended('preflight')).toBe(true);
 
-    sendRequest(tracker, 'main', {frameId: 'main', loaderId: 'page-1'});
+    expect(sendRequest(tracker, 'main', event)).toEqual(['preflight']);
     expect(tracker.isSuspended('preflight')).toBe(false);
+    // A redirect has the same request ID.
+    expect(sendRequest(tracker, 'main', event)).toEqual([]);
 
     leavePage(tracker);
     expect(tracker.isSuspended('preflight')).toBe(true);
+    const {resumedIds} = tracker.frameNavigated('main', 'page-1', true);
+    expect(resumedIds).toEqual(['main', 'preflight']);
   });
 
-  it('should forget a request that ended', () => {
+  it('should not resume an early preflight request that ended or whose page was left', () => {
     const tracker = createTracker();
-    sendRequest(tracker, 'main', {frameId: 'main', loaderId: 'page-1'});
+    const event = {frameId: 'main', loaderId: 'page-2'};
+    sendPreflightRequest(tracker, 'left', 'request-1');
     leavePage(tracker);
-    tracker.requestEnded('main');
-    expect(tracker.isSuspended('main')).toBe(false);
+    sendPreflightRequest(tracker, 'ended', 'request-2');
+    tracker.requestEnded('ended');
+
+    expect(sendRequest(tracker, 'request-1', event)).toEqual([]);
+    expect(sendRequest(tracker, 'request-2', event)).toEqual([]);
+    expect(suspendedOf(tracker, ['left', 'ended'])).toEqual(['left', 'ended']);
+  });
+
+  it('should not handle other requests with an initiator request as preflight requests', () => {
+    const tracker = createTracker();
+    sendRequest(tracker, 'ended', {frameId: 'main', loaderId: 'page-1'});
+    tracker.requestEnded('ended');
+    sendRequest(tracker, 'other', {
+      frameId: 'main',
+      loaderId: 'page-1',
+      initiator: {type: 'other', requestId: 'ended'},
+    });
+    expect(tracker.isSuspended('other')).toBe(false);
+
+    leavePage(tracker);
+    expect(tracker.isSuspended('other')).toBe(true);
   });
 });

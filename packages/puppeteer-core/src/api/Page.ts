@@ -9,6 +9,7 @@ import type {Protocol} from 'devtools-protocol';
 import {
   distinctUntilChanged,
   EMPTY,
+  filter,
   first,
   firstValueFrom,
   from,
@@ -20,7 +21,6 @@ import {
   Subject,
   switchMap,
   takeUntil,
-  tap,
   timer,
   type Observable,
 } from '../../third_party/rxjs/rxjs.js';
@@ -922,12 +922,19 @@ export abstract class Page extends EventEmitter<PageEvents> {
   #inflight$ = new ReplaySubject<number>(1);
 
   /**
-   * Emits when the result of `_isRequestSuspended()` changes for a pending
-   * request, except when a frame navigates or is detached.
+   * Emits the requests that do not count as in flight any more, although they
+   * have not ended. The browser does not report how they end.
    *
    * @internal
    */
-  protected readonly suspendedRequestsChanged$ = new Subject<void>();
+  protected readonly suspendedRequests$ = new Subject<HTTPRequest>();
+
+  /**
+   * Emits the suspended requests that count as in flight again.
+   *
+   * @internal
+   */
+  protected readonly resumedRequests$ = new Subject<HTTPRequest>();
 
   /**
    * @internal
@@ -940,19 +947,18 @@ export abstract class Page extends EventEmitter<PageEvents> {
   constructor(logger: Logger) {
     super(undefined, logger);
     this.logger = logger;
-    // The ids of the requests that have not ended, so that each event is
-    // handled in O(1) instead of being checked against every request that is
-    // still in flight.
-    const pending = new Set<string>();
-    // The ids of the pending requests that count as in flight.
-    let inflight = new Set<string>();
+    // Pending requests by id, so that each event is handled in O(1) instead of
+    // being checked against every request that is still in flight.
+    const pending = new Map<string, number>();
+    let inflight = 0;
     merge(
-      fromEmitterEvent(this, PageEvent.Request).pipe(
-        tap(({id}) => {
-          pending.add(id);
-          if (!this._isRequestSuspended(id)) {
-            inflight.add(id);
-          }
+      merge(
+        fromEmitterEvent(this, PageEvent.Request),
+        this.resumedRequests$,
+      ).pipe(
+        map(request => {
+          pending.set(request.id, (pending.get(request.id) ?? 0) + 1);
+          return ++inflight;
         }),
       ),
       merge(
@@ -963,45 +969,20 @@ export abstract class Page extends EventEmitter<PageEvents> {
             return response.request();
           }),
         ),
+        this.suspendedRequests$,
       ).pipe(
-        tap(({id}) => {
-          pending.delete(id);
-          inflight.delete(id);
+        filter(request => {
+          return pending.has(request.id);
         }),
-      ),
-      // These events can suspend and resume requests.
-      merge(
-        fromEmitterEvent(this, PageEvent.FrameNavigatedNewDocument),
-        fromEmitterEvent(this, PageEvent.FrameDetached),
-        this.suspendedRequestsChanged$,
-      ).pipe(
-        tap(() => {
-          inflight = new Set(
-            Array.from(pending).filter(id => {
-              return !this._isRequestSuspended(id);
-            }),
-          );
+        map(request => {
+          inflight -= pending.get(request.id) ?? 0;
+          pending.delete(request.id);
+          return inflight;
         }),
       ),
     )
-      .pipe(
-        map(() => {
-          return inflight.size;
-        }),
-        takeUntil(fromEmitterEvent(this, PageEvent.Close)),
-        startWith(0),
-      )
+      .pipe(takeUntil(fromEmitterEvent(this, PageEvent.Close)), startWith(0))
       .subscribe(this.#inflight$);
-  }
-
-  /**
-   * Whether the browser does not report how the pending request ends. Such a
-   * request does not count as in flight.
-   *
-   * @internal
-   */
-  _isRequestSuspended(_requestId: string): boolean {
-    return false;
   }
 
   /**

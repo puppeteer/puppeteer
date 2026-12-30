@@ -142,13 +142,6 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     this.#logger = logger;
   }
 
-  /**
-   * See {@link PendingRequestTracker}.
-   */
-  isRequestSuspended(requestId: string): boolean {
-    return this.#pendingRequestTracker.isSuspended(requestId);
-  }
-
   #canIgnoreError(error: unknown) {
     return (
       isErrorLike(error) &&
@@ -219,6 +212,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
    * and they no longer count as in flight (e.g. for `waitForNetworkIdle`).
    */
   #abortPendingWorkerRequest(requestId: string): void {
+    this.#pendingRequestTracker.requestEnded(requestId);
     const request = this.#networkEventManager.getRequest(requestId);
     if (!request) {
       // The request was never surfaced (e.g. still waiting for
@@ -476,9 +470,10 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     client: CDPSession,
     event: Protocol.Network.RequestWillBeSentEvent,
   ): void {
-    if (this.#pendingRequestTracker.requestSent(event)) {
-      this.emit(NetworkManagerEvent.PreflightRequestResumed, undefined);
-    }
+    this.#emitForRequests(
+      NetworkManagerEvent.RequestResumed,
+      this.#pendingRequestTracker.requestSent(event),
+    );
     // Request interception doesn't happen for data URLs with Network Service.
     if (
       this.#userRequestInterceptionEnabled &&
@@ -695,9 +690,6 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
   ): void {
     // If an event has no networkId it should not have any network events. We
     // still want to dispatch it for the interception by the user.
-    this.#pendingRequestTracker.requestSentWithoutNetworkEvents(
-      event.requestId,
-    );
     const frame = event.frameId
       ? this.#frameManager.frame(event.frameId)
       : null;
@@ -714,7 +706,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
       [],
       this.#logger,
     );
-    this.emit(NetworkManagerEvent.Request, request);
+    this.#emitRequest(request);
     void request.finalizeInterceptions();
   }
 
@@ -809,7 +801,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     request._fromMemoryCache = fromMemoryCache;
     this.#trackInitiator(request, event, frame, redirectChain);
     this.#networkEventManager.storeRequest(event.requestId, request);
-    this.emit(NetworkManagerEvent.Request, request);
+    this.#emitRequest(request);
     const interceptionsFinalized = request.finalizeInterceptions();
     if (loadingFailed) {
       // Emit the failure once the request's interception handlers have run,
@@ -817,6 +809,32 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
       void interceptionsFinalized.finally(() => {
         this.#emitLoadingFailed(loadingFailed.client, loadingFailed.event);
       });
+    }
+  }
+
+  #emitRequest(request: CdpHTTPRequest): void {
+    this.emit(NetworkManagerEvent.Request, request);
+    // With request interception enabled, a request can be emitted after its
+    // document was replaced.
+    if (this.#pendingRequestTracker.isSuspended(request.id)) {
+      this.emit(NetworkManagerEvent.RequestSuspended, request);
+    }
+  }
+
+  /**
+   * Skips the requests that are not emitted yet, see `#emitRequest()`.
+   */
+  #emitForRequests(
+    event:
+      | typeof NetworkManagerEvent.RequestSuspended
+      | typeof NetworkManagerEvent.RequestResumed,
+    requestIds: string[],
+  ): void {
+    for (const requestId of requestIds) {
+      const request = this.#networkEventManager.getRequest(requestId);
+      if (request) {
+        this.emit(event, request);
+      }
     }
   }
 
@@ -891,7 +909,14 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     url: string,
     isMainFrame: boolean,
   ): void {
-    this.#pendingRequestTracker.frameNavigated(frameId, loaderId, isMainFrame);
+    const {suspendedIds, resumedIds} =
+      this.#pendingRequestTracker.frameNavigated(
+        frameId,
+        loaderId,
+        isMainFrame,
+      );
+    this.#emitForRequests(NetworkManagerEvent.RequestSuspended, suspendedIds);
+    this.#emitForRequests(NetworkManagerEvent.RequestResumed, resumedIds);
     const pending = this.#pendingNavigations.get(frameId);
     if (isMainFrame) {
       for (const id of [...this.#initiatorCandidates.keys()]) {
@@ -973,7 +998,10 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
    * Forgets the requests of a detached frame.
    */
   frameDetached(frameId: string): void {
-    this.#pendingRequestTracker.frameDetached(frameId);
+    this.#emitForRequests(
+      NetworkManagerEvent.RequestSuspended,
+      this.#pendingRequestTracker.frameDetached(frameId),
+    );
     this.#dropInitiatorCandidates(frameId);
     this.#pendingNavigations.delete(frameId);
   }
@@ -1041,6 +1069,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     responseReceived: Protocol.Network.ResponseReceivedEvent,
     extraInfo: Protocol.Network.ResponseReceivedExtraInfoEvent | null,
   ): void {
+    this.#pendingRequestTracker.requestEnded(responseReceived.requestId);
     const request = this.#networkEventManager.getRequest(
       responseReceived.requestId,
     );
@@ -1162,7 +1191,6 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
 
     if (events) {
       this.#networkEventManager.forget(requestId);
-      this.#pendingRequestTracker.requestEnded(requestId);
     }
   }
 
@@ -1186,6 +1214,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     client: CDPSession,
     event: Protocol.Network.LoadingFinishedEvent,
   ): void {
+    this.#pendingRequestTracker.requestEnded(event.requestId);
     const request = this.#networkEventManager.getRequest(event.requestId);
     // For certain requestIds we never receive requestWillBeSent event.
     // @see https://crbug.com/750469
@@ -1220,6 +1249,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     client: CDPSession,
     event: Protocol.Network.LoadingFailedEvent,
   ): void {
+    this.#pendingRequestTracker.requestEnded(event.requestId);
     const request = this.#networkEventManager.getRequest(event.requestId);
     if (!request) {
       // With request interception enabled, the request is only created on
