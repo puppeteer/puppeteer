@@ -163,7 +163,6 @@ class ExtensionInstallTestBrowserLauncher extends BrowserLauncher {
   }
 }
 
-// @ts-expect-error abstract methods not needed for spawn failure test
 class SpawnFailureTestBrowserLauncher extends BrowserLauncher {
   cleanedUserDataDir = Deferred.create<string>();
 
@@ -171,12 +170,20 @@ class SpawnFailureTestBrowserLauncher extends BrowserLauncher {
     super({} as PuppeteerNode, 'chrome', logger);
   }
 
+  override async executablePath(): Promise<string> {
+    // A directory exists but cannot be executed.
+    return tmpdir();
+  }
+
+  override defaultArgs(): string[] {
+    return [];
+  }
+
   protected override async computeLaunchArguments(): Promise<ResolvedLaunchArgs> {
     return {
       isTempUserDataDir: true,
       userDataDir: '/temp/profile',
-      // A directory exists but cannot be executed.
-      executablePath: tmpdir(),
+      executablePath: await this.executablePath(),
       args: ['--remote-debugging-pipe'],
     };
   }
