@@ -8,12 +8,6 @@ import type {ChildProcess} from 'node:child_process';
 
 import type {Protocol} from 'devtools-protocol';
 
-import {
-  firstValueFrom,
-  from,
-  merge,
-  raceWith,
-} from '../../third_party/rxjs/rxjs.js';
 import type {ProtocolType} from '../common/ConnectOptions.js';
 import type {ConsoleMessage} from '../common/ConsoleMessage.js';
 import type {
@@ -25,12 +19,7 @@ import {DEBUG_PREFIXES, type Logger} from '../common/Debug.js';
 import type {DownloadBehavior} from '../common/DownloadBehavior.js';
 import {UnsupportedOperation} from '../common/Errors.js';
 import {EventEmitter, type EventType} from '../common/EventEmitter.js';
-import {
-  fromEmitterEvent,
-  filterAsync,
-  timeout,
-  fromAbortSignal,
-} from '../common/util.js';
+import {race, raceWithTimeoutAndSignal, waitForEvent} from '../util/Async.js';
 import {asyncDisposeSymbol, disposeSymbol} from '../util/disposable.js';
 import {Mutex} from '../util/Mutex.js';
 
@@ -883,15 +872,35 @@ export abstract class Browser extends EventEmitter<BrowserEvents> {
     options: WaitForTargetOptions = {},
   ): Promise<Target> {
     const {timeout: ms = 30000, signal} = options;
-    return await firstValueFrom(
-      merge(
-        fromEmitterEvent(this, BrowserEvent.TargetCreated),
-        fromEmitterEvent(this, BrowserEvent.TargetChanged),
-        from(this.targets()),
-      ).pipe(
-        filterAsync(predicate),
-        raceWith(fromAbortSignal(signal), timeout(ms)),
-      ),
+    return await raceWithTimeoutAndSignal(
+      async raceSignal => {
+        return await race(
+          [
+            s => {
+              return waitForEvent(this, BrowserEvent.TargetCreated, {
+                signal: s,
+                predicate,
+              });
+            },
+            s => {
+              return waitForEvent(this, BrowserEvent.TargetChanged, {
+                signal: s,
+                predicate,
+              });
+            },
+            ...this.targets().map(target => {
+              return async () => {
+                if (await predicate(target)) {
+                  return target;
+                }
+                return await new Promise<never>(() => {});
+              };
+            }),
+          ],
+          raceSignal,
+        );
+      },
+      {timeout: ms, signal},
     );
   }
 

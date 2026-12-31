@@ -16,13 +16,6 @@ import {
   computeExecutablePath,
 } from '@puppeteer/browsers';
 
-import {
-  firstValueFrom,
-  from,
-  mergeMap,
-  race,
-  timer,
-} from '../../third_party/rxjs/rxjs.js';
 import type {Browser, BrowserCloseCallback} from '../api/Browser.js';
 import {CdpBrowser} from '../cdp/Browser.js';
 import {Connection} from '../cdp/Connection.js';
@@ -36,6 +29,7 @@ import {
   DEFAULT_VIEWPORT,
 } from '../common/util.js';
 import type {Viewport} from '../common/Viewport.js';
+import {race, sleep} from '../util/Async.js';
 import {
   createIncrementalIdGenerator,
   type GetIdFn,
@@ -446,16 +440,15 @@ export abstract class BrowserLauncher {
     // Wait for a possible graceful shutdown. The browser can accept the
     // close command and then not exit (e.g. on Windows). Kill the browser
     // process after a timeout so that the close does not wait forever.
-    await firstValueFrom(
-      race(
-        from(browserProcess.hasClosed()),
-        timer(5000).pipe(
-          mergeMap(() => {
-            return from(browserProcess.close());
-          }),
-        ),
-      ),
-    );
+    await race([
+      () => {
+        return browserProcess.hasClosed();
+      },
+      async signal => {
+        await sleep(5000, signal);
+        await browserProcess.close();
+      },
+    ]);
   }
 
   /**

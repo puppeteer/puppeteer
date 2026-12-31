@@ -4,12 +4,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import {
-  firstValueFrom,
-  from,
-  merge,
-  raceWith,
-} from '../../third_party/rxjs/rxjs.js';
 import type {ConsoleMessage} from '../common/ConsoleMessage.js';
 import type {
   Cookie,
@@ -19,12 +13,7 @@ import type {
 } from '../common/Cookie.js';
 import {DEBUG_PREFIXES, type Logger} from '../common/Debug.js';
 import {EventEmitter, type EventType} from '../common/EventEmitter.js';
-import {
-  fromAbortSignal,
-  fromEmitterEvent,
-  filterAsync,
-  timeout,
-} from '../common/util.js';
+import {race, raceWithTimeoutAndSignal, waitForEvent} from '../util/Async.js';
 import {asyncDisposeSymbol, disposeSymbol} from '../util/disposable.js';
 
 import type {
@@ -309,15 +298,35 @@ export abstract class BrowserContext extends EventEmitter<BrowserContextEvents> 
     options: WaitForTargetOptions = {},
   ): Promise<Target> {
     const {timeout: ms = 30000, signal} = options;
-    return await firstValueFrom(
-      merge(
-        fromEmitterEvent(this, BrowserContextEvent.TargetCreated),
-        fromEmitterEvent(this, BrowserContextEvent.TargetChanged),
-        from(this.targets()),
-      ).pipe(
-        filterAsync(predicate),
-        raceWith(fromAbortSignal(signal), timeout(ms)),
-      ),
+    return await raceWithTimeoutAndSignal(
+      async raceSignal => {
+        return await race(
+          [
+            s => {
+              return waitForEvent(this, BrowserContextEvent.TargetCreated, {
+                signal: s,
+                predicate,
+              });
+            },
+            s => {
+              return waitForEvent(this, BrowserContextEvent.TargetChanged, {
+                signal: s,
+                predicate,
+              });
+            },
+            ...this.targets().map(target => {
+              return async () => {
+                if (await predicate(target)) {
+                  return target;
+                }
+                return await new Promise<never>(() => {});
+              };
+            }),
+          ],
+          raceSignal,
+        );
+      },
+      {timeout: ms, signal},
     );
   }
 
