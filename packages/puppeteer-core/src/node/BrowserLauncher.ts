@@ -3,7 +3,6 @@
  * Copyright 2017 Google Inc.
  * SPDX-License-Identifier: Apache-2.0
  */
-import {once} from 'node:events';
 import {accessSync, constants, existsSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -530,7 +529,9 @@ export abstract class BrowserLauncher {
   ): Promise<Connection> {
     // Without a pid the process failed to spawn and is about to emit `error`.
     if (browserProcess.nodeProcess.pid === undefined) {
-      const [error] = await once(browserProcess.nodeProcess, 'error');
+      const error = await new Promise<Error>(resolve => {
+        browserProcess.nodeProcess.once('error', resolve);
+      });
       throw new Error(
         `Failed to launch the browser process: ${error.message}`,
         {cause: error},
