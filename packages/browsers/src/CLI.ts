@@ -60,6 +60,7 @@ const packageVersion = '3.3.3';
  */
 export class CLI {
   #cachePath: string;
+  #pathOptionDefault?: string;
   #rl?: readline.Interface;
   #scriptName: string;
   #version: string;
@@ -107,6 +108,7 @@ export class CLI {
       };
     }
     this.#cachePath = opts.cachePath ?? process.cwd();
+    this.#pathOptionDefault = opts.cachePath;
     this.#rl = rl;
     this.#scriptName = opts.scriptName ?? '@puppeteer/browsers';
     this.#version = opts.version ?? packageVersion;
@@ -169,8 +171,13 @@ export class CLI {
     return yargs.option('path', {
       type: 'string',
       desc: 'Path to the root folder for the browser downloads and installation. If a relative path is provided, it will be resolved relative to the current working directory. The installation folder structure is compatible with the cache structure used by Puppeteer.',
-      defaultDescription: 'Current working directory',
-      ...(required ? {} : {default: process.cwd()}),
+      ...(required
+        ? {}
+        : {
+            default: this.#pathOptionDefault ?? process.cwd(),
+            defaultDescription:
+              this.#pathOptionDefault ?? 'Current working directory',
+          }),
       demandOption: required,
     });
   }
