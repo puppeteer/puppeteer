@@ -4,6 +4,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import assert from 'node:assert';
+import os from 'node:os';
+import path from 'node:path';
+
 import {launch, type Process} from '../../lib/main.js';
 
 describe('launch', () => {
@@ -32,5 +36,23 @@ describe('launch', () => {
         return browser.hasClosed();
       }),
     );
+  });
+
+  it('should call onExit and settle hasClosed() if the process fails to spawn', async () => {
+    let onExitCalls = 0;
+    const browser = launch({
+      executablePath: path.join(os.tmpdir(), 'puppeteer-missing-browser'),
+      onExit: async () => {
+        onExitCalls++;
+      },
+    });
+
+    await assert.rejects(
+      browser.waitForLineOutput(/DevTools listening on (.*)/),
+      /Failed to launch the browser process/,
+    );
+    await browser.hasClosed();
+    await browser.close();
+    assert.strictEqual(onExitCalls, 1);
   });
 });

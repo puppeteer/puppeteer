@@ -527,6 +527,16 @@ export abstract class BrowserLauncher {
       wsOptions?: WsOptions;
     },
   ): Promise<Connection> {
+    // Without a pid the process failed to spawn and is about to emit `error`.
+    if (browserProcess.nodeProcess.pid === undefined) {
+      const error = await new Promise<Error>(resolve => {
+        browserProcess.nodeProcess.once('error', resolve);
+      });
+      throw new Error(
+        `Failed to launch the browser process: ${error.message}`,
+        {cause: error},
+      );
+    }
     // stdio was assigned during start(), and the 'pipe' option there adds the
     // 4th and 5th items to stdio array
     const {3: pipeWrite, 4: pipeRead} = browserProcess.nodeProcess.stdio;

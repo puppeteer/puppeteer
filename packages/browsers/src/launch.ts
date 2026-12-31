@@ -5,7 +5,7 @@
  */
 
 import childProcess from 'node:child_process';
-import {EventEmitter} from 'node:events';
+import {errorMonitor, EventEmitter} from 'node:events';
 import {accessSync} from 'node:fs';
 import os from 'node:os';
 import readline from 'node:readline';
@@ -397,7 +397,7 @@ export class Process {
       this.#onExitHook = opts.onExit;
     }
     this.#browserProcessExiting = new Promise((resolve, reject) => {
-      this.#browserProcess.once('exit', async () => {
+      const onExit = async () => {
         this.#logger?.(`Browser process ${this.#browserProcess.pid} onExit`);
         this.#clearListeners();
         this.#exited = true;
@@ -408,6 +408,14 @@ export class Process {
           return;
         }
         resolve();
+      };
+      this.#browserProcess.once('exit', onExit);
+      // Node.js does not emit `exit` if the process failed to spawn.
+      // `errorMonitor` leaves reporting of the error to the `error` listeners.
+      (this.#browserProcess as EventEmitter).once(errorMonitor, () => {
+        if (this.#browserProcess.pid === undefined) {
+          void onExit();
+        }
       });
     });
   }
