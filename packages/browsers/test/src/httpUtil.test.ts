@@ -6,6 +6,7 @@
 
 import assert from 'node:assert';
 import {createHash} from 'node:crypto';
+import diagnosticsChannel from 'node:diagnostics_channel';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -302,6 +303,58 @@ describe('downloadFile', function () {
       },
     );
     assert.ok(!fs.existsSync(destPath));
+  });
+
+  it('rejects getText when the connection closes before the response is complete', async () => {
+    server.removeAllListeners('request');
+    server.on('request', (_req, res) => {
+      res.writeHead(200, {'Content-Length': String(testContent.length + 1)});
+      res.write(testContent, () => {
+        res.destroy();
+      });
+    });
+
+    await assert.rejects(
+      () => {
+        return getText(serverUrl);
+      },
+      (error: Error & {cause?: unknown}) => {
+        assert.strictEqual(
+          error.message,
+          `Failed to read text response from ${serverUrl}`,
+        );
+        assert.ok(error.cause instanceof Error);
+        return true;
+      },
+    );
+  });
+
+  it('rejects getText when an incomplete response closes without an error', async () => {
+    server.removeAllListeners('request');
+    server.on('request', (_req, res) => {
+      res.writeHead(200, {'Content-Length': String(testContent.length + 1)});
+      res.write(testContent);
+    });
+    const channel = 'http.client.response.finish';
+    const closeResponse = (message: unknown) => {
+      const {response} = message as {response: http.IncomingMessage};
+      response.once('data', () => {
+        // Without an argument, destroy() emits `close` but not `error`.
+        response.destroy();
+      });
+    };
+    diagnosticsChannel.subscribe(channel, closeResponse);
+
+    try {
+      await assert.rejects(
+        () => {
+          return getText(serverUrl);
+        },
+        {message: `Failed to read text response from ${serverUrl}`},
+      );
+    } finally {
+      diagnosticsChannel.unsubscribe(channel, closeResponse);
+    }
   });
 
   it('closes the response when writing the file fails', async () => {
