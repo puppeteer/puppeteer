@@ -3459,4 +3459,192 @@ describe('NetworkManager', () => {
       ]);
     });
   });
+
+  describe('navigations served from the prefetch cache (github.com/puppeteer/puppeteer/issues/16074)', () => {
+    const response = (
+      url: string,
+      status: number,
+      fromPrefetchCache: boolean,
+    ): Protocol.Network.Response => {
+      return {
+        url,
+        status,
+        statusText: status === 302 ? 'Found' : 'OK',
+        headers: status === 302 ? {location: '/about/'} : {},
+        charset: 'utf-8',
+        mimeType: 'text/html',
+        connectionReused: false,
+        connectionId: 1,
+        remoteIPAddress: '127.0.0.1',
+        remotePort: 8080,
+        fromDiskCache: false,
+        fromServiceWorker: false,
+        fromPrefetchCache,
+        encodedDataLength: 10,
+        protocol: 'http/1.1',
+        securityState: 'secure',
+      };
+    };
+    const requestWillBeSent = (
+      requestId: string,
+      url: string,
+      redirectResponse?: Protocol.Network.Response,
+    ): Protocol.Network.RequestWillBeSentEvent => {
+      return {
+        requestId,
+        loaderId: 'loader',
+        documentURL: url,
+        request: {
+          url,
+          method: 'GET',
+          headers: {},
+          mixedContentType: 'none',
+          initialPriority: 'VeryHigh',
+          referrerPolicy: 'strict-origin-when-cross-origin',
+        },
+        timestamp: 1,
+        wallTime: 1,
+        initiator: {type: 'other'},
+        redirectHasExtraInfo: redirectResponse !== undefined,
+        ...(redirectResponse ? {redirectResponse} : {}),
+        type: 'Document',
+        frameId: 'frame',
+        hasUserGesture: true,
+      };
+    };
+
+    it('should emit the response when Chrome sends no extra info for it', async () => {
+      const mockCDPSession = new MockCDPSession();
+      const manager = createNetworkManager();
+      await manager.addClient(mockCDPSession);
+
+      const responses: HTTPResponse[] = [];
+      const finished: HTTPRequest[] = [];
+      manager.on(NetworkManagerEvent.Response, (response: HTTPResponse) => {
+        responses.push(response);
+      });
+      manager.on(
+        NetworkManagerEvent.RequestFinished,
+        (request: HTTPRequest) => {
+          finished.push(request);
+        },
+      );
+
+      mockCDPSession.emit(
+        'Network.requestWillBeSent',
+        requestWillBeSent('nav', 'http://localhost:8080/about/'),
+      );
+      mockCDPSession.emit('Network.responseReceived', {
+        requestId: 'nav',
+        loaderId: 'loader',
+        timestamp: 2,
+        type: 'Document',
+        response: response('http://localhost:8080/about/', 200, true),
+        hasExtraInfo: true,
+        frameId: 'frame',
+      });
+      mockCDPSession.emit('Network.loadingFinished', {
+        requestId: 'nav',
+        timestamp: 3,
+        encodedDataLength: 10,
+      });
+
+      expect(responses).toHaveLength(1);
+      expect(responses[0]!.status()).toBe(200);
+      expect(finished).toHaveLength(1);
+    });
+
+    it('should emit a redirect response when Chrome sends no extra info for it', async () => {
+      const mockCDPSession = new MockCDPSession();
+      const manager = createNetworkManager();
+      await manager.addClient(mockCDPSession);
+
+      const responses: HTTPResponse[] = [];
+      const finished: HTTPRequest[] = [];
+      manager.on(NetworkManagerEvent.Response, (response: HTTPResponse) => {
+        responses.push(response);
+      });
+      manager.on(
+        NetworkManagerEvent.RequestFinished,
+        (request: HTTPRequest) => {
+          finished.push(request);
+        },
+      );
+
+      mockCDPSession.emit(
+        'Network.requestWillBeSent',
+        requestWillBeSent('nav', 'http://localhost:8080/redir/'),
+      );
+      // The redirect response of a prefetched navigation is not marked as
+      // served from the prefetch cache, and its extra info never arrives.
+      mockCDPSession.emit(
+        'Network.requestWillBeSent',
+        requestWillBeSent(
+          'nav',
+          'http://localhost:8080/about/',
+          response('http://localhost:8080/redir/', 302, false),
+        ),
+      );
+      mockCDPSession.emit('Network.responseReceived', {
+        requestId: 'nav',
+        loaderId: 'loader',
+        timestamp: 2,
+        type: 'Document',
+        response: response('http://localhost:8080/about/', 200, true),
+        hasExtraInfo: true,
+        frameId: 'frame',
+      });
+      mockCDPSession.emit('Network.loadingFinished', {
+        requestId: 'nav',
+        timestamp: 3,
+        encodedDataLength: 10,
+      });
+
+      expect(
+        responses.map(response => {
+          return [response.url(), response.status()];
+        }),
+      ).toEqual([
+        ['http://localhost:8080/redir/', 302],
+        ['http://localhost:8080/about/', 200],
+      ]);
+      expect(finished).toHaveLength(2);
+    });
+
+    it('should still wait for the extra info of a prefetch request', async () => {
+      const mockCDPSession = new MockCDPSession();
+      const manager = createNetworkManager();
+      await manager.addClient(mockCDPSession);
+
+      const responses: HTTPResponse[] = [];
+      manager.on(NetworkManagerEvent.Response, (response: HTTPResponse) => {
+        responses.push(response);
+      });
+
+      mockCDPSession.emit('Network.requestWillBeSent', {
+        ...requestWillBeSent('prefetch', 'http://localhost:8080/about/'),
+        type: 'Prefetch',
+      });
+      mockCDPSession.emit('Network.responseReceived', {
+        requestId: 'prefetch',
+        loaderId: 'loader',
+        timestamp: 2,
+        type: 'Prefetch',
+        response: response('http://localhost:8080/about/', 200, true),
+        hasExtraInfo: true,
+        frameId: 'frame',
+      });
+      expect(responses).toHaveLength(0);
+
+      mockCDPSession.emit('Network.responseReceivedExtraInfo', {
+        requestId: 'prefetch',
+        blockedCookies: [],
+        headers: {'x-extra': 'yes'},
+        resourceIPAddressSpace: 'Local',
+        statusCode: 200,
+      });
+      expect(responses).toHaveLength(1);
+      expect(responses[0]!.headers()['x-extra']).toBe('yes');
+    });
+  });
 });

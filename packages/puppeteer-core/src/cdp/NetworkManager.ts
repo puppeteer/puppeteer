@@ -722,6 +722,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     fetchRequestId?: FetchRequestId,
     fetchClient = client,
     fromMemoryCache = false,
+    redirectExtraInfoMissing = false,
   ): void {
     // With request interception enabled, Network.loadingFailed may have
     // arrived before the Fetch.requestPaused that created this request.
@@ -744,7 +745,7 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
       // also wait to emit this Request too because it should come after the
       // response/requestfinished.
       let redirectResponseExtraInfo = null;
-      if (event.redirectHasExtraInfo) {
+      if (event.redirectHasExtraInfo && !redirectExtraInfoMissing) {
         redirectResponseExtraInfo = this.#networkEventManager
           .responseExtraInfo(event.requestId)
           .shift();
@@ -1077,9 +1078,39 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     client: CDPSession,
     event: Protocol.Network.ResponseReceivedEvent,
   ): void {
+    // A navigation served from the prefetch cache reports `hasExtraInfo`, but
+    // Chrome never sends the matching Network.responseReceivedExtraInfo, and
+    // none for its redirects either. Waiting for it would stall the response
+    // and `waitForNavigation()`. See
+    // https://github.com/puppeteer/puppeteer/issues/16074.
+    const fromPrefetchCache =
+      event.type === 'Document' && event.response.fromPrefetchCache;
+    if (fromPrefetchCache) {
+      let redirectInfo = this.#networkEventManager.takeQueuedRedirectInfo(
+        event.requestId,
+      );
+      while (redirectInfo) {
+        this.#onRequest(
+          redirectInfo.client,
+          redirectInfo.event,
+          redirectInfo.fetchRequestId,
+          redirectInfo.fetchClient,
+          false,
+          true,
+        );
+        redirectInfo = this.#networkEventManager.takeQueuedRedirectInfo(
+          event.requestId,
+        );
+      }
+    }
     const request = this.#networkEventManager.getRequest(event.requestId);
     let extraInfo = null;
-    if (request && !request._fromMemoryCache && event.hasExtraInfo) {
+    if (
+      request &&
+      !request._fromMemoryCache &&
+      event.hasExtraInfo &&
+      !fromPrefetchCache
+    ) {
       extraInfo = this.#networkEventManager
         .responseExtraInfo(event.requestId)
         .shift();
