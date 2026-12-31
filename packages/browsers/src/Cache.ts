@@ -181,6 +181,13 @@ export class Cache {
     buildId: string,
     executablePath: string,
   ): void {
+    // Fail at install time rather than persisting a path that
+    // computeExecutablePath would later reject (or, previously, follow
+    // outside the installation directory).
+    resolveStoredExecutablePath(
+      this.installationDir(browser, platform, buildId),
+      executablePath,
+    );
     const metadata = this.readMetadata(browser);
     if (!metadata.executablePaths) {
       metadata.executablePaths = {};
@@ -320,9 +327,13 @@ export class Cache {
       platform,
       buildId,
     );
-    if (storedExecutablePath) {
-      // The metadata contains a resolved relative path from the installation dir
-      return path.join(installationDir, storedExecutablePath);
+    if (storedExecutablePath !== null) {
+      // The metadata contains a relative path from the installation dir.
+      // It comes from a provider / the on-disk .metadata file, so do not
+      // follow it outside the installation directory: browserRoot() and
+      // installationDir() already reject traversal in their components,
+      // and the stored executable path must not bypass that containment.
+      return resolveStoredExecutablePath(installationDir, storedExecutablePath);
     }
 
     return path.join(
@@ -330,6 +341,45 @@ export class Cache {
       executablePathByBrowser[options.browser](platform, buildId),
     );
   }
+}
+
+/**
+ * Resolves a stored (provider-supplied / .metadata) executable path against
+ * its installation directory, rejecting anything that is not a non-empty
+ * relative path contained in that directory.
+ */
+function resolveStoredExecutablePath(
+  installationDir: string,
+  storedExecutablePath: string,
+): string {
+  const resolved =
+    typeof storedExecutablePath === 'string' && storedExecutablePath
+      ? path.resolve(installationDir, storedExecutablePath)
+      : '';
+  const relative = resolved
+    ? path.relative(path.resolve(installationDir), resolved)
+    : '';
+  if (
+    !resolved ||
+    path.isAbsolute(storedExecutablePath) ||
+    // A Windows absolute path is not absolute on POSIX (and vice versa the
+    // metadata may have been written on another platform); reject both.
+    path.win32.isAbsolute(storedExecutablePath) ||
+    !relative ||
+    relative === '..' ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  ) {
+    throw new Error(
+      `Invalid executablePath: ${storedExecutablePath}. ` +
+        `Expected a relative path inside ${installationDir}.`,
+    );
+  }
+  // Join onto the (possibly relative) installationDir rather than
+  // returning the resolved absolute path, so a relative Cache root
+  // stays relative, consistent with installationDir and the default
+  // computeExecutablePath branch.
+  return path.join(installationDir, relative);
 }
 
 function parseFolderPath(

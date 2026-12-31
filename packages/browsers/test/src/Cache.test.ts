@@ -144,4 +144,139 @@ describe('Cache', () => {
       fs.rmSync(siblingDir, {recursive: true, force: true});
     }
   });
+
+  it('rejects a stored executablePath that escapes the installation dir', () => {
+    for (const executablePath of [
+      '../../../../tmp/evil-binary',
+      '../linux-999/evil',
+      '/tmp/evil-binary',
+      '',
+      '.',
+    ]) {
+      cache.writeMetadata(Browser.CHROME, {
+        aliases: {},
+        executablePaths: {'linux-123': executablePath},
+      });
+      assert.throws(() => {
+        cache.computeExecutablePath({
+          browser: Browser.CHROME,
+          platform: BrowserPlatform.LINUX,
+          buildId: '123',
+        });
+      }, /Invalid executablePath/);
+      assert.throws(() => {
+        cache.writeExecutablePath(
+          Browser.CHROME,
+          BrowserPlatform.LINUX,
+          '123',
+          executablePath,
+        );
+      }, /Invalid executablePath/);
+    }
+  });
+
+  it('rejects Windows absolute stored executablePaths', () => {
+    for (const executablePath of [
+      'C:\\evil\\chrome.exe',
+      'C:/evil/chrome.exe',
+      '\\\\server\\share\\chrome.exe',
+    ]) {
+      cache.writeMetadata(Browser.CHROME, {
+        aliases: {},
+        executablePaths: {'linux-123': executablePath},
+      });
+      assert.throws(() => {
+        cache.computeExecutablePath({
+          browser: Browser.CHROME,
+          platform: BrowserPlatform.LINUX,
+          buildId: '123',
+        });
+      }, /Invalid executablePath/);
+      assert.throws(() => {
+        cache.writeExecutablePath(
+          Browser.CHROME,
+          BrowserPlatform.LINUX,
+          '123',
+          executablePath,
+        );
+      }, /Invalid executablePath/);
+    }
+  });
+
+  it('rejects non-string stored executablePaths', () => {
+    for (const executablePath of [123, true, {path: 'chrome'}]) {
+      cache.writeMetadata(Browser.CHROME, {
+        aliases: {},
+        executablePaths: {
+          'linux-123': executablePath as unknown as string,
+        },
+      });
+      assert.throws(() => {
+        cache.computeExecutablePath({
+          browser: Browser.CHROME,
+          platform: BrowserPlatform.LINUX,
+          buildId: '123',
+        });
+      }, /Invalid executablePath/);
+      assert.throws(() => {
+        cache.writeExecutablePath(
+          Browser.CHROME,
+          BrowserPlatform.LINUX,
+          '123',
+          executablePath as unknown as string,
+        );
+      }, /Invalid executablePath/);
+    }
+  });
+
+  it('preserves a relative Cache root in the resolved executablePath', () => {
+    const relativeRoot = path.relative(process.cwd(), tmpDir);
+    assert.strictEqual(path.isAbsolute(relativeRoot), false);
+    const relativeCache = new Cache(relativeRoot);
+    relativeCache.writeExecutablePath(
+      Browser.CHROME,
+      BrowserPlatform.LINUX,
+      '123',
+      path.join('chrome-linux', 'chrome'),
+    );
+    const executablePath = relativeCache.computeExecutablePath({
+      browser: Browser.CHROME,
+      platform: BrowserPlatform.LINUX,
+      buildId: '123',
+    });
+    assert.strictEqual(path.isAbsolute(executablePath), false);
+    assert.strictEqual(
+      executablePath,
+      path.join(
+        relativeCache.installationDir(
+          Browser.CHROME,
+          BrowserPlatform.LINUX,
+          '123',
+        ),
+        'chrome-linux',
+        'chrome',
+      ),
+    );
+  });
+
+  it('resolves a stored executablePath inside the installation dir', () => {
+    cache.writeExecutablePath(
+      Browser.CHROME,
+      BrowserPlatform.LINUX,
+      '123',
+      path.join('chrome-linux', 'chrome'),
+    );
+    assert.strictEqual(
+      cache.computeExecutablePath({
+        browser: Browser.CHROME,
+        platform: BrowserPlatform.LINUX,
+        buildId: '123',
+      }),
+      path.join(
+        cache.installationDir(Browser.CHROME, BrowserPlatform.LINUX, '123'),
+        'chrome-linux',
+        'chrome',
+      ),
+    );
+  });
 });
