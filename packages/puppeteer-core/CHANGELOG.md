@@ -1,5 +1,72 @@
 # Changelog
 
+## [26.4.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-core-v26.3.0...puppeteer-core-v26.4.0) (2026-12-31)
+
+
+### 🎉 Features
+
+* add HTTPRequest.initiatorRequest() ([#15996](https://github.com/puppeteer/puppeteer/issues/15996)) ([417b529](https://github.com/puppeteer/puppeteer/commit/417b529947ce9bdb911830a834c136fe758a3897))
+* **coverage:** add an option to skip retrieving script sources ([#15953](https://github.com/puppeteer/puppeteer/issues/15953)) ([c4511b2](https://github.com/puppeteer/puppeteer/commit/c4511b2c7ac3e483a3890411e7646cb6cbf1bf21))
+* **elementhandle:** throw ElementCoveredError when the click point is covered ([#15966](https://github.com/puppeteer/puppeteer/issues/15966)) ([fb2231a](https://github.com/puppeteer/puppeteer/commit/fb2231a3307714222a715f46bf3a16f7aed48e6c))
+
+
+### 🛠️ Fixes
+
+* **accessibility:** take snapshots after a prerendered page activates ([#16053](https://github.com/puppeteer/puppeteer/issues/16053)) ([78c2829](https://github.com/puppeteer/puppeteer/commit/78c2829640f6e3866dc343cc4bd6de249ef63438))
+* account for scaled iframes in clickablePoint and boundingBox ([#15893](https://github.com/puppeteer/puppeteer/issues/15893)) ([bc9321a](https://github.com/puppeteer/puppeteer/commit/bc9321a7792c9e86fe25178d437cbc4a82f339c1))
+* address flaky BiDi navigation and CI tests ([#16096](https://github.com/puppeteer/puppeteer/issues/16096)) ([d567843](https://github.com/puppeteer/puppeteer/commit/d56784316759c04c0d989a9bea9a536d8bb8471c))
+* allow overwrite: false in page.record() and page.screencast() ([#15914](https://github.com/puppeteer/puppeteer/issues/15914)) ([8b83d9f](https://github.com/puppeteer/puppeteer/commit/8b83d9f841d21cbc4ac8ade56b6d83022d63b650))
+* **bidi:** do not modify the userAgentMetadata passed to page.setUserAgent() ([#16065](https://github.com/puppeteer/puppeteer/issues/16065)) ([4060455](https://github.com/puppeteer/puppeteer/commit/4060455cace7b9578701563c47301327718101bd))
+* **bidi:** keep the URL when a navigation does not commit ([#16013](https://github.com/puppeteer/puppeteer/issues/16013)) ([4dd433c](https://github.com/puppeteer/puppeteer/commit/4dd433c06c7fbb792f6798cfbaa32efcbd4563b9))
+* **bidi:** support Node 22 when launching Chrome with WebDriver BiDi ([#16091](https://github.com/puppeteer/puppeteer/issues/16091)) ([a504885](https://github.com/puppeteer/puppeteer/commit/a504885e32aa32e57b2bd21ec03cd09d4369651c))
+* **cdp:** add preload scripts again when a frame gets a new session ([#16050](https://github.com/puppeteer/puppeteer/issues/16050)) ([af96aa6](https://github.com/puppeteer/puppeteer/commit/af96aa6ca4908e878da9a1108d3eb786608368c1))
+* **cdp:** delete partitioned cookies on pages with a subdomain ([#16089](https://github.com/puppeteer/puppeteer/issues/16089)) ([9fbe8f2](https://github.com/puppeteer/puppeteer/commit/9fbe8f27fd76476de947ec01bdd963623b010581))
+* **cdp:** do not include stack frames in the message of page errors ([#16056](https://github.com/puppeteer/puppeteer/issues/16056)) ([08e1a25](https://github.com/puppeteer/puppeteer/commit/08e1a25d34ee4d17acde54be61b34b57ffcb40da))
+* **cdp:** move the mouse when steps is zero or negative ([#16047](https://github.com/puppeteer/puppeteer/issues/16047)) ([61c4254](https://github.com/puppeteer/puppeteer/commit/61c42544a6f5a783d14f502ffea25fec96437cf3))
+* **cdp:** refresh the frame tree on prerender activation ([#15981](https://github.com/puppeteer/puppeteer/issues/15981)) ([8da8fc8](https://github.com/puppeteer/puppeteer/commit/8da8fc8a31b318dedb21b916d4bbf2d70fec1af2))
+* **cdp:** retain disallowed service workers on connect with network restrictions ([#15912](https://github.com/puppeteer/puppeteer/issues/15912)) ([a1509b4](https://github.com/puppeteer/puppeteer/commit/a1509b40efd08acdebfade77f76180c1695ad6e2))
+* **cdp:** return after Fetch.continueRequest when interception is off ([#16044](https://github.com/puppeteer/puppeteer/issues/16044)) ([4cfaace](https://github.com/puppeteer/puppeteer/commit/4cfaace93cd37e45aab68421e0c6773828fe196d))
+* **cdp:** settle pending response bodies when a CDP session disconnects ([#16087](https://github.com/puppeteer/puppeteer/issues/16087)) ([1291795](https://github.com/puppeteer/puppeteer/commit/1291795a789a5cb17a6968d0f3b381fe3365c707))
+* **cdp:** throw when mouse.drag() is called without drag interception ([#15938](https://github.com/puppeteer/puppeteer/issues/15938)) ([23abb78](https://github.com/puppeteer/puppeteer/commit/23abb7866dd83161229ad5128db2ac5be28fa778))
+* close the WebSocket when puppeteer.connect fails during setup ([#16079](https://github.com/puppeteer/puppeteer/issues/16079)) ([30f83eb](https://github.com/puppeteer/puppeteer/commit/30f83eb2450dbb86c56dbbd5c1cfef92b4df7037))
+* **elementhandle:** allow focusing SVG elements ([#16022](https://github.com/puppeteer/puppeteer/issues/16022)) ([5a7482d](https://github.com/puppeteer/puppeteer/commit/5a7482de7b08a8dd3b39f1b518faabd8b9aed256))
+* **elementhandle:** keep fractional padding, borders and margins in positions ([#16066](https://github.com/puppeteer/puppeteer/issues/16066)) ([9ac73b5](https://github.com/puppeteer/puppeteer/commit/9ac73b5b875bbe7c47f3705346dc5d1efb40d119))
+* **elementhandle:** report why an element is not clickable ([#16020](https://github.com/puppeteer/puppeteer/issues/16020)) ([b357be9](https://github.com/puppeteer/puppeteer/commit/b357be9576481a091673dc4ce493ef73695a94c1))
+* improve selector parsing by replacing parsel-js with custom P-selector parser ([#16005](https://github.com/puppeteer/puppeteer/issues/16005)) ([58e9f61](https://github.com/puppeteer/puppeteer/commit/58e9f614bb3ebd8219d2df925a459456484f6cf6))
+* **injected:** apply compound P selectors to direct children of shadow roots ([#16029](https://github.com/puppeteer/puppeteer/issues/16029)) ([78ade10](https://github.com/puppeteer/puppeteer/commit/78ade1060a73277fb3118670833e74db796560ac))
+* **injected:** detect in-place text changes in mutation polling ([#16064](https://github.com/puppeteer/puppeteer/issues/16064)) ([6422f84](https://github.com/puppeteer/puppeteer/commit/6422f848bfe0771cdfc2592a1297fd90336335ac))
+* keep header and footer blank for empty templates ([#16019](https://github.com/puppeteer/puppeteer/issues/16019)) ([456dd06](https://github.com/puppeteer/puppeteer/commit/456dd06f374afeff5058229a8e50bc0b7e412d6e))
+* list page frames in call order with the right lines in evaluation errors ([#16076](https://github.com/puppeteer/puppeteer/issues/16076)) ([6dbf009](https://github.com/puppeteer/puppeteer/commit/6dbf00952d4377a013793cb5bd5de9a14b492cef))
+* **locators:** keep the handle of ElementHandle.asLocator on retries ([#16007](https://github.com/puppeteer/puppeteer/issues/16007)) ([0190719](https://github.com/puppeteer/puppeteer/commit/01907193ebf8c5eac98c229746f92e7342c0af8a))
+* **locators:** type the whole value into pre-filled contenteditable elements ([#16032](https://github.com/puppeteer/puppeteer/issues/16032)) ([d9da6f3](https://github.com/puppeteer/puppeteer/commit/d9da6f3e324f893a9abfb547c54d68e11c3a21a1))
+* **locators:** wait for controls disabled by a fieldset ([#16017](https://github.com/puppeteer/puppeteer/issues/16017)) ([0545e31](https://github.com/puppeteer/puppeteer/commit/0545e3129b87c9b8d77238750e04a26b6bbb78e8))
+* make exported enums usable with isolatedModules ([#16088](https://github.com/puppeteer/puppeteer/issues/16088)) ([bc18087](https://github.com/puppeteer/puppeteer/commit/bc1808743f8965836e921d273124253167a4e435))
+* preserve caller-provided abort reason causes ([#16046](https://github.com/puppeteer/puppeteer/issues/16046)) ([c71b123](https://github.com/puppeteer/puppeteer/commit/c71b1235a2d2f19acf93928496709c28b26e23b0))
+* reject addScriptTag when inline scripts are blocked ([#15742](https://github.com/puppeteer/puppeteer/issues/15742)) ([765efa2](https://github.com/puppeteer/puppeteer/commit/765efa2884c2318392886779d693fef245f29462))
+* remove abort listeners after the file chooser and device prompt waits settle ([#16041](https://github.com/puppeteer/puppeteer/issues/16041)) ([8b4f5d0](https://github.com/puppeteer/puppeteer/commit/8b4f5d0df982629d1ecb25319a508e16eacaa4df))
+* remove once() listeners before invoking and return their result ([#15890](https://github.com/puppeteer/puppeteer/issues/15890)) ([1e7cc76](https://github.com/puppeteer/puppeteer/commit/1e7cc7604c7741ddb066ed9891f8ee920d0ac042))
+* report the launch error on Windows when no other browser is running ([#16048](https://github.com/puppeteer/puppeteer/issues/16048)) ([ef3060b](https://github.com/puppeteer/puppeteer/commit/ef3060bdd861670adee7865d850c4915f7e01f0f))
+* respect clip scale in element and viewport screenshots ([#16063](https://github.com/puppeteer/puppeteer/issues/16063)) ([38201be](https://github.com/puppeteer/puppeteer/commit/38201be9d89a91b118527099407903fcb345f70e))
+* roll to Firefox 162.0.1 ([#15986](https://github.com/puppeteer/puppeteer/issues/15986)) ([d1e9e7a](https://github.com/puppeteer/puppeteer/commit/d1e9e7ae40b559565b40a0c95a5bbacd5c13e4c8))
+* roll to Firefox 162.0.2 ([#16028](https://github.com/puppeteer/puppeteer/issues/16028)) ([837f141](https://github.com/puppeteer/puppeteer/commit/837f141ce57005d0f48dd39934d58b2006db835a))
+* support non-element values and updated timeouts in Locator.filter ([#15854](https://github.com/puppeteer/puppeteer/issues/15854)) ([ed3800f](https://github.com/puppeteer/puppeteer/commit/ed3800ff36c1854ccef5a111e91d3291b2d3fc02))
+* use the viewport size of quirks mode documents for clickable boxes ([#15980](https://github.com/puppeteer/puppeteer/issues/15980)) ([a99e07d](https://github.com/puppeteer/puppeteer/commit/a99e07d08d128fb94999903217df4742d22af71e))
+* wait for initial navigation in Target.load() ([#16006](https://github.com/puppeteer/puppeteer/issues/16006)) ([ad0421b](https://github.com/puppeteer/puppeteer/commit/ad0421b19c537f00b9867b5837d61876a21778e2))
+
+
+### 🏗️ Refactor
+
+* **bidi:** bundle and vendor chromium-bidi in third_party ([#16078](https://github.com/puppeteer/puppeteer/issues/16078)) ([0dcd37e](https://github.com/puppeteer/puppeteer/commit/0dcd37e03a4cbe265a8cc49c30caf14070eb30b4))
+* extract supported browsers from tags and remove pre-release ([#16025](https://github.com/puppeteer/puppeteer/issues/16025)) ([32331bf](https://github.com/puppeteer/puppeteer/commit/32331bf870e5777ad4a3e4b1dfeda0dee5c72476))
+* replace mitt with built-in EventEmitter ([#16083](https://github.com/puppeteer/puppeteer/issues/16083)) ([56aa2b1](https://github.com/puppeteer/puppeteer/commit/56aa2b1ee539b1b5d519e9dbc373f369bb82f8e3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @puppeteer/browsers bumped from 3.3.3 to 3.3.4
+
 ## [26.3.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-core-v26.2.0...puppeteer-core-v26.3.0) (2026-12-17)
 
 

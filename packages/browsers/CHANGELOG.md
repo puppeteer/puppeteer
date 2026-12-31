@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.3.4](https://github.com/puppeteer/puppeteer/compare/browsers-v3.3.3...browsers-v3.3.4) (2026-12-31)
+
+
+### 🛠️ Fixes
+
+* address flaky BiDi navigation and CI tests ([#16096](https://github.com/puppeteer/puppeteer/issues/16096)) ([d567843](https://github.com/puppeteer/puppeteer/commit/d56784316759c04c0d989a9bea9a536d8bb8471c))
+* **browsers:** close all browsers when the Node process exits ([#16061](https://github.com/puppeteer/puppeteer/issues/16061)) ([f94d8e7](https://github.com/puppeteer/puppeteer/commit/f94d8e7efac6dde3301b423b435f1a07b56b4a05))
+* **browsers:** do not expand replacement patterns in install --format ([#16008](https://github.com/puppeteer/puppeteer/issues/16008)) ([1b0f121](https://github.com/puppeteer/puppeteer/commit/1b0f121cf32e274f5a361d1b4f2be754aadd216e))
+* **browsers:** list cached builds with hyphens in their IDs ([#16081](https://github.com/puppeteer/puppeteer/issues/16081)) ([c60537d](https://github.com/puppeteer/puppeteer/commit/c60537d00e32ee6065d1aa212ae1f6a9dc504875))
+* **browsers:** use the configured downloadBaseUrl in the install command ([#16051](https://github.com/puppeteer/puppeteer/issues/16051)) ([189b479](https://github.com/puppeteer/puppeteer/commit/189b47945dfbb6d09a574ebcb862304e8ce1118d))
+
+
+### 📄 Documentation
+
+* fix the file upload and custom provider samples ([#16084](https://github.com/puppeteer/puppeteer/issues/16084)) ([7607e66](https://github.com/puppeteer/puppeteer/commit/7607e662e3144f1578a4fc3b0b6b2d5ffc010871))
+
 ## [3.3.3](https://github.com/puppeteer/puppeteer/compare/browsers-v3.3.2...browsers-v3.3.3) (2026-12-15)
 
 
