@@ -229,6 +229,27 @@ export class Cache {
     });
   }
 
+  /**
+   * @internal
+   */
+  #isInstalledOnOtherPlatform(
+    browser: Browser,
+    platform: BrowserPlatform,
+    buildId: string,
+  ): boolean {
+    for (const other of Object.values(BrowserPlatform)) {
+      if (other === platform) {
+        continue;
+      }
+      const dir = this.installationDir(browser, other, buildId);
+      const stats = fs.statSync(dir, {throwIfNoEntry: false});
+      if (stats?.isDirectory()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   uninstall(
     browser: Browser,
     platform: BrowserPlatform,
@@ -237,10 +258,16 @@ export class Cache {
     const installationDir = this.installationDir(browser, platform, buildId);
     const metadata = this.readMetadata(browser);
     let changed = false;
-    for (const alias of Object.keys(metadata.aliases)) {
-      if (metadata.aliases[alias] === buildId) {
-        delete metadata.aliases[alias];
-        changed = true;
+    // Aliases are shared by all platforms that have this build installed.
+    if (
+      Object.values(metadata.aliases).includes(buildId) &&
+      !this.#isInstalledOnOtherPlatform(browser, platform, buildId)
+    ) {
+      for (const alias of Object.keys(metadata.aliases)) {
+        if (metadata.aliases[alias] === buildId) {
+          delete metadata.aliases[alias];
+          changed = true;
+        }
       }
     }
     // Clean up executable path entry

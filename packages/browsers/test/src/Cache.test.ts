@@ -99,6 +99,32 @@ describe('Cache', () => {
     );
   });
 
+  it('keeps an alias until the last platform for its build is uninstalled', () => {
+    const browser = Browser.CHROME;
+    const buildId = '127.0.6533.72';
+    const {LINUX, MAC} = BrowserPlatform;
+    for (const platform of [LINUX, MAC]) {
+      fs.mkdirSync(cache.installationDir(browser, platform, buildId), {
+        recursive: true,
+      });
+    }
+    cache.writeMetadata(browser, {aliases: {stable: buildId}});
+    cache.writeExecutablePath(browser, LINUX, buildId, 'chrome-linux');
+    cache.writeExecutablePath(browser, MAC, buildId, 'chrome-mac');
+
+    cache.uninstall(browser, LINUX, buildId);
+    assert.strictEqual(cache.readExecutablePath(browser, LINUX, buildId), null);
+    assert.strictEqual(
+      cache.computeExecutablePath({browser, platform: MAC, buildId: 'stable'}),
+      path.join(cache.installationDir(browser, MAC, buildId), 'chrome-mac'),
+    );
+
+    // A regular file in place of a build directory is not an installation.
+    fs.writeFileSync(cache.installationDir(browser, LINUX, buildId), '');
+    cache.uninstall(browser, MAC, buildId);
+    assert.strictEqual(cache.resolveAlias(browser, 'stable'), undefined);
+  });
+
   it('computeExecutablePath does not modify the options', () => {
     cache.computeExecutablePath(
       Object.freeze({
