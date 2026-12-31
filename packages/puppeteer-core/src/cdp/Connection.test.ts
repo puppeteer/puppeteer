@@ -16,7 +16,8 @@ import {Connection} from './Connection.js';
 interface SentCommand {
   id: number;
   method: string;
-  params?: {targetId?: string};
+  sessionId?: string;
+  params?: {targetId?: string; sessionId?: string};
 }
 
 /**
@@ -58,6 +59,22 @@ class MockTransport implements ConnectionTransport {
       id: command.id,
       error: {code: -32602, message: 'No target with given id found'},
     });
+  }
+
+  attachSession(sessionId: string, parentSessionId?: string): void {
+    this.#receive({
+      method: 'Target.attachedToTarget',
+      sessionId: parentSessionId,
+      params: {sessionId, targetInfo: {targetId: sessionId, type: 'other'}},
+    });
+  }
+
+  acceptDetach(emitEvent = true): void {
+    const {id, sessionId, params} = this.sent.at(-1)!;
+    if (emitEvent) {
+      this.#receive({method: 'Target.detachedFromTarget', sessionId, params});
+    }
+    this.#receive({id, sessionId, result: {}});
   }
 
   #receive(message: object): void {
@@ -124,6 +141,56 @@ describe('Connection', () => {
       transport.acceptAttach(manualCommand!, 'manual-session');
       await manual;
       expect(connection.isAutoAttached(targetId)).toBe(true);
+    });
+  });
+
+  describe('CDPSession.detach', () => {
+    function attachSessions() {
+      const {connection, transport} = createConnection();
+      transport.attachSession('page');
+      transport.attachSession('iframe', 'page');
+      transport.attachSession('worker', 'iframe');
+      return {
+        transport,
+        page: connection._session('page')!,
+        iframe: connection._session('iframe')!,
+        worker: connection._session('worker')!,
+      };
+    }
+
+    it('should detach a child session through its parent session', async () => {
+      const {transport, iframe, worker} = attachSessions();
+      const detached = worker.detach();
+      expect(transport.sent[0]!.method).toBe('Target.detachFromTarget');
+      expect(transport.sent[0]!.sessionId).toBe('iframe');
+      expect(transport.sent[0]!.params).toEqual({sessionId: 'worker'});
+      transport.acceptDetach();
+      await detached;
+      expect(worker.detached).toBe(true);
+      expect(iframe.detached).toBe(false);
+    });
+
+    it('should detach a top-level session through the connection', async () => {
+      const {transport, page} = attachSessions();
+      const detached = page.detach();
+      expect(transport.sent[0]!.method).toBe('Target.detachFromTarget');
+      expect(transport.sent[0]!.sessionId).toBeUndefined();
+      expect(transport.sent[0]!.params).toEqual({sessionId: 'page'});
+      transport.acceptDetach(false);
+      await detached;
+      expect(page.detached).toBe(true);
+    });
+
+    it('should reject detaching a child session when its parent is detached', async () => {
+      const {transport, page, iframe, worker} = attachSessions();
+      const pageDetached = page.detach();
+      transport.acceptDetach();
+      await pageDetached;
+      await expect(iframe.detach()).rejects.toThrow('Session already detached');
+      iframe.onClosed();
+      await expect(worker.detach()).rejects.toThrow('Session already detached');
+      await expect(page.detach()).rejects.toThrow('Session already detached');
+      expect(transport.sent.length).toBe(1);
     });
   });
 });
