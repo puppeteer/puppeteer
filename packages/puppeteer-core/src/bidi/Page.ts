@@ -62,7 +62,7 @@ import {evaluationString, parsePDFOptions, timeout} from '../common/util.js';
 import type {Viewport} from '../common/Viewport.js';
 import type {Realm} from '../puppeteer-core.js';
 import {assert} from '../util/assert.js';
-import {bubble} from '../util/decorators.js';
+import {bubble, guarded} from '../util/decorators.js';
 import {Deferred} from '../util/Deferred.js';
 import {stringToTypedArray} from '../util/encoding.js';
 
@@ -523,6 +523,8 @@ export class BidiPage extends Page {
     return this.#viewport ? {...this.#viewport} : null;
   }
 
+  // Chrome drops a running print job when another one starts for the same page.
+  @guarded()
   override async pdf(options: PDFOptions = {}): Promise<Uint8Array> {
     const {timeout: ms = this._timeoutSettings.timeout(), path = undefined} =
       options;

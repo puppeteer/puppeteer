@@ -73,6 +73,7 @@ import type {Viewport} from '../common/Viewport.js';
 import {environment} from '../environment.js';
 import type {Realm} from '../index-browser.js';
 import {assert} from '../util/assert.js';
+import {guarded} from '../util/decorators.js';
 import {Deferred} from '../util/Deferred.js';
 import {AsyncDisposableStack} from '../util/disposable.js';
 import {isErrorLike} from '../util/ErrorLike.js';
@@ -1476,6 +1477,8 @@ export class CdpPage extends Page {
     return data;
   }
 
+  // Chrome drops a running print job when another one starts for the same page.
+  @guarded()
   override async createPDFStream(
     options: PDFOptions = {},
   ): Promise<ReadableStream<Uint8Array>> {
