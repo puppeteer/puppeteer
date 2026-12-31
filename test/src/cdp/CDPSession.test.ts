@@ -5,6 +5,7 @@
  */
 
 import expect from 'expect';
+import type {CDPSession} from 'puppeteer-core/internal/api/CDPSession.js';
 import type {Target} from 'puppeteer-core/internal/api/Target.js';
 import {CdpCDPSession} from 'puppeteer-core/internal/cdp/CdpSession.js';
 import {TargetCloseError} from 'puppeteer-core/internal/common/Errors.js';
@@ -234,5 +235,25 @@ describe('Target.createCDPSession', function () {
     expect(error.message).toBe(
       'Protocol error (Runtime.evaluate): Session with given id not found.',
     );
+  });
+
+  it('should detach child sessions attached via auto-attach', async () => {
+    const {page, server} = await getTestState();
+    const client = await page.createCDPSession();
+    await client.send('Target.setAutoAttach', {
+      autoAttach: true,
+      waitForDebuggerOnStart: false,
+      flatten: true,
+    });
+    const [child] = await Promise.all([
+      waitEvent<CDPSession>(client, 'sessionattached'),
+      page.goto(`${server.PREFIX}/worker/worker.html`),
+    ]);
+    await child.detach();
+    expect(child.detached).toBe(true);
+    expect(client.detached).toBe(false);
+    const {result} = await client.send('Runtime.evaluate', {expression: '1+1'});
+    expect(result.value).toBe(2);
+    await client.detach();
   });
 });

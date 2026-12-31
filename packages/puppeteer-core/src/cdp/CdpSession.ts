@@ -153,12 +153,20 @@ export class CdpCDPSession extends CDPSession {
    * won't emit any events and can't be used to send messages.
    */
   override async detach(): Promise<void> {
-    if (this.detached) {
+    const sender = this.#parentSessionId
+      ? this.#connection._session(this.#parentSessionId)
+      : this.#connection;
+    if (
+      this.detached ||
+      !sender ||
+      (sender instanceof CdpCDPSession && sender.detached)
+    ) {
       throw new Error(
         `Session already detached. Most likely the ${this.#targetType} has been closed.`,
       );
     }
-    await this.#connection.send('Target.detachFromTarget', {
+    // Chrome only accepts this command on the session that attached the target.
+    await sender.send('Target.detachFromTarget', {
       sessionId: this.#sessionId,
     });
     this.#detached = true;
