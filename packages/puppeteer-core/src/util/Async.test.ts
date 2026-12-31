@@ -18,6 +18,7 @@ import {
   onAbort,
   race,
   raceWithTimeoutAndSignal,
+  retry,
   scopedAbort,
   sleep,
   waitForEvent,
@@ -407,6 +408,87 @@ describe('Async', () => {
       }
       emitter.emit('ping', 2);
       expect(received).toEqual([1]);
+    });
+  });
+
+  describe('retry', () => {
+    it('retries until the task succeeds and reports errors', async () => {
+      let attempts = 0;
+      const errors: unknown[] = [];
+      const result = await retry(
+        async () => {
+          attempts++;
+          if (attempts < 3) {
+            throw new Error(`attempt ${attempts}`);
+          }
+          return 'success';
+        },
+        {
+          delay: 5,
+          onError: err => {
+            errors.push(err);
+          },
+        },
+      );
+      expect(result).toBe('success');
+      expect(attempts).toBe(3);
+      expect(errors).toHaveLength(2);
+    });
+
+    it('aborts during an in-flight attempt', async () => {
+      const controller = new AbortController();
+      const reason = new Error('stop now');
+      let attemptAborted = false;
+      const promise = retry(
+        async signal => {
+          signal.addEventListener('abort', () => {
+            attemptAborted = true;
+          });
+          await sleep(60_000, signal);
+          return 'never';
+        },
+        {delay: 5, signal: controller.signal},
+      );
+      controller.abort(reason);
+      await expect(promise).rejects.toBe(reason);
+      expect(attemptAborted).toBe(true);
+    });
+
+    it('aborts during the retry delay without starting another attempt', async () => {
+      const controller = new AbortController();
+      const reason = new Error('stop during delay');
+      let attempts = 0;
+      const promise = retry(
+        async () => {
+          attempts++;
+          throw new Error('fail');
+        },
+        {
+          delay: 60_000,
+          signal: controller.signal,
+          onError: () => {
+            controller.abort(reason);
+          },
+        },
+      );
+      await expect(promise).rejects.toBe(reason);
+      expect(attempts).toBe(1);
+    });
+
+    it('yields to the event loop when delay is 0 so timers can fire', async () => {
+      await expect(
+        raceWithTimeoutAndSignal(
+          signal => {
+            return retry(
+              () => {
+                throw new Error('always fails');
+              },
+              {delay: 0, signal},
+            );
+          },
+          {timeout: 15},
+        ),
+      ).rejects.toThrow(TimeoutError);
     });
   });
 });

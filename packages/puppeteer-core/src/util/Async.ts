@@ -316,3 +316,35 @@ export function listen<
     },
   };
 }
+
+/**
+ * Retries `task` until it resolves or `signal` aborts. Each attempt receives
+ * its own scoped `AbortSignal` that is aborted when the attempt finishes,
+ * and `signal` cancels both in-flight attempts and the delay between attempts.
+ *
+ * @internal
+ */
+export async function retry<T>(
+  task: (signal: AbortSignal) => Promise<T>,
+  options: {
+    delay: number;
+    signal?: AbortSignal;
+    onError?: (error: unknown) => void;
+  },
+): Promise<T> {
+  const {delay, signal, onError} = options;
+  while (true) {
+    if (signal?.aborted) {
+      throw abortError(signal);
+    }
+    try {
+      return await race([task], signal);
+    } catch (error) {
+      if (signal?.aborted) {
+        throw abortError(signal);
+      }
+      onError?.(error);
+    }
+    await sleep(Math.max(0, delay), signal);
+  }
+}
