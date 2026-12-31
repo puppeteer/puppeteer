@@ -5,6 +5,7 @@
  */
 
 export * from './assert.js';
+export * from './Async.js';
 export * from './Deferred.js';
 export * from './Mutex.js';
 export * from './ErrorLike.js';
