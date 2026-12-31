@@ -12,6 +12,7 @@ import {customQuerySelectors} from './CustomQuerySelector.js';
 import {
   normalizedTextQuerySelectorAll,
   textQuerySelectorAll,
+  type VisitedNodes,
 } from './TextQuerySelector.js';
 import {pierce, pierceAll} from './util.js';
 import {xpathQuerySelectorAll} from './XPathQuerySelector.js';
@@ -134,15 +135,21 @@ class PQueryEngine {
           );
         }
       } else {
+        // The elements can be nested in each other, e.g. in `div ::-p-text(foo)`.
+        const visited: VisitedNodes = new Map();
         this.elements = AsyncIterableUtil.flatMap(
           this.elements,
           async function* (element) {
             switch (selector.name) {
               case 'text':
-                yield* textQuerySelectorAll(element, selector.value);
+                yield* textQuerySelectorAll(element, selector.value, visited);
                 break;
               case 'text-normalized':
-                yield* normalizedTextQuerySelectorAll(element, selector.value);
+                yield* normalizedTextQuerySelectorAll(
+                  element,
+                  selector.value,
+                  visited,
+                );
                 break;
               case 'xpath':
                 yield* xpathQuerySelectorAll(element, selector.value);

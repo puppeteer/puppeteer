@@ -8,6 +8,7 @@ import expect from 'expect';
 import {LazyArg} from 'puppeteer-core/internal/common/LazyArg.js';
 
 import {getTestState, setupTestBrowserHooks} from './mocha-utils.js';
+import {html} from './utils.js';
 
 describe('PuppeteerUtil tests', function () {
   setupTestBrowserHooks();
@@ -114,6 +115,50 @@ describe('PuppeteerUtil tests', function () {
       expect(calls).toBe(1);
     });
   }
+
+  it('should search nested elements only once per text query', async () => {
+    const {page} = await getTestState();
+    await page.setContent(html`
+      <div>
+        <div>
+          <div><p>Save</p></div>
+        </div>
+      </div>
+    `);
+    const searches = await page
+      .mainFrame()
+      .isolatedRealm()
+      .evaluate(
+        async ({pQuerySelectorAll}) => {
+          const element = document.querySelector('p')!;
+          const {childNodes} = element;
+          let count = 0;
+          Object.defineProperty(element, 'childNodes', {
+            get() {
+              ++count;
+              return childNodes;
+            },
+          });
+          const searches = [];
+          for (const name of ['text', 'text-normalized']) {
+            count = 0;
+            // The parsed form of `div ::-p-text(Gone)`.
+            const selector = JSON.stringify([
+              [['div ', {name, value: 'Gone'}]],
+            ]);
+            for await (const _ of pQuerySelectorAll(document, selector)) {
+              // The text is not on the page.
+            }
+            searches.push(count);
+          }
+          return searches;
+        },
+        LazyArg.create(context => {
+          return context.puppeteerUtil;
+        }),
+      );
+    expect(searches).toEqual([1, 1]);
+  });
 
   describe('createFunction tests', function () {
     it('should work', async () => {
