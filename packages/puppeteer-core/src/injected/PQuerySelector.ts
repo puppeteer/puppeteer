@@ -17,6 +17,7 @@ import {pierce, pierceAll} from './util.js';
 import {xpathQuerySelectorAll} from './XPathQuerySelector.js';
 
 const IDENT_TOKEN_START = /[-\w\P{ASCII}*]/u;
+const COMBINATOR_START = /^(?:[>+~]|\|\|)/;
 
 /**
  * @internal
@@ -61,13 +62,17 @@ class PQueryEngine {
   #complexSelector: ComplexPSelector;
   #compoundSelector: CompoundPSelector = [];
   #selector: CSSSelector | PPseudoSelector | undefined = undefined;
+  // Whether `#selector` is the first one, i.e. `elements` is still the root.
+  #isInitialSelector = false;
 
   elements: AwaitableIterable<Node>;
 
   constructor(element: Node, complexSelector: ComplexPSelector) {
     this.elements = [element];
     this.#complexSelector = complexSelector;
+    const startsWithCombinator = complexSelector[0]?.length === 0;
     this.#next();
+    this.#isInitialSelector = !startsWithCombinator;
   }
 
   async run(): Promise<void> {
@@ -91,8 +96,13 @@ class PQueryEngine {
         // The regular expression tests if the selector is a type/universal
         // selector. Any other case means we want to apply the selector onto
         // the element itself (e.g. `element.class`, `element>div`,
-        // `element:hover`, etc.).
-        if (selector[0] && IDENT_TOKEN_START.test(selector[0])) {
+        // `element:hover`, etc.). The first selector is always looked up in the
+        // root, like in `querySelectorAll`, unless it is relative to the root
+        // (e.g. `>div`).
+        if (
+          (this.#isInitialSelector && !COMBINATOR_START.test(selector)) ||
+          (selector[0] && IDENT_TOKEN_START.test(selector[0]))
+        ) {
           this.elements = AsyncIterableUtil.flatMap(
             this.elements,
             async function* (element) {
@@ -164,6 +174,7 @@ class PQueryEngine {
   }
 
   #next() {
+    this.#isInitialSelector = false;
     if (this.#compoundSelector.length !== 0) {
       this.#selector = this.#compoundSelector.shift();
       return;

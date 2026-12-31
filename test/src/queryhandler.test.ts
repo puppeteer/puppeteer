@@ -804,6 +804,67 @@ describe('Query handler tests', function () {
       expect(value).toMatchObject({textContent: 'world', tagName: 'BUTTON'});
     });
 
+    it('should look up the first selector in the descendants of an element', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html`
+        <div
+          id="root"
+          class="root"
+        >
+          <button
+            id="a"
+            class="button"
+            >hello</button
+          >
+          <button
+            id="b"
+            class="button"
+            >world</button
+          >
+          <div
+            id="c"
+            class="host"
+          >
+            <template shadowrootmode="open">
+              <button
+                id="d"
+                class="button"
+                >world</button
+              >
+            </template>
+          </div>
+        </div>
+        <button
+          id="e"
+          class="button"
+          >world</button
+        >
+      `);
+      using root = await page.$('#root');
+      assert(root, 'Could not find element');
+
+      for (const [selector, expected] of [
+        ['.button::-p-text(world)', ['b']],
+        ['#b::-p-text(world)', ['b']],
+        ['[id="b"]::-p-text(world)', ['b']],
+        [':enabled::-p-text(world)', ['b']],
+        [':scope > .button::-p-text(world)', ['b']],
+        ['> .button::-p-text(world)', ['b']],
+        ['::-p-text(world).button', ['b', 'd']],
+        ['.button, ::-p-text(missing)', ['a', 'b']],
+        ['.host >>> .button', ['d']],
+        ['.host >>>> .button', ['d']],
+        ['.root::-p-text(world)', []],
+      ] as const) {
+        const ids = await root.$$eval(selector, elements => {
+          return elements.map(element => {
+            return element.id;
+          });
+        });
+        expect({selector, ids}).toEqual({selector, ids: expected});
+      }
+    });
+
     it('should work with selector lists', async () => {
       const {server, page} = await getTestState();
       await page.goto(`${server.PREFIX}/p-selectors.html`);
