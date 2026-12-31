@@ -24,6 +24,15 @@ export namespace NetworkManagerEvent {
   export const Response = Symbol('NetworkManager.Response');
   export const RequestFailed = Symbol('NetworkManager.RequestFailed');
   export const RequestFinished = Symbol('NetworkManager.RequestFinished');
+  /**
+   * Emitted for a pending request when Chrome does not report how it ends. See
+   * `PendingRequestTracker`.
+   */
+  export const RequestSuspended = Symbol('NetworkManager.RequestSuspended');
+  /**
+   * Emitted when a suspended request is pending again.
+   */
+  export const RequestResumed = Symbol('NetworkManager.RequestResumed');
 }
 
 /**
@@ -35,4 +44,6 @@ export interface NetworkManagerEvents extends Record<EventType, unknown> {
   [NetworkManagerEvent.Response]: HTTPResponse;
   [NetworkManagerEvent.RequestFailed]: HTTPRequest;
   [NetworkManagerEvent.RequestFinished]: HTTPRequest;
+  [NetworkManagerEvent.RequestSuspended]: HTTPRequest;
+  [NetworkManagerEvent.RequestResumed]: HTTPRequest;
 }

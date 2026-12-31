@@ -468,6 +468,13 @@
     "comment": "Not testable in headful"
   },
   {
+    "testIdPattern": "[cdp/bfcache.test] BFCache should wait for the network requests of a restored page",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome-headless-shell"],
+    "expectations": ["FAIL"],
+    "comment": "chrome-headless-shell does not support the back/forward cache"
+  },
+  {
     "testIdPattern": "[cdp/binding.test] CDP binding handle disposal should preserve handles returned by exposed functions",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["webDriverBiDi"],
@@ -1131,6 +1138,13 @@
     "parameters": ["webDriverBiDi"],
     "expectations": ["FAIL"],
     "comment": "https://github.com/w3c/webdriver-bidi/issues/508"
+  },
+  {
+    "testIdPattern": "[requestinterception.test] request interception Page.setRequestInterception should reach network idle after leaving a page with an unresolved request interception",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "Neither chromium-bidi nor Firefox emits network.fetchError for a blocked request when another document replaces the one that sent it."
   },
   {
     "testIdPattern": "[requestinterception.test] request interception Page.setRequestInterception should work with keep alive redirects",
@@ -2023,6 +2037,13 @@
     "comment": "chromium-bidi CdpTarget.#unblock calls Runtime.runIfWaitingForDebugger before Fetch.enable finishes on new OOPIF targets"
   },
   {
+    "testIdPattern": "[oopif.test] OOPIF should reach network idle after an OOP iframe with a pending request navigates",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "chromium-bidi does not emit network.fetchError for requests that are pending when another document replaces theirs. Firefox does."
+  },
+  {
     "testIdPattern": "[oopif.test] OOPIF should recover cross-origin frames on reconnect",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome", "pipe"],
@@ -2072,6 +2093,13 @@
     "comment": "Chrome-specific test"
   },
   {
+    "testIdPattern": "[page.test] Page Page.waitForNetworkIdle should ignore pending requests of a page that was left",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "chromium-bidi does not emit network.fetchError for requests that are pending when another document replaces theirs. Firefox does."
+  },
+  {
     "testIdPattern": "[requestinterception-experimental.test] cooperative request interception Page.setRequestInterception should work with file URLs",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["firefox", "webDriverBiDi"],
@@ -2105,6 +2133,13 @@
     "parameters": ["chrome", "webDriverBiDi"],
     "expectations": ["SKIP"],
     "comment": "BiDi does not intercept requests from dedicated workers"
+  },
+  {
+    "testIdPattern": "[requestinterception.test] request interception Page.setRequestInterception should wait for pending preflight requests until the page is left",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "chromium-bidi does not emit network.fetchError for requests that are pending when another document replaces theirs. Firefox does."
   },
   {
     "testIdPattern": "[requestinterception.test] request interception Page.setRequestInterception should work with file URLs",

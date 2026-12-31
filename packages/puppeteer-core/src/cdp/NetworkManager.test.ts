@@ -3459,4 +3459,215 @@ describe('NetworkManager', () => {
       ]);
     });
   });
+
+  describe('suspended requests', () => {
+    const sendRequest = (
+      session: MockCDPSession,
+      requestId: string,
+      event: Partial<Protocol.Network.RequestWillBeSentEvent> = {},
+    ) => {
+      session.emit('Network.requestWillBeSent', {
+        requestId,
+        loaderId: 'loader-1',
+        documentURL: 'http://localhost/1.html',
+        request: {
+          url: `http://localhost/${requestId}`,
+          method: 'GET',
+          headers: {},
+          initialPriority: 'High',
+          referrerPolicy: 'strict-origin-when-cross-origin',
+        },
+        timestamp: 0,
+        wallTime: 0,
+        initiator: {type: 'script'},
+        redirectHasExtraInfo: false,
+        type: 'Fetch',
+        frameId: 'frame-1',
+        ...event,
+      });
+    };
+
+    const pauseRequest = (session: MockCDPSession, networkId?: string) => {
+      session.emit('Fetch.requestPaused', {
+        requestId: 'fetch-1',
+        request: {
+          url: 'http://localhost/request-1',
+          method: 'GET',
+          headers: {},
+          initialPriority: 'High',
+          referrerPolicy: 'strict-origin-when-cross-origin',
+        },
+        frameId: 'frame-1',
+        resourceType: 'Fetch',
+        networkId,
+      });
+    };
+
+    const receiveResponse = (
+      session: MockCDPSession,
+      hasExtraInfo: boolean,
+    ) => {
+      session.emit('Network.responseReceived', {
+        requestId: 'request-1',
+        loaderId: 'loader-1',
+        timestamp: 0,
+        type: 'Fetch',
+        response: {
+          url: 'http://localhost/request-1',
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          mimeType: 'text/plain',
+          charset: '',
+          connectionReused: false,
+          connectionId: 0,
+          encodedDataLength: 0,
+          securityState: 'neutral',
+        },
+        hasExtraInfo,
+        frameId: 'frame-1',
+      });
+    };
+
+    const showPage = (manager: NetworkManager, loaderId: string) => {
+      manager.frameNavigated(
+        'frame-1',
+        loaderId,
+        `http://localhost/${loaderId}.html`,
+        true,
+      );
+    };
+
+    /**
+     * `inFlightIds` are the requests that `Page` counts as in flight.
+     */
+    const createManager = async (session: MockCDPSession) => {
+      const manager = createNetworkManager();
+      await manager.addClient(session);
+      showPage(manager, 'loader-1');
+      const inFlightIds = new Set<string>();
+      const add = (request: HTTPRequest) => {
+        inFlightIds.add(request.id);
+      };
+      const remove = (request: HTTPRequest) => {
+        inFlightIds.delete(request.id);
+      };
+      manager.on(NetworkManagerEvent.Request, add);
+      manager.on(NetworkManagerEvent.RequestResumed, add);
+      manager.on(NetworkManagerEvent.RequestSuspended, remove);
+      manager.on(NetworkManagerEvent.RequestFinished, remove);
+      manager.on(NetworkManagerEvent.RequestFailed, remove);
+      manager.on(NetworkManagerEvent.Response, (response: HTTPResponse) => {
+        remove(response.request());
+      });
+      return {manager, inFlightIds};
+    };
+
+    it('should count a request again when its page is restored', async () => {
+      const session = new MockCDPSession();
+      const {manager, inFlightIds} = await createManager(session);
+
+      sendRequest(session, 'request-1');
+      expect(inFlightIds).toEqual(new Set(['request-1']));
+      showPage(manager, 'loader-2');
+      expect(inFlightIds).toEqual(new Set());
+      showPage(manager, 'loader-1');
+      expect(inFlightIds).toEqual(new Set(['request-1']));
+
+      // The response is not emitted before the extra info arrives.
+      receiveResponse(session, true);
+      showPage(manager, 'loader-2');
+      expect(inFlightIds).toEqual(new Set());
+      session.emit('Network.responseReceivedExtraInfo', {
+        requestId: 'request-1',
+        blockedCookies: [],
+        headers: {},
+        resourceIPAddressSpace: 'Local',
+        statusCode: 200,
+      });
+      showPage(manager, 'loader-1');
+      expect(inFlightIds).toEqual(new Set());
+    });
+
+    it('should not count a request with a response again', async () => {
+      const session = new MockCDPSession();
+      const {manager, inFlightIds} = await createManager(session);
+
+      sendRequest(session, 'request-1');
+      receiveResponse(session, false);
+      expect(inFlightIds).toEqual(new Set());
+
+      showPage(manager, 'loader-2');
+      showPage(manager, 'loader-1');
+      expect(inFlightIds).toEqual(new Set());
+    });
+
+    it('should only count the requests of pages that Chrome can restore again', async () => {
+      const session = new MockCDPSession();
+      const {manager, inFlightIds} = await createManager(session);
+
+      for (let i = 1; i <= 8; i++) {
+        showPage(manager, `loader-${i}`);
+        sendRequest(session, `request-${i}`, {loaderId: `loader-${i}`});
+        expect(inFlightIds).toEqual(new Set([`request-${i}`]));
+      }
+
+      // Seven pages were left, and Chrome keeps six of them.
+      showPage(manager, 'loader-2');
+      expect(inFlightIds).toEqual(new Set(['request-2']));
+      showPage(manager, 'loader-1');
+      expect(inFlightIds).toEqual(new Set());
+      showPage(manager, 'loader-2');
+      expect(inFlightIds).toEqual(new Set(['request-2']));
+    });
+
+    it('should not count an intercepted request that is emitted after its page was left', async () => {
+      const session = new MockCDPSession();
+      const {manager, inFlightIds} = await createManager(session);
+      await manager.setRequestInterception(true);
+
+      sendRequest(session, 'request-1');
+      showPage(manager, 'loader-2');
+      pauseRequest(session, 'request-1');
+      expect(inFlightIds).toEqual(new Set());
+
+      showPage(manager, 'loader-1');
+      expect(inFlightIds).toEqual(new Set(['request-1']));
+    });
+
+    it('should count an intercepted preflight request when the request that it is sent for arrives', async () => {
+      const session = new MockCDPSession();
+      const {manager, inFlightIds} = await createManager(session);
+      await manager.setRequestInterception(true);
+
+      pauseRequest(session, 'request-1');
+      sendRequest(session, 'request-1', {
+        loaderId: '',
+        frameId: undefined,
+        initiator: {type: 'preflight', requestId: 'request-2'},
+      });
+      expect(inFlightIds).toEqual(new Set());
+
+      // This request is paused after the preflight request.
+      sendRequest(session, 'request-2');
+      expect(inFlightIds).toEqual(new Set(['request-1']));
+
+      showPage(manager, 'loader-2');
+      expect(inFlightIds).toEqual(new Set());
+    });
+
+    it('should not count an intercepted request without network events', async () => {
+      const session = new MockCDPSession();
+      const {manager, inFlightIds} = await createManager(session);
+      await manager.setRequestInterception(true);
+      let requests = 0;
+      manager.on(NetworkManagerEvent.Request, () => {
+        requests++;
+      });
+
+      pauseRequest(session);
+      expect(requests).toBe(1);
+      expect(inFlightIds).toEqual(new Set());
+    });
+  });
 });

@@ -283,6 +283,29 @@ describe('Prerender', function () {
         }),
       ).toBeTruthy();
     });
+
+    it('can wait for network idle after leaving a page that navigated while prerendering', async () => {
+      const {page, server} = await getTestState();
+      server.setRoute('/prerender/target.html', (_, res) => {
+        res.setHeader('Content-Type', 'text/html');
+        res.end(`<script>location.replace('/redirected.html')</script>`);
+      });
+      server.setRoute('/redirected.html', (_, res) => {
+        res.setHeader('Content-Type', 'text/html');
+        res.end(`<script>fetch('/ready')</script>`);
+      });
+
+      await page.goto(server.PREFIX + '/prerender/index.html');
+      await Promise.all([
+        server.waitForRequest('/ready'),
+        page.click('button'),
+      ]);
+      await Promise.all([page.waitForNavigation(), page.click('a')]);
+      expect(page.url()).toBe(server.PREFIX + '/redirected.html');
+
+      await page.goto(server.EMPTY_PAGE);
+      await page.waitForNetworkIdle({idleTime: 100});
+    });
   });
 
   describe('with emulation', () => {

@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import expect from 'expect';
+import {TimeoutError} from 'puppeteer-core';
 import type {HTTPRequest} from 'puppeteer-core/internal/api/HTTPRequest.js';
 import type {ConsoleMessage} from 'puppeteer-core/internal/common/ConsoleMessage.js';
 
@@ -700,6 +701,48 @@ describe('request interception', function () {
           return request.url();
         }),
       ).toEqual([]);
+    });
+    it('should reach network idle after leaving a page with an unresolved request interception', async () => {
+      const {page, server} = await getTestState();
+
+      await page.setRequestInterception(true);
+      page.on('request', request => {
+        if (!request.url().endsWith('/unresolved')) {
+          void request.continue();
+        }
+      });
+      await page.goto(server.EMPTY_PAGE);
+      await Promise.all([
+        page.waitForRequest(server.PREFIX + '/unresolved'),
+        page.evaluate(() => {
+          void fetch('/unresolved').catch(() => {});
+        }),
+      ]);
+      await page.goto(server.PREFIX + '/title.html');
+
+      await page.waitForNetworkIdle({idleTime: 100});
+    });
+    it('should wait for pending preflight requests until the page is left', async () => {
+      const {page, server} = await getTestState();
+      server.setRoute('/never-responds', () => {});
+
+      await page.setRequestInterception(true);
+      page.on('request', request => {
+        void request.continue();
+      });
+      await page.goto(server.EMPTY_PAGE);
+      await Promise.all([
+        server.waitForRequest('/never-responds'),
+        page.evaluate(url => {
+          void fetch(url, {method: 'PUT'}).catch(() => {});
+        }, server.CROSS_PROCESS_PREFIX + '/never-responds'),
+      ]);
+      await expect(
+        page.waitForNetworkIdle({idleTime: 100, timeout: 500}),
+      ).rejects.toThrow(TimeoutError);
+
+      await page.goto(server.CROSS_PROCESS_PREFIX + '/empty.html');
+      await page.waitForNetworkIdle({idleTime: 100});
     });
     it('should throw if interception is not enabled', async () => {
       const {page, server} = await getTestState();

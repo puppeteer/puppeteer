@@ -36,6 +36,7 @@ export {
   ReplaySubject,
   retry,
   startWith,
+  Subject,
   switchMap,
   take,
   takeUntil,

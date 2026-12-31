@@ -18,6 +18,7 @@ import {
   raceWith,
   ReplaySubject,
   startWith,
+  Subject,
   switchMap,
   takeUntil,
   timer,
@@ -921,6 +922,21 @@ export abstract class Page extends EventEmitter<PageEvents> {
   #inflight$ = new ReplaySubject<number>(1);
 
   /**
+   * Emits the requests that do not count as in flight any more, although they
+   * have not ended. The browser does not report how they end.
+   *
+   * @internal
+   */
+  protected readonly suspendedRequests$ = new Subject<HTTPRequest>();
+
+  /**
+   * Emits the suspended requests that count as in flight again.
+   *
+   * @internal
+   */
+  protected readonly resumedRequests$ = new Subject<HTTPRequest>();
+
+  /**
    * @internal
    */
   logger: Logger;
@@ -936,7 +952,10 @@ export abstract class Page extends EventEmitter<PageEvents> {
     const pending = new Map<string, number>();
     let inflight = 0;
     merge(
-      fromEmitterEvent(this, PageEvent.Request).pipe(
+      merge(
+        fromEmitterEvent(this, PageEvent.Request),
+        this.resumedRequests$,
+      ).pipe(
         map(request => {
           pending.set(request.id, (pending.get(request.id) ?? 0) + 1);
           return ++inflight;
@@ -950,6 +969,7 @@ export abstract class Page extends EventEmitter<PageEvents> {
             return response.request();
           }),
         ),
+        this.suspendedRequests$,
       ).pipe(
         filter(request => {
           return pending.has(request.id);

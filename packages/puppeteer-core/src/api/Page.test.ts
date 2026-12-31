@@ -18,6 +18,14 @@ class MockPage extends Page {
       return undefined;
     });
   }
+
+  suspendRequest(request: HTTPRequest): void {
+    this.suspendedRequests$.next(request);
+  }
+
+  resumeRequest(request: HTTPRequest): void {
+    this.resumedRequests$.next(request);
+  }
 }
 
 // @ts-expect-error no need to implement all methods
@@ -103,6 +111,45 @@ describe('Page', function () {
       const timeDelta = Math.ceil(performance.now() - start);
       expect(timeDelta).toBeGreaterThanOrEqual(80);
       expect(timeDelta).toBeLessThan(100);
+    });
+
+    it('should not count suspended requests', async () => {
+      const page = new MockPage();
+      const request1 = new MockHTTPRequest('1');
+      const request2 = new MockHTTPRequest('2');
+      const isIdle = async () => {
+        return await page.waitForNetworkIdle({idleTime: 5, timeout: 50}).then(
+          () => {
+            return true;
+          },
+          () => {
+            return false;
+          },
+        );
+      };
+
+      page.emit(PageEvent.Request, request1);
+      page.emit(PageEvent.Request, request2);
+      page.suspendRequest(request1);
+      expect(await isIdle()).toBe(false);
+      page.suspendRequest(request2);
+      expect(await isIdle()).toBe(true);
+
+      const events: unknown[] = [];
+      page.on('*', type => {
+        events.push(type);
+      });
+      page.resumeRequest(request1);
+      expect(await isIdle()).toBe(false);
+      page.suspendRequest(request1);
+      expect(await isIdle()).toBe(true);
+      expect(events).toEqual([]);
+
+      // These requests are not in flight any more.
+      page.emit(PageEvent.RequestFinished, request1);
+      page.emit(PageEvent.RequestFailed, request2);
+      page.emit(PageEvent.Request, new MockHTTPRequest('3'));
+      expect(await isIdle()).toBe(false);
     });
   });
 

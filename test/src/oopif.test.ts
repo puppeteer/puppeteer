@@ -47,6 +47,50 @@ describe('OOPIF', function () {
     await framePromise;
     expect(page.mainFrame().childFrames()).toHaveLength(2);
   });
+  it('should reach network idle after an OOP iframe with a pending request navigates', async () => {
+    const {server, page} = state;
+    server.setRoute('/never-responds', () => {});
+
+    await page.goto(server.EMPTY_PAGE);
+    const frame = await attachFrame(
+      page,
+      'frame1',
+      server.CROSS_PROCESS_PREFIX + '/empty.html',
+    );
+    await Promise.all([
+      server.waitForRequest('/never-responds'),
+      frame.evaluate(() => {
+        void fetch('/never-responds').catch(() => {});
+      }),
+    ]);
+    await navigateFrame(
+      page,
+      'frame1',
+      server.CROSS_PROCESS_PREFIX + '/title.html',
+    );
+
+    await page.waitForNetworkIdle({idleTime: 100});
+  });
+  it('should reach network idle after an OOP iframe with a pending request is removed', async () => {
+    const {server, page} = state;
+    server.setRoute('/never-responds', () => {});
+
+    await page.goto(server.EMPTY_PAGE);
+    const frame = await attachFrame(
+      page,
+      'frame1',
+      server.CROSS_PROCESS_PREFIX + '/empty.html',
+    );
+    await Promise.all([
+      server.waitForRequest('/never-responds'),
+      frame.evaluate(() => {
+        void fetch('/never-responds').catch(() => {});
+      }),
+    ]);
+    await detachFrame(page, 'frame1');
+
+    await page.waitForNetworkIdle({idleTime: 100});
+  });
   it('should track navigations within OOP iframes', async () => {
     const {server, page} = state;
 

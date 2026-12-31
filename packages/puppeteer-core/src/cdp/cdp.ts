@@ -34,6 +34,7 @@ export * from './LifecycleWatcher.js';
 export * from './NetworkEventManager.js';
 export * from './NetworkManager.js';
 export * from './Page.js';
+export * from './PendingRequestTracker.js';
 export * from './PredefinedNetworkConditions.js';
 export * from './ResponseBodyStream.js';
 export * from './ScreenRecording.js';

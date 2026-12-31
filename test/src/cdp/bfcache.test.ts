@@ -4,11 +4,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import type {ServerResponse} from 'node:http';
+
 import expect from 'expect';
-import {PageEvent} from 'puppeteer-core';
+import {PageEvent, TimeoutError} from 'puppeteer-core';
+import type {Frame} from 'puppeteer-core/internal/api/Frame.js';
 
 import {setupSeparateTestBrowserHooks} from '../mocha-utils.js';
-import {waitEvent} from '../utils.js';
+import {attachFrame, waitEvent} from '../utils.js';
 
 describe('BFCache', function () {
   const state = setupSeparateTestBrowserHooks({
@@ -88,5 +91,40 @@ describe('BFCache', function () {
       page.goBack(),
     ]);
     expect(await worker2.evaluate('1 + 1')).toBe(2);
+  });
+
+  it('should wait for the network requests of a restored page', async () => {
+    const {httpsServer, page} = state;
+    const responses: ServerResponse[] = [];
+    const startDelayedRequest = async (frame: Frame, path: string) => {
+      httpsServer.setRoute(path, (_req, res) => {
+        responses.push(res);
+      });
+      await Promise.all([
+        httpsServer.waitForRequest(path),
+        frame.evaluate(path => {
+          void fetch(path);
+        }, path),
+      ]);
+    };
+
+    await page.goto(httpsServer.PREFIX + '/cached/bfcache/index.html');
+    await startDelayedRequest(page.mainFrame(), '/delayed-1');
+    const iframe = await attachFrame(page, 'frame', httpsServer.EMPTY_PAGE);
+    await startDelayedRequest(iframe, '/delayed-2');
+    await Promise.all([page.waitForNavigation(), page.locator('a').click()]);
+    await page.waitForNetworkIdle({idleTime: 100});
+
+    await Promise.all([page.waitForNavigation(), page.goBack()]);
+    for (const response of responses) {
+      await expect(
+        page.waitForNetworkIdle({idleTime: 100, timeout: 500}),
+      ).rejects.toThrow(TimeoutError);
+
+      const requestFinished = waitEvent(page, PageEvent.RequestFinished);
+      response.end();
+      await requestFinished;
+    }
+    await page.waitForNetworkIdle({idleTime: 100});
   });
 });
