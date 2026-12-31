@@ -31,6 +31,17 @@ const isNonTrivialValueNode = (node: Node): node is NonTrivialValueNode => {
   return false;
 };
 
+/**
+ * Gets the text that a form control contributes, null if it is an input whose
+ * type doesn't contribute text, or undefined if the node isn't a form control.
+ */
+const getControlValue = (node: Node): string | null | undefined => {
+  if (isNonTrivialValueNode(node)) {
+    return node.value;
+  }
+  return node instanceof HTMLInputElement ? null : undefined;
+};
+
 const UNSUITABLE_NODE_NAMES = new Set(['SCRIPT', 'STYLE']);
 
 /**
@@ -55,9 +66,9 @@ export interface TextContent {
   // Contains the full text of the node with collapsed whitespace. Computed on
   // demand by `createNormalizedTextContent`.
   normalized?: string;
-  // Recheck controls on use because scripts can change values without events.
-  // Keep inputs that don't contribute text as null, since their type can change.
-  controls: Array<[control: Node, value: string | null]>;
+  // Set only for form controls. Contains the value that the text was built from,
+  // or null if the control doesn't contribute text.
+  controlValue?: string | null;
 }
 
 const ASCII_WHITESPACE = /[ \t\r\n\f]+/g;
@@ -114,39 +125,40 @@ const getTextChangeObserver = () => {
  * The primary reason this function exists is due to {@link ShadowRoot}s not having
  * text content.
  *
+ * The cached text of an ancestor is only up to date once the controls below it
+ * have been visited, because a changed control erases its ancestors from the
+ * cache. Callers must therefore visit nodes bottom-up, as the text query
+ * selectors do.
+ *
  * @internal
  */
 export const createTextContent = (root: Node): TextContent => {
   let value = textContentCache.get(root);
   if (value) {
-    let stale = false;
-    for (const [control, controlValue] of value.controls) {
-      const currentValue = isNonTrivialValueNode(control)
-        ? control.value
-        : null;
-      if (currentValue !== controlValue) {
-        eraseFromCache(control);
-        stale = true;
-      }
-    }
-    if (!stale) {
+    // Scripts can change the value or the type of a control without any event or
+    // mutation record, so controls are compared on every use.
+    if (
+      value.controlValue === undefined ||
+      value.controlValue === getControlValue(root)
+    ) {
       return value;
     }
+    eraseFromCache(root);
   }
-  value = {full: '', immediate: [], controls: []};
+  value = {full: '', immediate: []};
   if (!isSuitableNodeForTextMatching(root)) {
     return value;
   }
+  const controlValue = getControlValue(root);
+  if (controlValue !== undefined) {
+    value.controlValue = controlValue;
+  }
 
   let currentImmediate = '';
-  if (isNonTrivialValueNode(root)) {
-    value.full = root.value;
-    value.immediate.push(root.value);
-    value.controls.push([root, root.value]);
+  if (typeof controlValue === 'string') {
+    value.full = controlValue;
+    value.immediate.push(controlValue);
   } else {
-    if (root instanceof HTMLInputElement) {
-      value.controls.push([root, null]);
-    }
     for (let child = root.firstChild; child; child = child.nextSibling) {
       if (child.nodeType === Node.TEXT_NODE) {
         value.full += child.nodeValue ?? '';
@@ -158,22 +170,14 @@ export const createTextContent = (root: Node): TextContent => {
       }
       currentImmediate = '';
       if (child.nodeType === Node.ELEMENT_NODE) {
-        const childContent = createTextContent(child);
-        value.full += childContent.full;
-        for (const control of childContent.controls) {
-          value.controls.push(control);
-        }
+        value.full += createTextContent(child).full;
       }
     }
     if (currentImmediate) {
       value.immediate.push(currentImmediate);
     }
     if (root instanceof Element && root.shadowRoot) {
-      const shadowContent = createTextContent(root.shadowRoot);
-      value.full += shadowContent.full;
-      for (const control of shadowContent.controls) {
-        value.controls.push(control);
-      }
+      value.full += createTextContent(root.shadowRoot).full;
     }
 
     if (!observedNodes.has(root)) {
