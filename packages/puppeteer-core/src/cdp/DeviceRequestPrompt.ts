@@ -6,10 +6,11 @@
 
 import type Protocol from 'devtools-protocol';
 
-import type {CDPSession} from '../api/CDPSession.js';
+import {CDPSessionEvent, type CDPSession} from '../api/CDPSession.js';
 import {DeviceRequestPrompt} from '../api/DeviceRequestPrompt.js';
 import type {DeviceRequestPromptDevice} from '../api/DeviceRequestPrompt.js';
 import type {WaitTimeoutOptions} from '../api/Page.js';
+import {TargetCloseError} from '../common/Errors.js';
 import {EventEmitter} from '../common/EventEmitter.js';
 import type {TimeoutSettings} from '../common/TimeoutSettings.js';
 import {assert} from '../util/assert.js';
@@ -149,8 +150,11 @@ export class CdpDeviceRequestPromptManager {
     this.#client.on('DeviceAccess.deviceRequestPrompted', event => {
       this.#onDeviceRequestPrompted(event);
     });
-    this.#client.on('Target.detachedFromTarget', () => {
+    this.#client.once(CDPSessionEvent.Disconnected, () => {
       this.#client = null;
+      for (const deferred of this.#deviceRequestPromptDeferreds) {
+        deferred.reject(new TargetCloseError('Target closed'));
+      }
     });
   }
 
@@ -164,11 +168,6 @@ export class CdpDeviceRequestPromptManager {
     options.signal?.throwIfAborted();
 
     const needsEnable = this.#deviceRequestPromptDeferreds.size === 0;
-    let enablePromise: Promise<void> | undefined;
-    if (needsEnable) {
-      enablePromise = this.#client.send('DeviceAccess.enable');
-    }
-
     const {timeout = this.#timeoutSettings.timeout(), signal} = options;
     const deferred = Deferred.create<DeviceRequestPrompt>({
       message: `Waiting for \`DeviceRequestPrompt\` failed: ${timeout}ms exceeded`,
@@ -180,13 +179,14 @@ export class CdpDeviceRequestPromptManager {
     signal?.addEventListener('abort', onAbort, {once: true});
 
     this.#deviceRequestPromptDeferreds.add(deferred);
+    if (needsEnable) {
+      void this.#client.send('DeviceAccess.enable').catch(error => {
+        deferred.reject(error);
+      });
+    }
 
     try {
-      const [result] = await Promise.all([
-        deferred.valueOrThrow(),
-        enablePromise,
-      ]);
-      return result;
+      return await deferred.valueOrThrow();
     } finally {
       signal?.removeEventListener('abort', onAbort);
       this.#deviceRequestPromptDeferreds.delete(deferred);

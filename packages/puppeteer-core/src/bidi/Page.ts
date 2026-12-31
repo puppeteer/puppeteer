@@ -53,7 +53,11 @@ import type {
   DeleteCookiesRequest,
 } from '../common/Cookie.js';
 import type {Logger} from '../common/Debug.js';
-import {ProtocolError, UnsupportedOperation} from '../common/Errors.js';
+import {
+  ProtocolError,
+  TargetCloseError,
+  UnsupportedOperation,
+} from '../common/Errors.js';
 import {EventEmitter} from '../common/EventEmitter.js';
 import {FileChooser} from '../common/FileChooser.js';
 import type {PDFOptions} from '../common/PDFOptions.js';
@@ -739,6 +743,9 @@ export class BidiPage extends Page {
     options: WaitTimeoutOptions = {},
   ): Promise<FileChooser> {
     options.signal?.throwIfAborted();
+    if (this.isClosed()) {
+      throw new TargetCloseError('Page closed!');
+    }
 
     const {timeout = this._timeoutSettings.timeout(), signal} = options;
     const deferred = Deferred.create<FileChooser>({
@@ -752,6 +759,10 @@ export class BidiPage extends Page {
       deferred.reject(signal?.reason);
     };
     signal?.addEventListener('abort', onAbort, {once: true});
+    const onClose = () => {
+      deferred.reject(new TargetCloseError('Page closed!'));
+    };
+    this.once(PageEvent.Close, onClose);
 
     try {
       return await deferred.valueOrThrow();
@@ -759,6 +770,7 @@ export class BidiPage extends Page {
       this.#fileChooserDeferreds.delete(deferred);
       throw error;
     } finally {
+      this.off(PageEvent.Close, onClose);
       signal?.removeEventListener('abort', onAbort);
     }
   }
