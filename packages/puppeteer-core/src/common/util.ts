@@ -4,19 +4,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type {OperatorFunction} from '../../third_party/rxjs/rxjs.js';
-import {
-  defer,
-  filter,
-  from,
-  fromEvent,
-  map,
-  mergeMap,
-  NEVER,
-  Observable,
-  of,
-  timer,
-} from '../../third_party/rxjs/rxjs.js';
 import {URLPattern} from '../../third_party/urlpattern-polyfill/urlpattern-polyfill.js';
 import type {CDPSession} from '../api/CDPSession.js';
 import {environment} from '../environment.js';
@@ -25,8 +12,6 @@ import {mergeUint8Arrays, stringToTypedArray} from '../util/encoding.js';
 import {packageVersion} from '../util/version.js';
 
 import {DEBUG_PREFIXES, type Logger} from './Debug.js';
-import {TimeoutError} from './Errors.js';
-import type {EventEmitter, EventType} from './EventEmitter.js';
 import type {
   LowerCasePaperFormat,
   ParsedPDFOptions,
@@ -344,19 +329,6 @@ export function validateDialogType(
 /**
  * @internal
  */
-export function timeout(ms: number, cause?: Error): Observable<never> {
-  return ms === 0
-    ? NEVER
-    : timer(ms).pipe(
-        map(() => {
-          throw new TimeoutError(`Timed out after waiting ${ms}ms`, {cause});
-        }),
-      );
-}
-
-/**
- * @internal
- */
 export const UTILITY_WORLD_NAME =
   '__puppeteer_utility_world__' + packageVersion;
 
@@ -499,67 +471,6 @@ function convertPrintParameterToInches(
     );
   }
   return pixels / unitToPixels[lengthUnit];
-}
-
-/**
- * @internal
- */
-export function fromEmitterEvent<
-  Events extends Record<EventType, unknown>,
-  Event extends keyof Events,
->(emitter: EventEmitter<Events>, eventName: Event): Observable<Events[Event]> {
-  return new Observable(subscriber => {
-    const listener = (event: Events[Event]) => {
-      subscriber.next(event);
-    };
-    emitter.on(eventName, listener);
-    return () => {
-      emitter.off(eventName, listener);
-    };
-  });
-}
-
-/**
- * @internal
- */
-export function fromAbortSignal(
-  signal?: AbortSignal,
-  cause?: Error,
-): Observable<never> {
-  return signal
-    ? defer(() => {
-        return signal.aborted ? of(undefined) : fromEvent(signal, 'abort');
-      }).pipe(
-        map(() => {
-          if (signal.reason instanceof Error) {
-            if (cause !== undefined && signal.reason.cause === undefined) {
-              signal.reason.cause = cause;
-            }
-            throw signal.reason;
-          }
-
-          throw new Error(signal.reason, {cause});
-        }),
-      )
-    : NEVER;
-}
-
-/**
- * @internal
- */
-export function filterAsync<T>(
-  predicate: (value: T) => boolean | PromiseLike<boolean>,
-): OperatorFunction<T, T> {
-  return mergeMap<T, Observable<T>>((value): Observable<T> => {
-    return from(Promise.resolve(predicate(value))).pipe(
-      filter(isMatch => {
-        return isMatch;
-      }),
-      map(() => {
-        return value;
-      }),
-    );
-  });
 }
 
 /**

@@ -9,12 +9,10 @@ import {runInNewContext} from 'node:vm';
 
 import expect from 'expect';
 
-import {NEVER, firstValueFrom, of, race} from '../../third_party/rxjs/rxjs.js';
 import type {CDPSession} from '../api/CDPSession.js';
 
 import {
   evaluationString,
-  fromAbortSignal,
   getEvaluationStackLines,
   getReadableAsTypedArray,
   getReadableFromProtocolStream,
@@ -298,74 +296,6 @@ describe('util', () => {
     it('keeps the position of every argument', () => {
       const fn = (..._args: unknown[]) => {};
       expect(evaluationString(fn, NaN, 1, -0, 2n)).toBe(`(${fn})(NaN,1,-0,2n)`);
-    });
-  });
-
-  describe('fromAbortSignal', () => {
-    it('errors immediately if the signal is already aborted', async () => {
-      const controller = new AbortController();
-      controller.abort(new Error('aborted'));
-      await expect(
-        firstValueFrom(
-          race(fromAbortSignal(controller.signal), of('pending' as const)),
-        ),
-      ).rejects.toThrow('aborted');
-    });
-
-    it('errors if the signal is aborted after subscribing', async () => {
-      const controller = new AbortController();
-      const result = firstValueFrom(
-        race(fromAbortSignal(controller.signal), NEVER),
-      );
-      controller.abort(new Error('aborted'));
-      await expect(result).rejects.toThrow('aborted');
-    });
-
-    it('preserves the original cause of an already aborted signal', async () => {
-      const cause = new Error('original cause');
-      const reason = new Error('aborted', {cause});
-      await expect(
-        firstValueFrom(fromAbortSignal(AbortSignal.abort(reason))),
-      ).rejects.toBe(reason);
-      expect(reason.cause).toBe(cause);
-    });
-
-    it('preserves the original cause when aborted after subscribing', async () => {
-      const cause = new Error('original cause');
-      const reason = new Error('aborted', {cause});
-      const controller = new AbortController();
-      const result = firstValueFrom(
-        fromAbortSignal(controller.signal, new Error('operation')),
-      );
-      controller.abort(reason);
-      await expect(result).rejects.toBe(reason);
-      expect(reason.cause).toBe(cause);
-    });
-
-    it('attaches the operation cause if the reason has no cause', async () => {
-      const cause = new Error('operation');
-      const reason = new Error('aborted');
-      await expect(
-        firstValueFrom(fromAbortSignal(AbortSignal.abort(reason), cause)),
-      ).rejects.toBe(reason);
-      expect(reason.cause).toBe(cause);
-    });
-
-    it('does not add an undefined cause to the reason', async () => {
-      const reason = new Error('aborted');
-      await expect(
-        firstValueFrom(fromAbortSignal(AbortSignal.abort(reason))),
-      ).rejects.toBe(reason);
-      expect(Object.hasOwn(reason, 'cause')).toBe(false);
-    });
-
-    it('does not emit while the signal is not aborted', async () => {
-      const controller = new AbortController();
-      await expect(
-        firstValueFrom(
-          race(fromAbortSignal(controller.signal), of('pending' as const)),
-        ),
-      ).resolves.toBe('pending');
     });
   });
 
