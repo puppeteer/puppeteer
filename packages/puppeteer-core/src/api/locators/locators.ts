@@ -3,33 +3,6 @@
  * Copyright 2023 Google Inc.
  * SPDX-License-Identifier: Apache-2.0
  */
-import type {
-  Observable,
-  OperatorFunction,
-} from '../../../third_party/rxjs/rxjs.js';
-import {
-  EMPTY,
-  catchError,
-  defaultIfEmpty,
-  defer,
-  filter,
-  finalize,
-  first,
-  firstValueFrom,
-  from,
-  identity,
-  ignoreElements,
-  merge,
-  mergeMap,
-  of,
-  pipe,
-  race,
-  raceWith,
-  retry,
-  tap,
-  throwIfEmpty,
-  timer,
-} from '../../../third_party/rxjs/rxjs.js';
 import {DEBUG_PREFIXES, type Logger} from '../../common/Debug.js';
 import type {EventType} from '../../common/EventEmitter.js';
 import {EventEmitter} from '../../common/EventEmitter.js';
@@ -39,7 +12,13 @@ import type {
   InnerParams,
   NodeFor,
 } from '../../common/types.js';
-import {fromAbortSignal, timeout} from '../../common/util.js';
+import {
+  abortError,
+  race,
+  raceWithTimeoutAndSignal,
+  retry,
+} from '../../util/Async.js';
+import {DisposableStack} from '../../util/disposable.js';
 import type {
   BoundingBox,
   ClickOptions,
@@ -141,7 +120,10 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
     this.#logger = logger;
   }
 
-  #disposeIfOwned(handle: HandleFor<unknown>): void {
+  /**
+   * @internal
+   */
+  protected disposeIfOwned(handle: HandleFor<unknown>): void {
     if (callerOwnedHandles.has(handle)) {
       return;
     }
@@ -188,43 +170,28 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
   /**
    * @internal
    */
-  protected operators = {
-    conditions: (
-      conditions: Array<Action<T, never>>,
-      signal?: AbortSignal,
-    ): OperatorFunction<HandleFor<T>, HandleFor<T>> => {
-      return mergeMap((handle: HandleFor<T>) => {
-        return merge(
-          ...conditions.map(condition => {
-            return condition(handle, signal);
-          }),
-        ).pipe(defaultIfEmpty(handle));
-      });
-    },
-    retryAndRaceWithSignalAndTimer: <T>(
-      signal?: AbortSignal,
-      cause?: Error,
-    ): OperatorFunction<T, T> => {
-      const candidates = [];
-      if (signal) {
-        candidates.push(fromAbortSignal(signal, cause));
-      }
-      candidates.push(timeout(this._timeout, cause));
-      return pipe(
-        retry({
-          delay: error => {
+  protected runWithRetry<R>(
+    task: (signal: AbortSignal) => Promise<R>,
+    signal?: AbortSignal,
+    cause?: Error,
+  ): Promise<R> {
+    return raceWithTimeoutAndSignal(
+      raceSignal => {
+        return retry(task, {
+          delay: RETRY_DELAY,
+          signal: raceSignal,
+          onError: error => {
             // The timeout and abort errors only tell when the locator gave
             // up. Keep why the last attempt failed next to the call site.
             if (cause) {
               cause.cause = error;
             }
-            return timer(RETRY_DELAY);
           },
-        }),
-        raceWith<T, never[]>(...candidates),
-      );
-    },
-  };
+        });
+      },
+      {timeout: this._timeout, signal, cause},
+    );
+  }
 
   // Determines when the locator will timeout for actions.
   get timeout(): number {
@@ -322,53 +289,52 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
    * If the element has a "disabled" property, wait for the element to be
    * enabled.
    */
-  #waitForEnabledIfNeeded = <ElementType extends Node>(
+  #waitForEnabledIfNeeded = async <ElementType extends Node>(
     handle: HandleFor<ElementType>,
     signal?: AbortSignal,
-  ): Observable<never> => {
+  ): Promise<void> => {
     if (!this.#waitForEnabled) {
-      return EMPTY;
+      return;
     }
-    return from(
-      handle.frame.waitForFunction(
-        element => {
-          if (!(element instanceof HTMLElement)) {
-            return true;
-          }
-          const isNativeFormControl = [
-            'BUTTON',
-            'INPUT',
-            'SELECT',
-            'TEXTAREA',
-            'OPTION',
-            'OPTGROUP',
-          ].includes(element.nodeName);
-          // `:disabled` also covers controls in a disabled <fieldset>.
-          return !isNativeFormControl || !element.matches(':disabled');
-        },
-        {
-          timeout: this._timeout,
-          signal,
-        },
-        handle,
-      ),
-    ).pipe(ignoreElements());
+    await handle.frame.waitForFunction(
+      element => {
+        if (!(element instanceof HTMLElement)) {
+          return true;
+        }
+        const isNativeFormControl = [
+          'BUTTON',
+          'INPUT',
+          'SELECT',
+          'TEXTAREA',
+          'OPTION',
+          'OPTGROUP',
+        ].includes(element.nodeName);
+        // `:disabled` also covers controls in a disabled <fieldset>.
+        return !isNativeFormControl || !element.matches(':disabled');
+      },
+      {
+        timeout: this._timeout,
+        signal,
+      },
+      handle,
+    );
   };
 
   /**
    * Compares the bounding box of the element for two consecutive animation
    * frames and waits till they are the same.
    */
-  #waitForStableBoundingBoxIfNeeded = <ElementType extends Element>(
+  #waitForStableBoundingBoxIfNeeded = async <ElementType extends Element>(
     handle: HandleFor<ElementType>,
-  ): Observable<never> => {
+    signal?: AbortSignal,
+  ): Promise<void> => {
     if (!this.#waitForStableBoundingBox) {
-      return EMPTY;
+      return;
     }
-    return defer(() => {
-      // Note we don't use waitForFunction because that relies on RAF.
-      return from(
-        handle.evaluate(element => {
+    await retry(
+      async () => {
+        // Note we don't use waitForFunction because that relies on RAF.
+        const [rect1, rect2] = await handle.evaluate(element => {
           return new Promise<[BoundingBox, BoundingBox]>(resolve => {
             window.requestAnimationFrame(() => {
               const rect1 = element.getBoundingClientRect();
@@ -391,73 +357,101 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
               });
             });
           });
-        }),
-      );
-    }).pipe(
-      first(([rect1, rect2]) => {
-        return (
-          rect1.x === rect2.x &&
-          rect1.y === rect2.y &&
-          rect1.width === rect2.width &&
-          rect1.height === rect2.height
-        );
-      }),
-      retry({delay: RETRY_DELAY}),
-      ignoreElements(),
+        });
+        if (
+          rect1.x !== rect2.x ||
+          rect1.y !== rect2.y ||
+          rect1.width !== rect2.width ||
+          rect1.height !== rect2.height
+        ) {
+          throw new Error('Bounding box is not stable');
+        }
+      },
+      {delay: RETRY_DELAY, signal},
     );
   };
 
   /**
    * Checks if the element is in the viewport and auto-scrolls it if it is not.
    */
-  #ensureElementIsInTheViewportIfNeeded = <ElementType extends Element>(
+  #ensureElementIsInTheViewportIfNeeded = async <ElementType extends Element>(
     handle: HandleFor<ElementType>,
-  ): Observable<never> => {
+    signal?: AbortSignal,
+  ): Promise<void> => {
     if (!this.#ensureElementIsInTheViewport) {
-      return EMPTY;
+      return;
     }
-    return from(handle.isIntersectingViewport({threshold: 0})).pipe(
-      filter(isIntersectingViewport => {
-        return !isIntersectingViewport;
-      }),
-      mergeMap(() => {
-        return from(handle.scrollIntoView());
-      }),
-      mergeMap(() => {
-        return defer(() => {
-          return from(handle.isIntersectingViewport({threshold: 0}));
-        }).pipe(first(identity), retry({delay: RETRY_DELAY}), ignoreElements());
-      }),
+    const isIntersectingViewport = await handle.isIntersectingViewport({
+      threshold: 0,
+    });
+    if (isIntersectingViewport) {
+      return;
+    }
+    await handle.scrollIntoView();
+    await retry(
+      async () => {
+        const intersecting = await handle.isIntersectingViewport({
+          threshold: 0,
+        });
+        if (!intersecting) {
+          throw new Error('Element is not in the viewport');
+        }
+      },
+      {delay: RETRY_DELAY, signal},
     );
   };
+
+  #runAction<ElementType extends Element>(
+    this: Locator<ElementType>,
+    name: string,
+    conditions: Array<Action<ElementType, void>>,
+    action: (handle: HandleFor<ElementType>) => Promise<void>,
+    options?: Readonly<ActionOptions>,
+  ): Promise<void> {
+    const cause = new Error(name);
+    return this.runWithRetry(
+      async raceSignal => {
+        using stack = new DisposableStack();
+        const handle = stack.adopt(
+          await this._wait({...options, signal: raceSignal}),
+          h => {
+            this.disposeIfOwned(h);
+          },
+        );
+        if (raceSignal.aborted) {
+          throw abortError(raceSignal, cause);
+        }
+        await Promise.all(
+          conditions.map(condition => {
+            return condition(handle, raceSignal);
+          }),
+        );
+        if (raceSignal.aborted) {
+          throw abortError(raceSignal, cause);
+        }
+        this.emit(LocatorEvent.Action, undefined);
+        await action(handle);
+      },
+      options?.signal,
+      cause,
+    );
+  }
 
   #click<ElementType extends Element>(
     this: Locator<ElementType>,
     options?: Readonly<LocatorClickOptions>,
-  ): Observable<void> {
-    const signal = options?.signal;
-    const cause = new Error('Locator.click');
-    return this._wait(options).pipe(
-      this.operators.conditions(
-        [
-          this.#ensureElementIsInTheViewportIfNeeded,
-          this.#waitForStableBoundingBoxIfNeeded,
-          this.#waitForEnabledIfNeeded,
-        ],
-        signal,
-      ),
-      tap(() => {
-        return this.emit(LocatorEvent.Action, undefined);
-      }),
-      mergeMap(handle => {
-        return from(handle.click(options)).pipe(
-          catchError(err => {
-            this.#disposeIfOwned(handle);
-            throw err;
-          }),
-        );
-      }),
-      this.operators.retryAndRaceWithSignalAndTimer(signal, cause),
+  ): Promise<void> {
+    return this.#runAction(
+      'Locator.click',
+      [
+        this.#ensureElementIsInTheViewportIfNeeded,
+        this.#waitForStableBoundingBoxIfNeeded,
+        this.#waitForEnabledIfNeeded,
+      ],
+      handle => {
+        return handle.click(options);
+      },
+      options,
     );
   }
 
@@ -650,102 +644,64 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
     this: Locator<ElementType>,
     value: string | boolean,
     options?: Readonly<LocatorFillOptions>,
-  ): Observable<void> {
-    const signal = options?.signal;
+  ): Promise<void> {
     const typingThreshold = options?.typingThreshold ?? 100;
-    const cause = new Error('Locator.fill');
-    return this._wait(options).pipe(
-      this.operators.conditions(
-        [
-          this.#ensureElementIsInTheViewportIfNeeded,
-          this.#waitForStableBoundingBoxIfNeeded,
-          this.#waitForEnabledIfNeeded,
-        ],
-        signal,
-      ),
-      tap(() => {
-        return this.emit(LocatorEvent.Action, undefined);
-      }),
-      mergeMap(handle => {
-        return from(this.#fillElement(handle, value, typingThreshold)).pipe(
-          catchError(err => {
-            this.#disposeIfOwned(handle);
-            throw err;
-          }),
-        );
-      }),
-      this.operators.retryAndRaceWithSignalAndTimer(signal, cause),
+    return this.#runAction(
+      'Locator.fill',
+      [
+        this.#ensureElementIsInTheViewportIfNeeded,
+        this.#waitForStableBoundingBoxIfNeeded,
+        this.#waitForEnabledIfNeeded,
+      ],
+      handle => {
+        return this.#fillElement(handle, value, typingThreshold);
+      },
+      options,
     );
   }
 
   #hover<ElementType extends Element>(
     this: Locator<ElementType>,
     options?: Readonly<ActionOptions>,
-  ): Observable<void> {
-    const signal = options?.signal;
-    const cause = new Error('Locator.hover');
-    return this._wait(options).pipe(
-      this.operators.conditions(
-        [
-          this.#ensureElementIsInTheViewportIfNeeded,
-          this.#waitForStableBoundingBoxIfNeeded,
-        ],
-        signal,
-      ),
-      tap(() => {
-        return this.emit(LocatorEvent.Action, undefined);
-      }),
-      mergeMap(handle => {
-        return from(handle.hover()).pipe(
-          catchError(err => {
-            this.#disposeIfOwned(handle);
-            throw err;
-          }),
-        );
-      }),
-      this.operators.retryAndRaceWithSignalAndTimer(signal, cause),
+  ): Promise<void> {
+    return this.#runAction(
+      'Locator.hover',
+      [
+        this.#ensureElementIsInTheViewportIfNeeded,
+        this.#waitForStableBoundingBoxIfNeeded,
+      ],
+      handle => {
+        return handle.hover();
+      },
+      options,
     );
   }
 
   #scroll<ElementType extends Element>(
     this: Locator<ElementType>,
     options?: Readonly<LocatorScrollOptions>,
-  ): Observable<void> {
-    const signal = options?.signal;
-    const cause = new Error('Locator.scroll');
-    return this._wait(options).pipe(
-      this.operators.conditions(
-        [
-          this.#ensureElementIsInTheViewportIfNeeded,
-          this.#waitForStableBoundingBoxIfNeeded,
-        ],
-        signal,
-      ),
-      tap(() => {
-        return this.emit(LocatorEvent.Action, undefined);
-      }),
-      mergeMap(handle => {
-        return from(
-          handle.evaluate(
-            (el, scrollTop, scrollLeft) => {
-              if (scrollTop !== undefined) {
-                el.scrollTop = scrollTop;
-              }
-              if (scrollLeft !== undefined) {
-                el.scrollLeft = scrollLeft;
-              }
-            },
-            options?.scrollTop,
-            options?.scrollLeft,
-          ),
-        ).pipe(
-          catchError(err => {
-            this.#disposeIfOwned(handle);
-            throw err;
-          }),
+  ): Promise<void> {
+    return this.#runAction(
+      'Locator.scroll',
+      [
+        this.#ensureElementIsInTheViewportIfNeeded,
+        this.#waitForStableBoundingBoxIfNeeded,
+      ],
+      handle => {
+        return handle.evaluate(
+          (el, scrollTop, scrollLeft) => {
+            if (scrollTop !== undefined) {
+              el.scrollTop = scrollTop;
+            }
+            if (scrollLeft !== undefined) {
+              el.scrollLeft = scrollLeft;
+            }
+          },
+          options?.scrollTop,
+          options?.scrollLeft,
         );
-      }),
-      this.operators.retryAndRaceWithSignalAndTimer(signal, cause),
+      },
+      options,
     );
   }
 
@@ -757,7 +713,7 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
   /**
    * @internal
    */
-  abstract _wait(options?: Readonly<ActionOptions>): Observable<HandleFor<T>>;
+  abstract _wait(options?: Readonly<ActionOptions>): Promise<HandleFor<T>>;
 
   /**
    * Clones the locator.
@@ -773,10 +729,17 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
    */
   async waitHandle(options?: Readonly<ActionOptions>): Promise<HandleFor<T>> {
     const cause = new Error('Locator.waitHandle');
-    return await firstValueFrom(
-      this._wait(options).pipe(
-        this.operators.retryAndRaceWithSignalAndTimer(options?.signal, cause),
-      ),
+    return await this.runWithRetry(
+      async raceSignal => {
+        const handle = await this._wait({...options, signal: raceSignal});
+        if (raceSignal.aborted) {
+          this.disposeIfOwned(handle);
+          throw abortError(raceSignal, cause);
+        }
+        return handle;
+      },
+      options?.signal,
+      cause,
     );
   }
 
@@ -867,7 +830,7 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
     this: Locator<ElementType>,
     options?: Readonly<LocatorClickOptions>,
   ): Promise<void> {
-    return firstValueFrom(this.#click(options));
+    return this.#click(options);
   }
 
   /**
@@ -884,7 +847,7 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
     value: string | boolean,
     options?: Readonly<LocatorFillOptions>,
   ): Promise<void> {
-    return firstValueFrom(this.#fill(value, options));
+    return this.#fill(value, options);
   }
 
   /**
@@ -894,7 +857,7 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
     this: Locator<ElementType>,
     options?: Readonly<ActionOptions>,
   ): Promise<void> {
-    return firstValueFrom(this.#hover(options));
+    return this.#hover(options);
   }
 
   /**
@@ -904,7 +867,7 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
     this: Locator<ElementType>,
     options?: Readonly<LocatorScrollOptions>,
   ): Promise<void> {
-    return firstValueFrom(this.#scroll(options));
+    return this.#scroll(options);
   }
 }
 
@@ -937,16 +900,14 @@ export class FunctionLocator<T> extends Locator<T> {
     return new FunctionLocator(this.#pageOrFrame, this.#func).copyOptions(this);
   }
 
-  _wait(options?: Readonly<ActionOptions>): Observable<HandleFor<T>> {
+  override async _wait(
+    options?: Readonly<ActionOptions>,
+  ): Promise<HandleFor<T>> {
     const signal = options?.signal;
-    return defer(() => {
-      return from(
-        this.#pageOrFrame.waitForFunction(this.#func, {
-          timeout: this.timeout,
-          signal,
-        }),
-      );
-    }).pipe(throwIfEmpty());
+    return await this.#pageOrFrame.waitForFunction(this.#func, {
+      timeout: this.timeout,
+      signal,
+    });
   }
 }
 
@@ -1049,7 +1010,9 @@ export abstract class DelegatedLocator<T, U> extends Locator<U> {
   }
 
   abstract override _clone(): DelegatedLocator<T, U>;
-  abstract override _wait(): Observable<HandleFor<U>>;
+  abstract override _wait(
+    options?: Readonly<ActionOptions>,
+  ): Promise<HandleFor<U>>;
 }
 
 /**
@@ -1073,34 +1036,20 @@ export class FilteredLocator<From, To extends From> extends DelegatedLocator<
     ).copyOptions(this);
   }
 
-  override _wait(options?: Readonly<ActionOptions>): Observable<HandleFor<To>> {
-    return this.delegate._wait(options).pipe(
-      mergeMap(handle => {
-        let handled = false;
-        return from(
-          Promise.resolve().then(() => {
-            return this.#predicate(handle, options?.signal, this._timeout);
-          }),
-        ).pipe(
-          mergeMap(value => {
-            if (!value || options?.signal?.aborted) {
-              return EMPTY;
-            }
-            handled = true;
-            // SAFETY: It passed the predicate, so this is correct.
-            return of(handle as HandleFor<To>);
-          }),
-          finalize(() => {
-            if (!handled) {
-              void handle.dispose().catch(error => {
-                this.logger?.(DEBUG_PREFIXES.error)?.(error);
-              });
-            }
-          }),
-        );
-      }),
-      throwIfEmpty(),
-    );
+  override async _wait(
+    options?: Readonly<ActionOptions>,
+  ): Promise<HandleFor<To>> {
+    using stack = new DisposableStack();
+    const handle = stack.adopt(await this.delegate._wait(options), h => {
+      this.disposeIfOwned(h);
+    });
+    const value = await this.#predicate(handle, options?.signal, this._timeout);
+    if (!value || options?.signal?.aborted) {
+      throw new Error('Predicate did not match');
+    }
+    stack.move();
+    // SAFETY: It passed the predicate, so this is correct.
+    return handle as HandleFor<To>;
   }
 }
 
@@ -1135,22 +1084,21 @@ export class MappedLocator<From, To> extends DelegatedLocator<From, To> {
     );
   }
 
-  override _wait(options?: Readonly<ActionOptions>): Observable<HandleFor<To>> {
-    return this.delegate._wait(options).pipe(
-      mergeMap(handle => {
-        return from(Promise.resolve(this.#mapper(handle, options?.signal)));
-      }),
-    );
+  override async _wait(
+    options?: Readonly<ActionOptions>,
+  ): Promise<HandleFor<To>> {
+    const handle = await this.delegate._wait(options);
+    return await this.#mapper(handle, options?.signal);
   }
 }
 
 /**
  * @internal
  */
-export type Action<T, U> = (
+export type Action<T, U = void> = (
   element: HandleFor<T>,
   signal?: AbortSignal,
-) => Observable<U>;
+) => Promise<U>;
 /**
  * @internal
  */
@@ -1198,23 +1146,26 @@ export class NodeLocator<T extends Node> extends Locator<T> {
    * than 'hidden' or 'collapse' and non-empty bounding box. visibility ===
    * 'hidden' means the opposite of that.
    */
-  #waitForVisibilityIfNeeded = (handle: HandleFor<T>): Observable<never> => {
+  #waitForVisibilityIfNeeded = async (
+    handle: HandleFor<T>,
+    signal?: AbortSignal,
+  ): Promise<void> => {
     if (!this.visibility) {
-      return EMPTY;
+      return;
     }
 
-    return (() => {
-      switch (this.visibility) {
-        case 'hidden':
-          return defer(() => {
-            return from(handle.isHidden());
-          });
-        case 'visible':
-          return defer(() => {
-            return from(handle.isVisible());
-          });
-      }
-    })().pipe(first(identity), retry({delay: RETRY_DELAY}), ignoreElements());
+    await retry(
+      async () => {
+        const matches =
+          this.visibility === 'hidden'
+            ? await handle.isHidden()
+            : await handle.isVisible();
+        if (!matches) {
+          throw new Error(`Element is not ${this.visibility}`);
+        }
+      },
+      {delay: RETRY_DELAY, signal},
+    );
   };
 
   override _clone(): NodeLocator<T> {
@@ -1225,27 +1176,28 @@ export class NodeLocator<T extends Node> extends Locator<T> {
     ).copyOptions(this);
   }
 
-  override _wait(options?: Readonly<ActionOptions>): Observable<HandleFor<T>> {
+  override async _wait(
+    options?: Readonly<ActionOptions>,
+  ): Promise<HandleFor<T>> {
     const signal = options?.signal;
-    return defer(() => {
-      if (typeof this.#selectorOrHandle === 'string') {
-        return from(
-          this.#pageOrFrame.waitForSelector(this.#selectorOrHandle, {
+    const handle =
+      typeof this.#selectorOrHandle === 'string'
+        ? ((await this.#pageOrFrame.waitForSelector(this.#selectorOrHandle, {
             visible: false,
             timeout: this._timeout,
             signal,
-          }) as Promise<HandleFor<T> | null>,
-        );
-      } else {
-        return of(this.#selectorOrHandle as HandleFor<T>);
-      }
-    }).pipe(
-      filter((value): value is NonNullable<typeof value> => {
-        return value !== null;
-      }),
-      throwIfEmpty(),
-      this.operators.conditions([this.#waitForVisibilityIfNeeded], signal),
-    );
+          })) as HandleFor<T> | null)
+        : (this.#selectorOrHandle as HandleFor<T>);
+    if (handle === null) {
+      throw new Error(`Element not found`);
+    }
+    using stack = new DisposableStack();
+    stack.adopt(handle, h => {
+      this.disposeIfOwned(h);
+    });
+    await this.#waitForVisibilityIfNeeded(handle, signal);
+    stack.move();
+    return handle;
   }
 }
 
@@ -1305,21 +1257,40 @@ export class RaceLocator<T> extends Locator<T> {
     ).copyOptions(this);
   }
 
-  override _wait(options?: Readonly<ActionOptions>): Observable<HandleFor<T>> {
-    return race(
-      ...this.#locators.map(locator => {
-        return locator._wait(options);
+  protected override runWithRetry<R>(
+    task: (signal: AbortSignal) => Promise<R>,
+    signal?: AbortSignal,
+    cause?: Error,
+  ): Promise<R> {
+    if (this.#locators.length === 0) {
+      return Promise.reject(new Error('No locators provided to race', {cause}));
+    }
+    return super.runWithRetry(task, signal, cause);
+  }
+
+  override async _wait(
+    options?: Readonly<ActionOptions>,
+  ): Promise<HandleFor<T>> {
+    let won = false;
+    return await race(
+      this.#locators.map(locator => {
+        return async signal => {
+          const handle = await locator._wait({...options, signal});
+          if (won || signal.aborted) {
+            this.disposeIfOwned(handle);
+            throw abortError(signal);
+          }
+          won = true;
+          return handle;
+        };
       }),
+      options?.signal,
     );
   }
 }
 
 /**
- * For observables coming from promises, a delay is needed, otherwise RxJS will
- * never yield in a permanent failure for a promise.
- *
- * We also don't want RxJS to do promise operations to often, so we bump the
- * delay up to 100ms.
+ * Delay between locator retry attempts in milliseconds.
  *
  * @internal
  */
