@@ -375,7 +375,11 @@ function resolveStoredExecutablePath(
         `Expected a relative path inside ${installationDir}.`,
     );
   }
-  return resolved;
+  // Join onto the (possibly relative) installationDir rather than
+  // returning the resolved absolute path, so a relative Cache root
+  // stays relative, consistent with installationDir and the default
+  // computeExecutablePath branch.
+  return path.join(installationDir, relative);
 }
 
 function parseFolderPath(
