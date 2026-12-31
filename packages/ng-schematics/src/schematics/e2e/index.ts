@@ -107,8 +107,6 @@ function addE2EFile(options: SchematicsSpec): Rule {
           name: options.name,
           route: options.route,
           testRunner,
-          // Node test runner does not support glob patterns
-          // It looks for files `*.test.js`
           ext: testRunner === TestRunner.Node ? 'test' : 'e2e',
           port,
         },
