@@ -21,7 +21,6 @@ import {
   ignoreElements,
   merge,
   mergeMap,
-  noop,
   of,
   pipe,
   race,
@@ -462,6 +461,191 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
     );
   }
 
+  async #fillElement<ElementType extends Element>(
+    handle: HandleFor<ElementType>,
+    value: string | boolean,
+    typingThreshold: number,
+  ): Promise<void> {
+    const inputType = await (
+      handle as unknown as ElementHandle<HTMLElement>
+    ).evaluate((el, newValue) => {
+      if (el instanceof HTMLSelectElement) {
+        if (
+          !Array.from(el.options).some(option => {
+            return option.value === newValue;
+          })
+        ) {
+          throw new Error(
+            `Element has no option with the value "${newValue}".`,
+          );
+        }
+        return 'select';
+      }
+      if (el instanceof HTMLTextAreaElement) {
+        if (el.readOnly) {
+          throw new Error('Element is read-only.');
+        }
+        return 'typeable-input';
+      }
+      if (el instanceof HTMLInputElement) {
+        if (el.type === 'checkbox' || el.type === 'radio') {
+          return 'checkable-input';
+        }
+        if (
+          el.readOnly &&
+          [
+            'text',
+            'search',
+            'url',
+            'tel',
+            'email',
+            'password',
+            'number',
+            'date',
+            'month',
+            'week',
+            'time',
+            'datetime-local',
+          ].includes(el.type)
+        ) {
+          throw new Error('Element is read-only.');
+        }
+        if (el.type !== 'file' && String(newValue) !== '') {
+          // Validate without modifying the element before a possible retry.
+          const probe = document.createElement('input');
+          probe.type = el.type;
+          probe.value = String(newValue);
+          if (probe.value === '') {
+            throw new Error(`Element did not accept the value "${newValue}".`);
+          }
+        }
+        switch (el.type) {
+          case 'text':
+          case 'url':
+          case 'tel':
+          case 'search':
+          case 'password':
+          case 'number':
+          case 'email':
+            return 'typeable-input';
+          default:
+            return 'other-input';
+        }
+      }
+
+      switch (el.getAttribute('role')) {
+        case 'checkbox':
+        case 'radio':
+        case 'switch':
+          return 'checkable-input';
+      }
+
+      if (el.isContentEditable) {
+        return 'contenteditable';
+      }
+
+      return 'unknown';
+    }, value);
+
+    const fillDirectly = async (): Promise<void> => {
+      await handle.focus();
+      await handle.evaluate((input, newValue) => {
+        const element = input as HTMLElement;
+        const valString = String(newValue);
+        const currentValue = element.isContentEditable
+          ? element.innerText
+          : (element as HTMLInputElement).value;
+        if (currentValue === valString) {
+          return;
+        }
+        if (element.isContentEditable) {
+          element.innerText = valString;
+        } else {
+          (element as HTMLInputElement).value = valString;
+        }
+        element.dispatchEvent(new Event('input', {bubbles: true}));
+        element.dispatchEvent(new Event('change', {bubbles: true}));
+      }, value);
+    };
+
+    const toggleIfNeeded = async (): Promise<void> => {
+      const currentState = await handle.evaluate(toggleEl => {
+        if (
+          (toggleEl as HTMLInputElement).indeterminate ||
+          toggleEl.getAttribute('aria-checked') === 'mixed'
+        ) {
+          return 'mixed';
+        }
+        return (
+          (toggleEl as HTMLInputElement).checked ||
+          toggleEl.getAttribute('aria-checked') === 'true'
+        );
+      });
+      if (currentState === 'mixed' || currentState !== !!value) {
+        await handle.click();
+      }
+    };
+
+    switch (inputType) {
+      case 'checkable-input':
+        await toggleIfNeeded();
+        break;
+      case 'select':
+        await handle.select(value as string);
+        break;
+      case 'contenteditable':
+      case 'typeable-input':
+        if (typeof value === 'string' && value.length < typingThreshold) {
+          const textToType = await (
+            handle as unknown as ElementHandle<HTMLInputElement>
+          ).evaluate((input, newValue) => {
+            const element = input as HTMLElement;
+            const valString = String(newValue);
+            const currentValue = element.isContentEditable
+              ? element.innerText
+              : (input as HTMLInputElement).value;
+
+            if (currentValue === valString) {
+              return '';
+            }
+
+            // Clear the input if the current value does not match the filled
+            // out value. Setting innerText does not move the caret to the
+            // end, so contenteditable elements are always typed out in full.
+            if (
+              element.isContentEditable ||
+              !valString.startsWith(currentValue) ||
+              !currentValue
+            ) {
+              if (element.isContentEditable) {
+                element.innerText = '';
+              } else {
+                (input as HTMLInputElement).value = '';
+              }
+              return valString;
+            }
+
+            // If the value is partially filled out, only type the rest. Move
+            // cursor to the end of the common prefix.
+            (input as HTMLInputElement).value = '';
+            (input as HTMLInputElement).value = currentValue;
+            return valString.substring(currentValue.length);
+          }, value);
+          if (textToType) {
+            await handle.type(textToType);
+          }
+        } else {
+          await fillDirectly();
+        }
+        break;
+      case 'other-input':
+        await fillDirectly();
+        break;
+      case 'unknown':
+        throw new Error(`Element cannot be filled out.`);
+    }
+  }
+
   #fill<ElementType extends Element>(
     this: Locator<ElementType>,
     value: string | boolean,
@@ -483,217 +667,12 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
         return this.emit(LocatorEvent.Action, undefined);
       }),
       mergeMap(handle => {
-        return from(
-          (handle as unknown as ElementHandle<HTMLElement>).evaluate(
-            (el, newValue) => {
-              if (el instanceof HTMLSelectElement) {
-                if (
-                  !Array.from(el.options).some(option => {
-                    return option.value === newValue;
-                  })
-                ) {
-                  throw new Error(
-                    `Element has no option with the value "${newValue}".`,
-                  );
-                }
-                return 'select';
-              }
-              if (el instanceof HTMLTextAreaElement) {
-                if (el.readOnly) {
-                  throw new Error('Element is read-only.');
-                }
-                return 'typeable-input';
-              }
-              if (el instanceof HTMLInputElement) {
-                if (el.type === 'checkbox' || el.type === 'radio') {
-                  return 'checkable-input';
-                }
-                if (
-                  el.readOnly &&
-                  [
-                    'text',
-                    'search',
-                    'url',
-                    'tel',
-                    'email',
-                    'password',
-                    'number',
-                    'date',
-                    'month',
-                    'week',
-                    'time',
-                    'datetime-local',
-                  ].includes(el.type)
-                ) {
-                  throw new Error('Element is read-only.');
-                }
-                if (el.type !== 'file' && String(newValue) !== '') {
-                  // Validate without modifying the element before a possible retry.
-                  const probe = document.createElement('input');
-                  probe.type = el.type;
-                  probe.value = String(newValue);
-                  if (probe.value === '') {
-                    throw new Error(
-                      `Element did not accept the value "${newValue}".`,
-                    );
-                  }
-                }
-                switch (el.type) {
-                  case 'text':
-                  case 'url':
-                  case 'tel':
-                  case 'search':
-                  case 'password':
-                  case 'number':
-                  case 'email':
-                    return 'typeable-input';
-                  default:
-                    return 'other-input';
-                }
-              }
-
-              switch (el.getAttribute('role')) {
-                case 'checkbox':
-                case 'radio':
-                case 'switch':
-                  return 'checkable-input';
-              }
-
-              if (el.isContentEditable) {
-                return 'contenteditable';
-              }
-
-              return 'unknown';
-            },
-            value,
-          ),
-        )
-          .pipe(
-            mergeMap(inputType => {
-              const fillDirectly = (): Observable<void> => {
-                return from(handle.focus()).pipe(
-                  mergeMap(() => {
-                    return from(
-                      handle.evaluate((input, newValue) => {
-                        const element = input as HTMLElement;
-                        const valString = String(newValue);
-                        const currentValue = element.isContentEditable
-                          ? element.innerText
-                          : (element as HTMLInputElement).value;
-                        if (currentValue === valString) {
-                          return;
-                        }
-                        if (element.isContentEditable) {
-                          element.innerText = valString;
-                        } else {
-                          (element as HTMLInputElement).value = valString;
-                        }
-                        element.dispatchEvent(
-                          new Event('input', {bubbles: true}),
-                        );
-                        element.dispatchEvent(
-                          new Event('change', {bubbles: true}),
-                        );
-                      }, value),
-                    );
-                  }),
-                );
-              };
-
-              const toggleIfNeeded = (): Observable<void> => {
-                return from(
-                  handle.evaluate(toggleEl => {
-                    if (
-                      (toggleEl as HTMLInputElement).indeterminate ||
-                      toggleEl.getAttribute('aria-checked') === 'mixed'
-                    ) {
-                      return 'mixed';
-                    }
-                    return (
-                      (toggleEl as HTMLInputElement).checked ||
-                      toggleEl.getAttribute('aria-checked') === 'true'
-                    );
-                  }),
-                ).pipe(
-                  mergeMap(currentState => {
-                    if (currentState === 'mixed' || currentState !== !!value) {
-                      return from(handle.click());
-                    }
-                    return of(undefined);
-                  }),
-                );
-              };
-
-              switch (inputType) {
-                case 'checkable-input':
-                  return toggleIfNeeded();
-                case 'select':
-                  return from(handle.select(value as string).then(noop));
-                case 'contenteditable':
-                case 'typeable-input':
-                  if (
-                    typeof value === 'string' &&
-                    value.length < typingThreshold
-                  ) {
-                    return from(
-                      (
-                        handle as unknown as ElementHandle<HTMLInputElement>
-                      ).evaluate((input, newValue) => {
-                        const element = input as HTMLElement;
-                        const valString = String(newValue);
-                        const currentValue = element.isContentEditable
-                          ? element.innerText
-                          : (input as HTMLInputElement).value;
-
-                        if (currentValue === valString) {
-                          return '';
-                        }
-
-                        // Clear the input if the current value does not match the filled
-                        // out value. Setting innerText does not move the caret to the
-                        // end, so contenteditable elements are always typed out in full.
-                        if (
-                          element.isContentEditable ||
-                          !valString.startsWith(currentValue) ||
-                          !currentValue
-                        ) {
-                          if (element.isContentEditable) {
-                            element.innerText = '';
-                          } else {
-                            (input as HTMLInputElement).value = '';
-                          }
-                          return valString;
-                        }
-
-                        // If the value is partially filled out, only type the rest. Move
-                        // cursor to the end of the common prefix.
-                        (input as HTMLInputElement).value = '';
-                        (input as HTMLInputElement).value = currentValue;
-                        return valString.substring(currentValue.length);
-                      }, value),
-                    ).pipe(
-                      mergeMap(textToType => {
-                        if (!textToType) {
-                          return of(undefined);
-                        }
-                        return from(handle.type(textToType));
-                      }),
-                    );
-                  }
-                  return fillDirectly();
-                case 'other-input':
-                  return fillDirectly();
-                case 'unknown':
-                  throw new Error(`Element cannot be filled out.`);
-              }
-            }),
-          )
-          .pipe(
-            catchError(err => {
-              this.#disposeIfOwned(handle);
-              throw err;
-            }),
-          );
+        return from(this.#fillElement(handle, value, typingThreshold)).pipe(
+          catchError(err => {
+            this.#disposeIfOwned(handle);
+            throw err;
+          }),
+        );
       }),
       this.operators.retryAndRaceWithSignalAndTimer(signal, cause),
     );
