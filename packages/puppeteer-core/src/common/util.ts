@@ -68,14 +68,12 @@ export class PuppeteerURL {
     const functionName = separator === -1 ? url : url.slice(0, separator);
     const siteString = separator === -1 ? '' : url.slice(separator + 1);
     const puppeteerUrl = new PuppeteerURL();
-    puppeteerUrl.#functionName = sanitizeStackField(functionName);
+    puppeteerUrl.#functionName = functionName;
     // The URL comes from the page (e.g. a `//# sourceURL=` comment), so a
     // malformed percent-encoding must not throw here: this runs while
     // formatting an evaluation error, and a URIError would mask the
     // original error. Fall back to the raw site string.
-    puppeteerUrl.#siteString = sanitizeStackField(
-      safeDecodeURIComponent(siteString),
-    );
+    puppeteerUrl.#siteString = safeDecodeURIComponent(siteString);
     return puppeteerUrl;
   };
 
@@ -142,9 +140,13 @@ export function getEvaluationStackLines(
       frame.url !== PuppeteerURL.INTERNAL_URL
     ) {
       const url = PuppeteerURL.parse(frame.url);
+      // PuppeteerURL.parse is a pure URL parser; sanitize the parsed
+      // fields here, where they are interpolated into a stack line.
+      const functionName = sanitizeStackField(url.functionName);
+      const siteString = sanitizeStackField(url.siteString);
       return `    at ${
-        sanitizeStackField(frame.functionName) || url.functionName
-      } (${url.functionName} at ${url.siteString}, <anonymous>:${position})`;
+        sanitizeStackField(frame.functionName) || functionName
+      } (${functionName} at ${siteString}, <anonymous>:${position})`;
     }
     return `    at ${
       sanitizeStackField(frame.functionName) || '<anonymous>'
