@@ -6,7 +6,6 @@
 
 import type {Protocol} from 'devtools-protocol';
 
-import {firstValueFrom, from, raceWith} from '../../third_party/rxjs/rxjs.js';
 import type {CDPSession} from '../api/CDPSession.js';
 import type {DeviceRequestPrompt} from '../api/DeviceRequestPrompt.js';
 import type {ElementHandle} from '../api/ElementHandle.js';
@@ -16,8 +15,8 @@ import type {HTTPResponse} from '../api/HTTPResponse.js';
 import type {WaitTimeoutOptions} from '../api/Page.js';
 import {DEBUG_PREFIXES, type Logger} from '../common/Debug.js';
 import {UnsupportedOperation} from '../common/Errors.js';
-import {fromAbortSignal} from '../common/util.js';
 import type {Realm} from '../puppeteer-core.js';
+import {raceWithTimeoutAndSignal} from '../util/Async.js';
 import {Deferred} from '../util/Deferred.js';
 import {disposeSymbol} from '../util/disposable.js';
 import {isErrorLike} from '../util/ErrorLike.js';
@@ -308,8 +307,11 @@ export class CdpFrame extends Frame {
     // We rely upon the fact that the document is reopened, which resets the
     // frame lifecycle with an "init" lifecycle event.
     // @see https://crrev.com/608658
-    await firstValueFrom(
-      from(this.setFrameContent(html)).pipe(raceWith(fromAbortSignal(signal))),
+    await raceWithTimeoutAndSignal(
+      () => {
+        return this.setFrameContent(html);
+      },
+      {signal},
     );
 
     const watcher = new LifecycleWatcher(

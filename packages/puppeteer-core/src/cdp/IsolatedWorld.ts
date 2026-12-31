@@ -6,7 +6,6 @@
 
 import type {Protocol} from 'devtools-protocol';
 
-import {firstValueFrom, map, raceWith} from '../../third_party/rxjs/rxjs.js';
 import type {CDPSession} from '../api/CDPSession.js';
 import type {ElementHandle} from '../api/ElementHandle.js';
 import type {Extension} from '../api/Extension.js';
@@ -16,11 +15,8 @@ import type {Logger} from '../common/Debug.js';
 import {EventEmitter} from '../common/EventEmitter.js';
 import type {TimeoutSettings} from '../common/TimeoutSettings.js';
 import type {EvaluateFunc, HandleFor} from '../common/types.js';
-import {
-  fromEmitterEvent,
-  timeout,
-  withSourcePuppeteerURLIfNone,
-} from '../common/util.js';
+import {withSourcePuppeteerURLIfNone} from '../common/util.js';
+import {race, raceWithTimeoutAndSignal, waitForEvent} from '../util/Async.js';
 import {disposeSymbol} from '../util/disposable.js';
 
 import type {CdpBrowser} from './Browser.js';
@@ -149,20 +145,24 @@ export class IsolatedWorld extends Realm {
    */
   async #waitForExecutionContext(): Promise<ExecutionContext> {
     const error = new Error('Execution context was destroyed');
-    const result = await firstValueFrom(
-      fromEmitterEvent(this.#emitter, 'context').pipe(
-        raceWith(
-          fromEmitterEvent(this.#emitter, 'disposed').pipe(
-            map(() => {
+    return await raceWithTimeoutAndSignal(
+      raceSignal => {
+        return race(
+          [
+            signal => {
+              return waitForEvent(this.#emitter, 'context', {signal});
+            },
+            async signal => {
+              await waitForEvent(this.#emitter, 'disposed', {signal});
               // The message has to match the CDP message expected by the WaitTask class.
               throw error;
-            }),
-          ),
-          timeout(this.timeoutSettings.timeout()),
-        ),
-      ),
+            },
+          ],
+          raceSignal,
+        );
+      },
+      {timeout: this.timeoutSettings.timeout()},
     );
-    return result;
   }
 
   async evaluateHandle<
