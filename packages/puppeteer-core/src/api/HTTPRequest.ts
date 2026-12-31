@@ -978,7 +978,10 @@ export const STATUS_TEXTS: Record<string, string> = {
   '511': 'Network Authentication Required',
 } as const;
 
-const errorReasons: Record<ErrorCode, Protocol.Network.ErrorReason> = {
+/**
+ * @internal
+ */
+export const errorReasons: Record<ErrorCode, Protocol.Network.ErrorReason> = {
   aborted: 'Aborted',
   accessdenied: 'AccessDenied',
   addressunreachable: 'AddressUnreachable',

@@ -176,4 +176,20 @@ export class BidiHTTPResponse extends HTTPResponse {
   override stream(): never {
     throw new UnsupportedOperation();
   }
+
+  protected canBeIntercepted(): boolean {
+    return false;
+  }
+
+  _continue(): never {
+    throw new UnsupportedOperation();
+  }
+
+  _respond(): never {
+    throw new UnsupportedOperation();
+  }
+
+  _abort(): never {
+    throw new UnsupportedOperation();
+  }
 }
