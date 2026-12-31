@@ -10,9 +10,7 @@ import {
   distinctUntilChanged,
   EMPTY,
   filter,
-  first,
   firstValueFrom,
-  from,
   map,
   merge,
   raceWith,
@@ -60,7 +58,6 @@ import type {
 } from '../common/types.js';
 import {
   fromEmitterEvent,
-  filterAsync,
   isString,
   NETWORK_IDLE_TIME,
   timeout,
@@ -70,6 +67,7 @@ import {
 import type {Viewport} from '../common/Viewport.js';
 import {environment} from '../environment.js';
 import type {ScreenRecorder} from '../node/ScreenRecorder.js';
+import {race, raceWithTimeoutAndSignal, waitForEvent} from '../util/Async.js';
 import {
   AsyncDisposableStack,
   asyncDisposeSymbol,
@@ -2103,25 +2101,32 @@ export abstract class Page extends EventEmitter<PageEvents> {
     options: WaitTimeoutOptions = {},
   ): Promise<HTTPRequest> {
     const {timeout: ms = this._timeoutSettings.timeout(), signal} = options;
-    if (typeof urlOrPredicate === 'string') {
-      const url = urlOrPredicate;
-      urlOrPredicate = (request: HTTPRequest) => {
-        return request.url() === url;
-      };
-    }
-    const observable$ = fromEmitterEvent(this, PageEvent.Request).pipe(
-      filterAsync(urlOrPredicate),
-      raceWith(
-        timeout(ms),
-        fromAbortSignal(signal),
-        fromEmitterEvent(this, PageEvent.Close).pipe(
-          map(() => {
-            throw new TargetCloseError('Page closed!');
-          }),
-        ),
-      ),
+    const predicate =
+      typeof urlOrPredicate === 'string'
+        ? (request: HTTPRequest) => {
+            return request.url() === urlOrPredicate;
+          }
+        : urlOrPredicate;
+    return raceWithTimeoutAndSignal(
+      raceSignal => {
+        return race(
+          [
+            s => {
+              return waitForEvent(this, PageEvent.Request, {
+                signal: s,
+                predicate,
+              });
+            },
+            async s => {
+              await waitForEvent(this, PageEvent.Close, {signal: s});
+              throw new TargetCloseError('Page closed!');
+            },
+          ],
+          raceSignal,
+        );
+      },
+      {timeout: ms, signal},
     );
-    return firstValueFrom(observable$);
   }
 
   /**
@@ -2158,25 +2163,32 @@ export abstract class Page extends EventEmitter<PageEvents> {
     options: WaitTimeoutOptions = {},
   ): Promise<HTTPResponse> {
     const {timeout: ms = this._timeoutSettings.timeout(), signal} = options;
-    if (typeof urlOrPredicate === 'string') {
-      const url = urlOrPredicate;
-      urlOrPredicate = (response: HTTPResponse) => {
-        return response.url() === url;
-      };
-    }
-    const observable$ = fromEmitterEvent(this, PageEvent.Response).pipe(
-      filterAsync(urlOrPredicate),
-      raceWith(
-        timeout(ms),
-        fromAbortSignal(signal),
-        fromEmitterEvent(this, PageEvent.Close).pipe(
-          map(() => {
-            throw new TargetCloseError('Page closed!');
-          }),
-        ),
-      ),
+    const predicate =
+      typeof urlOrPredicate === 'string'
+        ? (response: HTTPResponse) => {
+            return response.url() === urlOrPredicate;
+          }
+        : urlOrPredicate;
+    return raceWithTimeoutAndSignal(
+      raceSignal => {
+        return race(
+          [
+            s => {
+              return waitForEvent(this, PageEvent.Response, {
+                signal: s,
+                predicate,
+              });
+            },
+            async s => {
+              await waitForEvent(this, PageEvent.Close, {signal: s});
+              throw new TargetCloseError('Page closed!');
+            },
+          ],
+          raceSignal,
+        );
+      },
+      {timeout: ms, signal},
     );
-    return firstValueFrom(observable$);
   }
 
   /**
@@ -2257,24 +2269,39 @@ export abstract class Page extends EventEmitter<PageEvents> {
         }
       : urlOrPredicate;
 
-    return await firstValueFrom(
-      merge(
-        fromEmitterEvent(this, PageEvent.FrameAttached),
-        fromEmitterEvent(this, PageEvent.FrameNavigated),
-        from(this.frames()),
-      ).pipe(
-        filterAsync(predicate),
-        first(),
-        raceWith(
-          timeout(ms),
-          fromAbortSignal(signal),
-          fromEmitterEvent(this, PageEvent.Close).pipe(
-            map(() => {
+    return await raceWithTimeoutAndSignal(
+      async raceSignal => {
+        return await race(
+          [
+            s => {
+              return waitForEvent(this, PageEvent.FrameAttached, {
+                signal: s,
+                predicate,
+              });
+            },
+            s => {
+              return waitForEvent(this, PageEvent.FrameNavigated, {
+                signal: s,
+                predicate,
+              });
+            },
+            async s => {
+              await waitForEvent(this, PageEvent.Close, {signal: s});
               throw new TargetCloseError('Page closed.');
+            },
+            ...this.frames().map(frame => {
+              return async () => {
+                if (await predicate(frame)) {
+                  return frame;
+                }
+                return await new Promise<never>(() => {});
+              };
             }),
-          ),
-        ),
-      ),
+          ],
+          raceSignal,
+        );
+      },
+      {timeout: ms, signal},
     );
   }
 
