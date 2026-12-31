@@ -9,7 +9,9 @@ import path from 'node:path';
 
 import expect from 'expect';
 import {TimeoutError} from 'puppeteer';
-import type {CdpPage} from 'puppeteer-core/internal/cdp/Page.js';
+import {CdpPage} from 'puppeteer-core/internal/cdp/Page.js';
+import {TargetCloseError} from 'puppeteer-core/internal/common/Errors.js';
+import sinon from 'sinon';
 
 import {getTestState, setupTestBrowserHooks} from './mocha-utils.js';
 import {html} from './utils.js';
@@ -196,6 +198,87 @@ describe('input tests', function () {
         }),
       ]);
       expect(fileChooser1 === fileChooser2).toBe(true);
+    });
+
+    it('should reject concurrent waits on page close and remove listeners', async () => {
+      const {page} = await getTestState();
+      const controller = new AbortController();
+      const waits = [1, 2].map(() => {
+        return page.waitForFileChooser({timeout: 0, signal: controller.signal});
+      });
+      const results = Promise.allSettled(waits);
+      const watchdog = setTimeout(() => {
+        return controller.abort();
+      }, 2_000);
+      try {
+        await page.evaluate(() => {
+          return 1;
+        });
+        await page.close();
+        const outcomes = await results;
+        for (const outcome of outcomes) {
+          expect(outcome.status).toBe('rejected');
+          if (outcome.status === 'rejected') {
+            expect(outcome.reason).toBeInstanceOf(TargetCloseError);
+          }
+        }
+        expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+      } finally {
+        clearTimeout(watchdog);
+        controller.abort();
+      }
+    });
+
+    it('should preserve the first outcome when abort and close race', async () => {
+      const {page} = await getTestState();
+      const first = new AbortController();
+      const second = new AbortController();
+      const reason = new Error('aborted first');
+      const aborted = page.waitForFileChooser({
+        timeout: 0,
+        signal: first.signal,
+      });
+      const closed = page.waitForFileChooser({
+        timeout: 0,
+        signal: second.signal,
+      });
+      const outcomes = Promise.allSettled([aborted, closed]);
+      await page.evaluate(() => {
+        return 1;
+      });
+      first.abort(reason);
+      page.once('close', () => {
+        return second.abort(new Error('aborted after close'));
+      });
+      await page.close();
+      const [a, b] = await outcomes;
+      expect(a).toEqual({status: 'rejected', reason});
+      expect(b?.status).toBe('rejected');
+      if (b?.status === 'rejected') {
+        expect(b.reason).toBeInstanceOf(TargetCloseError);
+      }
+    });
+
+    it('should preserve abort when enabling interception fails later', async function () {
+      const {page} = await getTestState();
+      if (!(page instanceof CdpPage)) {
+        this.skip();
+      }
+      let rejectEnable!: (error: Error) => void;
+      const enable = new Promise<void>((_resolve, reject) => {
+        rejectEnable = reject;
+      });
+      const send = sinon.stub(page._client(), 'send').callThrough();
+      send
+        .withArgs('Page.setInterceptFileChooserDialog', {enabled: true})
+        .returns(enable as never);
+      const controller = new AbortController();
+      const reason = new Error('abort first');
+      const result = page.waitForFileChooser({signal: controller.signal});
+      const outcome = Promise.allSettled([result]);
+      controller.abort(reason);
+      rejectEnable(new Error('enable failed'));
+      expect((await outcome)[0]).toEqual({status: 'rejected', reason});
     });
 
     it('should reject immediately when the signal is already aborted', async () => {

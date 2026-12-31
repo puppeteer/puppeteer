@@ -651,6 +651,9 @@ export class CdpPage extends Page {
     options: WaitTimeoutOptions = {},
   ): Promise<FileChooser> {
     options.signal?.throwIfAborted();
+    if (this.isClosed()) {
+      throw new TargetCloseError('Page closed!');
+    }
 
     const needsEnable = this.#fileChooserDeferreds.size === 0;
     const {timeout = this._timeoutSettings.timeout(), signal} = options;
@@ -663,31 +666,34 @@ export class CdpPage extends Page {
       deferred.reject(signal?.reason);
     };
     signal?.addEventListener('abort', onAbort, {once: true});
+    const onClose = () => {
+      deferred.reject(new TargetCloseError('Page closed!'));
+    };
+    this.once(PageEvent.Close, onClose);
 
     this.#fileChooserDeferreds.add(deferred);
-    let enablePromise: Promise<void> | undefined;
     if (needsEnable) {
-      enablePromise = this.#primaryTargetClient.send(
-        'Page.setInterceptFileChooserDialog',
-        {
-          enabled: true,
-        },
-      );
+      void this.#primaryTargetClient
+        .send('Page.setInterceptFileChooserDialog', {enabled: true})
+        .catch(error => {
+          deferred.reject(error);
+        });
     }
     try {
-      const [result] = await Promise.all([
-        deferred.valueOrThrow(),
-        enablePromise,
-      ]);
-      return result;
+      return await deferred.valueOrThrow();
     } catch (error) {
       this.#fileChooserDeferreds.delete(deferred);
       throw error;
     } finally {
+      this.off(PageEvent.Close, onClose);
       signal?.removeEventListener('abort', onAbort);
       // Once nobody is waiting anymore, stop intercepting so that file choosers
       // opened later (e.g. by a user of a headful browser) are shown again.
-      if (this.#fileChooserDeferreds.size === 0) {
+      if (
+        this.#fileChooserDeferreds.size === 0 &&
+        !this.isClosed() &&
+        !this.#primaryTargetClient.detached
+      ) {
         await this.#disableFileChooserInterception();
       }
     }
