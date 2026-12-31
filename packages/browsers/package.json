@@ -22,7 +22,8 @@
       ],
       "clean": "if-file-deleted",
       "output": [
-        "lib/**"
+        "lib/**",
+        "tsconfig.tsbuildinfo"
       ]
     },
     "build:docs": {
