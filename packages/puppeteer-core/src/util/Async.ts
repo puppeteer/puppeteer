@@ -5,6 +5,8 @@
  */
 
 import {TimeoutError} from '../common/Errors.js';
+import type {EventEmitter, EventType, Handler} from '../common/EventEmitter.js';
+import type {Awaitable} from '../common/types.js';
 
 import {Deferred} from './Deferred.js';
 import {DisposableStack, disposeSymbol} from './disposable.js';
@@ -205,4 +207,112 @@ export function raceWithTimeoutAndSignal<T>(
     });
   }
   return race(tasks, signal, cause);
+}
+
+/**
+ * Waits for the first event on `emitter` matching an optional sync or async
+ * `predicate`. Removes the event listener and abort listener immediately on
+ * match, predicate error, or abort.
+ *
+ * @internal
+ */
+export function waitForEvent<
+  Events extends Record<EventType, unknown>,
+  Event extends keyof Events,
+>(
+  emitter: EventEmitter<Events>,
+  eventName: Event,
+  options: {
+    signal?: AbortSignal;
+    predicate?: (event: Events[Event]) => Awaitable<boolean>;
+  } = {},
+): Promise<Events[Event]> {
+  const {signal, predicate} = options;
+  if (signal?.aborted) {
+    return Promise.reject(abortError(signal));
+  }
+
+  return new Promise<Events[Event]>((resolve, reject) => {
+    let settled = false;
+
+    const cleanup = () => {
+      settled = true;
+      emitter.off(eventName, onEvent);
+      signal?.removeEventListener('abort', onAbort);
+    };
+
+    const onAbort = () => {
+      if (settled) {
+        return;
+      }
+      cleanup();
+      reject(abortError(signal!));
+    };
+
+    const onEvent = (event: Events[Event]) => {
+      if (settled) {
+        return;
+      }
+      if (!predicate) {
+        cleanup();
+        resolve(event);
+        return;
+      }
+      let result: Awaitable<boolean>;
+      try {
+        result = predicate(event);
+      } catch (error) {
+        cleanup();
+        reject(error);
+        return;
+      }
+      if (typeof result === 'boolean') {
+        if (result) {
+          cleanup();
+          resolve(event);
+        }
+        return;
+      }
+      void Promise.resolve(result).then(
+        matched => {
+          if (settled || !matched) {
+            return;
+          }
+          cleanup();
+          resolve(event);
+        },
+        error => {
+          if (settled) {
+            return;
+          }
+          cleanup();
+          reject(error);
+        },
+      );
+    };
+
+    emitter.on(eventName, onEvent);
+    signal?.addEventListener('abort', onAbort, {once: true});
+  });
+}
+
+/**
+ * Subscribes `handler` to `eventName` on `emitter` and returns a `Disposable`.
+ *
+ * @internal
+ */
+export function listen<
+  Events extends Record<EventType, unknown>,
+  Event extends keyof Events,
+>(
+  emitter: EventEmitter<Events>,
+  eventName: Event,
+  handler: Handler<Events[Event]>,
+): Disposable {
+  emitter.on(eventName, handler);
+  return {
+    [disposeSymbol]() {
+      emitter.off(eventName, handler);
+    },
+  };
 }
