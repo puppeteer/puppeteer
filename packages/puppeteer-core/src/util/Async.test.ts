@@ -9,15 +9,18 @@ import {describe, it} from 'node:test';
 import expect from 'expect';
 
 import {TimeoutError} from '../common/Errors.js';
+import {EventEmitter} from '../common/EventEmitter.js';
 
 import {
   abortError,
   combineSignals,
+  listen,
   onAbort,
   race,
   raceWithTimeoutAndSignal,
   scopedAbort,
   sleep,
+  waitForEvent,
 } from './Async.js';
 
 describe('Async', () => {
@@ -287,6 +290,123 @@ describe('Async', () => {
       controller.abort(reason);
       await expect(promise).rejects.toBe(reason);
       expect(reason.cause).toBe(cause);
+    });
+  });
+
+  describe('waitForEvent', () => {
+    it('resolves on matching event and removes listener', async () => {
+      const emitter = new EventEmitter<{msg: number}>();
+      const promise = waitForEvent(emitter, 'msg', {
+        predicate: n => {
+          return n > 2;
+        },
+      });
+      emitter.emit('msg', 1);
+      emitter.emit('msg', 2);
+      emitter.emit('msg', 3);
+      await expect(promise).resolves.toBe(3);
+      expect(emitter.listenerCount('msg')).toBe(0);
+    });
+
+    it('supports async predicates and ignores late resolutions', async () => {
+      const emitter = new EventEmitter<{msg: string}>();
+      const promise = waitForEvent(emitter, 'msg', {
+        predicate: async value => {
+          if (value === 'slow') {
+            await sleep(30);
+            return true;
+          }
+          return value === 'fast';
+        },
+      });
+      emitter.emit('msg', 'slow');
+      emitter.emit('msg', 'fast');
+      await expect(promise).resolves.toBe('fast');
+      expect(emitter.listenerCount('msg')).toBe(0);
+    });
+
+    it('propagates sync and async predicate errors and removes listener', async () => {
+      const emitter = new EventEmitter<{msg: string}>();
+      const syncErr = new Error('sync fail');
+      const syncPromise = waitForEvent(emitter, 'msg', {
+        predicate: () => {
+          throw syncErr;
+        },
+      });
+      emitter.emit('msg', 'a');
+      await expect(syncPromise).rejects.toBe(syncErr);
+      expect(emitter.listenerCount('msg')).toBe(0);
+
+      const asyncErr = new Error('async fail');
+      const asyncPromise = waitForEvent(emitter, 'msg', {
+        predicate: async () => {
+          throw asyncErr;
+        },
+      });
+      emitter.emit('msg', 'b');
+      await expect(asyncPromise).rejects.toBe(asyncErr);
+      expect(emitter.listenerCount('msg')).toBe(0);
+    });
+
+    it('does not register a listener when signal is already aborted', async () => {
+      const emitter = new EventEmitter<{msg: string}>();
+      const reason = new Error('aborted');
+      await expect(
+        waitForEvent(emitter, 'msg', {signal: AbortSignal.abort(reason)}),
+      ).rejects.toBe(reason);
+      expect(emitter.listenerCount('msg')).toBe(0);
+    });
+
+    it('removes listener when aborted mid-wait', async () => {
+      const emitter = new EventEmitter<{msg: string}>();
+      const controller = new AbortController();
+      const reason = new Error('aborted');
+      const promise = waitForEvent(emitter, 'msg', {signal: controller.signal});
+      expect(emitter.listenerCount('msg')).toBe(1);
+      controller.abort(reason);
+      await expect(promise).rejects.toBe(reason);
+      expect(emitter.listenerCount('msg')).toBe(0);
+    });
+
+    it('cascades cancellation through nested races and cleans up listeners', async () => {
+      const emitter = new EventEmitter<{a: string; b: string}>();
+      const result = await race<string>([
+        async () => {
+          await sleep(5);
+          return 'done';
+        },
+        async signal => {
+          return await race<string>(
+            [
+              innerSignal => {
+                return waitForEvent(emitter, 'a', {signal: innerSignal});
+              },
+              innerSignal => {
+                return waitForEvent(emitter, 'b', {signal: innerSignal});
+              },
+            ],
+            signal,
+          );
+        },
+      ]);
+      expect(result).toBe('done');
+      expect(emitter.listenerCount('a')).toBe(0);
+      expect(emitter.listenerCount('b')).toBe(0);
+    });
+  });
+
+  describe('listen', () => {
+    it('unsubscribes event listener on dispose', () => {
+      const emitter = new EventEmitter<{ping: number}>();
+      const received: number[] = [];
+      {
+        using _ = listen(emitter, 'ping', n => {
+          received.push(n);
+        });
+        emitter.emit('ping', 1);
+      }
+      emitter.emit('ping', 2);
+      expect(received).toEqual([1]);
     });
   });
 });
