@@ -151,17 +151,6 @@ export const buildTask = task({
           license = licenses.join('\n\n---\n\n');
           break;
         }
-        case 'rxjs':
-          license = await readFile(
-            path.join(
-              path.dirname(require.resolve('rxjs')),
-              '..',
-              '..',
-              'LICENSE.txt',
-            ),
-            'utf-8',
-          );
-          break;
         case 'urlpattern-polyfill':
           license = await readFile(
             path.join(
