@@ -483,6 +483,65 @@ describe('Query handler tests', function () {
       ).toBeTruthy();
     });
 
+    it('should work with text selectors that search nested elements', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html`
+        <div>
+          <div><div id="a">Save</div></div>
+          <div id="host"></div>
+          <div><p id="b">Save</p></div>
+        </div>
+      `);
+      await page.evaluate(() => {
+        // Text in <script> elements is only found when searching inside them.
+        const inScript = document.createElement('div');
+        inScript.id = 'c';
+        inScript.textContent = 'Save';
+        const script = document.createElement('script');
+        script.type = 'text/plain';
+        script.append(inScript);
+        document.querySelector('div')!.append(script);
+      });
+      const ids = async (selector: string) => {
+        return await page.$$eval(selector, elements => {
+          return elements.map(element => {
+            return element.id;
+          });
+        });
+      };
+
+      for (const text of ['::-p-text(Save)', '::-p-text-normalized(Save)']) {
+        expect(await ids(text)).toEqual(['a', 'b']);
+        expect(await ids(`div${text}`)).toEqual(['a', 'b', 'c']);
+        expect(await ids(`div ${text}`)).toEqual(['a', 'b', 'c']);
+      }
+
+      // Attaching a shadow root doesn't emit a mutation.
+      await page.$eval('#host', host => {
+        host.attachShadow({mode: 'open'}).innerHTML =
+          '<div><div id="d">Save</div></div>';
+      });
+      for (const text of ['::-p-text(Save)', '::-p-text-normalized(Save)']) {
+        expect(await ids(`div ${text}`)).toEqual(['a', 'd', 'b', 'c']);
+        expect(await ids(`div >>> div ${text}`)).toEqual(['a', 'd', 'b', 'c']);
+      }
+
+      // Here each <p> is searched before the <div> that contains it.
+      await page.setContent(html`
+        <div>
+          <p><b id="e">Save</b></p>
+          <b>Cancel</b>
+        </div>
+        <div>
+          <p id="f">Save <b>now</b></p>
+          <b>Cancel</b>
+        </div>
+      `);
+      for (const text of ['::-p-text(Save)', '::-p-text-normalized(Save)']) {
+        expect(await ids(`b::-p-xpath(..)${text}`)).toEqual(['e', 'f']);
+      }
+    });
+
     it('should query light DOM and slotted text of shadow hosts', async () => {
       const {page} = await getTestState();
       await page.setContent(html`
