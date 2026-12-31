@@ -389,6 +389,11 @@ export function getText(url: URL): Promise<string> {
               }),
             );
           });
+          response.on('close', () => {
+            if (!response.complete) {
+              reject(new Error(`Failed to read text response from ${url}`));
+            }
+          });
           response.on('end', () => {
             try {
               return resolve(String(data));
