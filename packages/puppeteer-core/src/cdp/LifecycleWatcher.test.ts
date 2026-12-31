@@ -45,6 +45,59 @@ describe('LifecycleWatcher', () => {
     watcher.dispose();
   });
 
+  it('rejects with a frozen abort reason for an already-aborted signal', async () => {
+    const {networkManager, frame} = createMockFrame();
+    const reason = Object.freeze(new Error('aborted'));
+    const watcher = new LifecycleWatcher(
+      networkManager,
+      frame,
+      'load',
+      30_000,
+      AbortSignal.abort(reason),
+    );
+
+    await expect(watcher.terminationPromise()).rejects.toBe(reason);
+    watcher.dispose();
+  });
+
+  it('rejects with a frozen abort reason when aborted after creation', async () => {
+    const {networkManager, frame} = createMockFrame();
+    const controller = new AbortController();
+    const watcher = new LifecycleWatcher(
+      networkManager,
+      frame,
+      'load',
+      30_000,
+      controller.signal,
+    );
+
+    const reason = Object.freeze(new Error('aborted'));
+    controller.abort(reason);
+
+    await expect(watcher.terminationPromise()).rejects.toBe(reason);
+    watcher.dispose();
+  });
+
+  it('rejects with a reason whose cause getter throws', async () => {
+    const {networkManager, frame} = createMockFrame();
+    const reason = new Error('aborted');
+    Object.defineProperty(reason, 'cause', {
+      get() {
+        throw new Error('getter failed');
+      },
+    });
+    const watcher = new LifecycleWatcher(
+      networkManager,
+      frame,
+      'load',
+      30_000,
+      AbortSignal.abort(reason),
+    );
+
+    await expect(watcher.terminationPromise()).rejects.toBe(reason);
+    watcher.dispose();
+  });
+
   it('removes the page error listener when disposed without a crash', () => {
     const {page, networkManager, frame} = createMockFrame();
     const watcher = new LifecycleWatcher(networkManager, frame, 'load', 30_000);

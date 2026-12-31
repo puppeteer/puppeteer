@@ -351,6 +351,33 @@ describe('util', () => {
       expect(reason.cause).toBe(cause);
     });
 
+    it('does not mask a frozen or sealed reason when attaching a cause', async () => {
+      for (const reason of [
+        Object.freeze(new Error('aborted')),
+        Object.seal(new Error('aborted')),
+      ]) {
+        await expect(
+          firstValueFrom(
+            fromAbortSignal(AbortSignal.abort(reason), new Error('operation')),
+          ),
+        ).rejects.toBe(reason);
+      }
+    });
+
+    it('does not mask a reason with a throwing cause getter', async () => {
+      const reason = new Error('aborted');
+      Object.defineProperty(reason, 'cause', {
+        get() {
+          throw new Error('getter failed');
+        },
+      });
+      await expect(
+        firstValueFrom(
+          fromAbortSignal(AbortSignal.abort(reason), new Error('operation')),
+        ),
+      ).rejects.toBe(reason);
+    });
+
     it('does not add an undefined cause to the reason', async () => {
       const reason = new Error('aborted');
       await expect(
