@@ -763,6 +763,27 @@
     "expectations": ["PASS"]
   },
   {
+    "testIdPattern": "[elementhandle.test] ElementHandle specs ElementHandle.click should click an element when the page moves to the background while waiting for an IntersectionObserver",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome-headless-shell"],
+    "expectations": ["SKIP"],
+    "comment": "chrome-headless-shell keeps background pages visible, so the page never becomes hidden while the stubbed observer waits."
+  },
+  {
+    "testIdPattern": "[elementhandle.test] ElementHandle specs ElementHandle.clickablePoint should not wait for an IntersectionObserver when the page moves to the background",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome-headless-shell"],
+    "expectations": ["SKIP"],
+    "comment": "chrome-headless-shell keeps background pages visible, so the page never becomes hidden while the stubbed observer waits."
+  },
+  {
+    "testIdPattern": "[elementhandle.test] ElementHandle specs ElementHandle.isIntersectingViewport in a background page should not wait for an IntersectionObserver when the page moves to the background",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome-headless-shell"],
+    "expectations": ["SKIP"],
+    "comment": "chrome-headless-shell keeps background pages visible, so the page never becomes hidden while the stubbed observer waits."
+  },
+  {
     "testIdPattern": "[emulation.test] Emulation Page.emulateFocusedPage should reset focus",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome-headless-shell"],
