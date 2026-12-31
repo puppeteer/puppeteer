@@ -6,7 +6,6 @@
 
 import type {Protocol} from 'devtools-protocol';
 
-import {Observable} from '../../third_party/rxjs/rxjs.js';
 import type {HeadersInput, HTTPRequest} from '../api/HTTPRequest.js';
 import type {HTTPResponse} from '../api/HTTPResponse.js';
 import type {Accessibility} from '../cdp/Accessibility.js';
@@ -52,7 +51,6 @@ import {environment} from '../environment.js';
 import type {ScreenRecorder} from '../node/ScreenRecorder.js';
 import {
   abortError,
-  combineSignals,
   listen,
   onAbort,
   race,
@@ -2269,30 +2267,6 @@ export abstract class Page extends EventEmitter<PageEvents> {
       },
       {timeout: ms, signal},
     );
-  }
-
-  /**
-   * @internal
-   */
-  waitForNetworkIdle$(
-    options: WaitForNetworkIdleOptions = {},
-  ): Observable<void> {
-    return new Observable<void>(subscriber => {
-      const controller = new AbortController();
-      const signal = combineSignals(options.signal, controller.signal);
-      void this.waitForNetworkIdle({...options, signal}).then(
-        () => {
-          subscriber.next();
-          subscriber.complete();
-        },
-        error => {
-          subscriber.error(error);
-        },
-      );
-      return () => {
-        controller.abort();
-      };
-    });
   }
 
   /**
