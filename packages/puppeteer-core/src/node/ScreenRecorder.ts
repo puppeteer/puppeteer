@@ -9,23 +9,12 @@ import {spawn, spawnSync} from 'node:child_process';
 import os from 'node:os';
 import {PassThrough} from 'node:stream';
 
-import type {OperatorFunction} from '../../third_party/rxjs/rxjs.js';
-import {
-  bufferCount,
-  concatMap,
-  filter,
-  from,
-  fromEvent,
-  lastValueFrom,
-  map,
-  takeUntil,
-  tap,
-} from '../../third_party/rxjs/rxjs.js';
+import type {Protocol} from 'devtools-protocol';
+
 import {CDPSessionEvent} from '../api/CDPSession.js';
 import type {BoundingBox} from '../api/ElementHandle.js';
 import type {Page, VideoFormat} from '../api/Page.js';
 import {DEBUG_PREFIXES, type Logger} from '../common/Debug.js';
-import {fromEmitterEvent} from '../common/util.js';
 import {guarded} from '../util/decorators.js';
 import {asyncDisposeSymbol} from '../util/disposable.js';
 
@@ -218,45 +207,48 @@ export class ScreenRecorder extends PassThrough {
 
     // Anchor for the constant-fps grid; set to the first frame's timestamp.
     let startTimestamp: number | undefined;
-    this.#lastFrame = lastValueFrom(
-      fromEmitterEvent(client, 'Page.screencastFrame').pipe(
-        tap(event => {
-          void client.send('Page.screencastFrameAck', {
-            sessionId: event.sessionId,
-          });
-        }),
-        filter(event => {
-          return event.metadata.timestamp !== undefined;
-        }),
-        map(event => {
-          return {
-            buffer: Buffer.from(event.data, 'base64'),
-            timestamp: event.metadata.timestamp!,
-          };
-        }),
-        bufferCount(2, 1) as OperatorFunction<
-          {buffer: Buffer; timestamp: number},
-          [
-            {buffer: Buffer; timestamp: number},
-            {buffer: Buffer; timestamp: number},
-          ]
-        >,
-        concatMap(([{timestamp: previousTimestamp, buffer}, {timestamp}]) => {
-          startTimestamp ??= previousTimestamp;
-          return from(
-            Array<Buffer>(
-              countFrames(startTimestamp, previousTimestamp, timestamp, fps),
-            ).fill(buffer),
+    let previousFrame: {buffer: Buffer; timestamp: number} | undefined;
+    let lastFrame: readonly [Buffer, number] = [
+      Buffer.from([]),
+      performance.now(),
+    ];
+    this.#lastFrame = new Promise<readonly [Buffer, number]>(resolve => {
+      const onFrame = (event: Protocol.Page.ScreencastFrameEvent) => {
+        void client.send('Page.screencastFrameAck', {
+          sessionId: event.sessionId,
+        });
+        const timestamp = event.metadata.timestamp;
+        if (timestamp === undefined) {
+          return;
+        }
+        const currentFrame = {
+          buffer: Buffer.from(event.data, 'base64'),
+          timestamp,
+        };
+        if (previousFrame) {
+          startTimestamp ??= previousFrame.timestamp;
+          const count = countFrames(
+            startTimestamp,
+            previousFrame.timestamp,
+            timestamp,
+            fps,
           );
-        }),
-        map(buffer => {
-          void this.#writeFrame(buffer);
-          return [buffer, performance.now()] as const;
-        }),
-        takeUntil(fromEvent(this.#controller.signal, 'abort')),
-      ),
-      {defaultValue: [Buffer.from([]), performance.now()] as const},
-    );
+          for (let i = 0; i < count; i++) {
+            void this.#writeFrame(previousFrame.buffer);
+          }
+          if (count > 0) {
+            lastFrame = [previousFrame.buffer, performance.now()] as const;
+          }
+        }
+        previousFrame = currentFrame;
+      };
+      const onAbort = () => {
+        client.off('Page.screencastFrame', onFrame);
+        resolve(lastFrame);
+      };
+      client.on('Page.screencastFrame', onFrame);
+      this.#controller.signal.addEventListener('abort', onAbort, {once: true});
+    });
   }
 
   #getFormatArgs(
