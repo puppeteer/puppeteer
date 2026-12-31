@@ -7,7 +7,6 @@
 import type Protocol from 'devtools-protocol';
 import * as Bidi from 'webdriver-bidi-protocol';
 
-import {firstValueFrom, from, raceWith} from '../../third_party/rxjs/rxjs.js';
 import type {BluetoothEmulation} from '../api/BluetoothEmulation.js';
 import {BrowserEvent, type WindowId} from '../api/Browser.js';
 import {BrowserContextEvent} from '../api/BrowserContext.js';
@@ -58,10 +57,11 @@ import {EventEmitter} from '../common/EventEmitter.js';
 import {FileChooser} from '../common/FileChooser.js';
 import type {PDFOptions} from '../common/PDFOptions.js';
 import type {Awaitable} from '../common/types.js';
-import {evaluationString, parsePDFOptions, timeout} from '../common/util.js';
+import {evaluationString, parsePDFOptions} from '../common/util.js';
 import type {Viewport} from '../common/Viewport.js';
 import type {Realm} from '../puppeteer-core.js';
 import {assert} from '../util/assert.js';
+import {raceWithTimeoutAndSignal} from '../util/Async.js';
 import {bubble} from '../util/decorators.js';
 import {Deferred} from '../util/Deferred.js';
 import {stringToTypedArray} from '../util/encoding.js';
@@ -544,20 +544,21 @@ export class BidiPage extends Page {
       : [];
 
     if (waitForFonts) {
-      await firstValueFrom(
-        from(
-          this.mainFrame()
+      await raceWithTimeoutAndSignal(
+        () => {
+          return this.mainFrame()
             .isolatedRealm()
             .evaluate(() => {
               return document.fonts.ready;
-            }),
-        ).pipe(raceWith(timeout(ms))),
+            });
+        },
+        {timeout: ms},
       );
     }
 
-    const data = await firstValueFrom(
-      from(
-        this.#frame.browsingContext.print({
+    const data = await raceWithTimeoutAndSignal(
+      () => {
+        return this.#frame.browsingContext.print({
           background,
           margin,
           orientation: landscape ? 'landscape' : 'portrait',
@@ -568,8 +569,9 @@ export class BidiPage extends Page {
           pageRanges,
           scale,
           shrinkToFit: !preferCSSPageSize,
-        }),
-      ).pipe(raceWith(timeout(ms))),
+        });
+      },
+      {timeout: ms},
     );
 
     const typedArray = stringToTypedArray(data, true);

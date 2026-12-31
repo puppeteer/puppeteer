@@ -6,16 +6,6 @@
 
 import type {Protocol} from 'devtools-protocol';
 
-import {
-  defer,
-  filter,
-  firstValueFrom,
-  from,
-  ignoreElements,
-  map,
-  merge,
-  race,
-} from '../../third_party/rxjs/rxjs.js';
 import {BrowserEvent, type Browser} from '../api/Browser.js';
 import {
   BrowserContextEvent,
@@ -27,8 +17,8 @@ import {Target, TargetType, type LoadTargetOptions} from '../api/Target.js';
 import {WebWorkerEvent} from '../api/WebWorker.js';
 import {DEBUG_PREFIXES, type Logger} from '../common/Debug.js';
 import {TargetCloseError} from '../common/Errors.js';
-import {fromAbortSignal, fromEmitterEvent, timeout} from '../common/util.js';
 import type {Viewport} from '../common/Viewport.js';
+import {race, raceWithTimeoutAndSignal, waitForEvent} from '../util/Async.js';
 import {Deferred} from '../util/Deferred.js';
 
 import type {CdpBrowser} from './Browser.js';
@@ -173,33 +163,45 @@ export class CdpTarget extends Target {
 
     const {timeout: ms = 30_000, waitUntil = 'load', signal} = options;
     const startTime = Date.now();
-    const childTarget$ = merge(
-      fromEmitterEvent(browser, BrowserEvent.TargetCreated),
-      fromEmitterEvent(browser, BrowserEvent.TargetChanged),
-    ).pipe(
-      filter(target => {
-        return target.parent() === this && !target.subtype();
-      }),
-    );
-    const closed$ = merge(
-      from(this._isClosedDeferred.valueOrThrow()),
-      fromEmitterEvent(browser, BrowserEvent.Disconnected),
-    ).pipe(
-      map(() => {
-        throw new TargetCloseError('Target closed');
-      }),
-    );
-    const loadCommand$ = defer(() => {
-      return from(browser._loadTarget(this._targetId));
-    }).pipe(ignoreElements());
+    const isPrimaryChild = (target: Target): boolean => {
+      return target.parent() === this && !target.subtype();
+    };
 
-    const childTarget = await firstValueFrom(
-      race(
-        fromAbortSignal(signal),
-        closed$,
-        timeout(ms),
-        merge(childTarget$, loadCommand$),
-      ),
+    const childTarget = await raceWithTimeoutAndSignal(
+      raceSignal => {
+        return race<Target>(
+          [
+            s => {
+              return waitForEvent(browser, BrowserEvent.TargetCreated, {
+                signal: s,
+                predicate: isPrimaryChild,
+              });
+            },
+            s => {
+              return waitForEvent(browser, BrowserEvent.TargetChanged, {
+                signal: s,
+                predicate: isPrimaryChild,
+              });
+            },
+            async () => {
+              await this._isClosedDeferred.valueOrThrow();
+              throw new TargetCloseError('Target closed');
+            },
+            async s => {
+              await waitForEvent(browser, BrowserEvent.Disconnected, {
+                signal: s,
+              });
+              throw new TargetCloseError('Target closed');
+            },
+            async () => {
+              await browser._loadTarget(this._targetId);
+              return await new Promise<never>(() => {});
+            },
+          ],
+          raceSignal,
+        );
+      },
+      {timeout: ms, signal},
     );
     const page = (await childTarget.page()) as CdpPage | null;
     if (!page) {

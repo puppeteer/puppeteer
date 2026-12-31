@@ -6,7 +6,6 @@
 
 import type {Protocol} from 'devtools-protocol';
 
-import {firstValueFrom, from, raceWith} from '../../third_party/rxjs/rxjs.js';
 import type {BluetoothEmulation} from '../api/BluetoothEmulation.js';
 import {
   BrowserEvent,
@@ -66,13 +65,13 @@ import {
   getReadableAsTypedArray,
   getReadableFromProtocolStream,
   parsePDFOptions,
-  timeout,
   validateDialogType,
 } from '../common/util.js';
 import type {Viewport} from '../common/Viewport.js';
 import {environment} from '../environment.js';
 import type {Realm} from '../index-browser.js';
 import {assert} from '../util/assert.js';
+import {raceWithTimeoutAndSignal} from '../util/Async.js';
 import {Deferred} from '../util/Deferred.js';
 import {AsyncDisposableStack} from '../util/disposable.js';
 import {isErrorLike} from '../util/ErrorLike.js';
@@ -1511,14 +1510,15 @@ export class CdpPage extends Page {
     }
 
     if (waitForFonts) {
-      await firstValueFrom(
-        from(
-          this.mainFrame()
+      await raceWithTimeoutAndSignal(
+        () => {
+          return this.mainFrame()
             .isolatedRealm()
             .evaluate(() => {
               return document.fonts.ready;
-            }),
-        ).pipe(raceWith(timeout(ms))),
+            });
+        },
+        {timeout: ms},
       );
     }
 
@@ -1545,8 +1545,11 @@ export class CdpPage extends Page {
       },
     );
 
-    const result = await firstValueFrom(
-      from(printCommandPromise).pipe(raceWith(timeout(ms))),
+    const result = await raceWithTimeoutAndSignal(
+      () => {
+        return printCommandPromise;
+      },
+      {timeout: ms},
     );
 
     assert(result.stream, '`stream` is missing from `Page.printToPDF');
