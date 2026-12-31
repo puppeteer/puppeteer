@@ -6,6 +6,7 @@
 
 import type Protocol from 'devtools-protocol';
 
+import type {CDPSession} from '../api/CDPSession.js';
 import type {EventType} from '../common/EventEmitter.js';
 
 import type {CdpFrame} from './Frame.js';
@@ -32,6 +33,7 @@ export namespace FrameManagerEvent {
   );
   export const ConsoleApiCalled = Symbol('FrameManager.ConsoleApiCalled');
   export const BindingCalled = Symbol('FrameManager.BindingCalled');
+  export const ExceptionThrown = Symbol('FrameManager.ExceptionThrown');
 }
 
 /**
@@ -53,5 +55,10 @@ export interface FrameManagerEvents extends Record<EventType, unknown> {
   [FrameManagerEvent.BindingCalled]: [
     IsolatedWorld,
     Protocol.Runtime.BindingCalledEvent,
+  ];
+  [FrameManagerEvent.ExceptionThrown]: [
+    CDPSession,
+    Protocol.Runtime.ExceptionThrownEvent,
+    IsolatedWorld | undefined,
   ];
 }

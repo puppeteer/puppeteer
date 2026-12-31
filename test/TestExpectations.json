@@ -965,6 +965,13 @@
     "comment": "chrome-headless-shell does not have a PDF viewer"
   },
   {
+    "testIdPattern": "[oopif.test] OOPIF should expose the remote exception from OOP iframes via a moved handle",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["webDriverBiDi"],
+    "expectations": ["SKIP"],
+    "comment": "WebDriver BiDi log entries carry no remote reference to the thrown value, so RemoteException.handle() is undefined."
+  },
+  {
     "testIdPattern": "[page.test] Page Page.addStyleTag should throw when added with content to the CSP page",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["firefox"],

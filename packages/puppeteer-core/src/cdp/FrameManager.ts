@@ -230,6 +230,16 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
     session.on('Audits.issueAdded', event => {
       this.#page.emit(PageEvent.Issue, new CdpIssue(event.issue));
     });
+    session.on('Runtime.exceptionThrown', event => {
+      this.emit(FrameManagerEvent.ExceptionThrown, [
+        session,
+        event,
+        this.#findWorldByExecutionContextId(
+          session,
+          event.exceptionDetails.executionContextId,
+        ),
+      ]);
+    });
   }
 
   #navigatedFrames(session: CDPSession): Set<string> {
@@ -900,6 +910,31 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
       this.#logger,
     );
     world.setContext(context);
+  }
+
+  #findWorldByExecutionContextId(
+    session: CDPSession,
+    executionContextId: number | undefined,
+  ): IsolatedWorld | undefined {
+    if (executionContextId === undefined) {
+      return;
+    }
+    for (const frame of this.frames()) {
+      // Execution context IDs are only unique per session.
+      if (frame.client !== session) {
+        continue;
+      }
+      for (const world of [
+        frame.worlds[MAIN_WORLD],
+        frame.worlds[PUPPETEER_WORLD],
+        ...Object.values(frame.extensionWorlds),
+      ]) {
+        if (world.context?.id === executionContextId) {
+          return world;
+        }
+      }
+    }
+    return;
   }
 
   #removeFramesRecursively(frame: CdpFrame): void {
