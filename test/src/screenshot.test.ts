@@ -5,6 +5,9 @@
  */
 
 import assert from 'node:assert';
+import {mkdtemp, readFile, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 
 import expect from 'expect';
 
@@ -19,6 +22,67 @@ describe('Screenshots', function () {
   setupTestBrowserHooks();
   const state = setupSeparateTestBrowserHooks({
     defaultViewport: null,
+  });
+
+  describe('screenshot encoding and path', function () {
+    let tempDir: string;
+
+    beforeEach(async () => {
+      tempDir = await mkdtemp(join(tmpdir(), 'puppeteer-screenshot-'));
+    });
+    afterEach(async () => {
+      await rm(tempDir, {recursive: true, force: true});
+    });
+
+    for (const target of ['page', 'element'] as const) {
+      it(`should write ${target} screenshots and preserve return values`, async () => {
+        const {page} = await getTestState();
+        await page.setContent(html`<button>Capture</button>`);
+        using element = (await page.$('button'))!;
+        const path = join(tempDir, 'screenshot.png');
+
+        const base64 = await (target === 'page' ? page : element).screenshot({
+          path,
+          encoding: 'base64',
+        });
+        expect(typeof base64).toBe('string');
+        expect(await readFile(path)).toEqual(Buffer.from(base64, 'base64'));
+        const binaryPath = join(tempDir, 'binary.png');
+        const binary = await (target === 'page' ? page : element).screenshot({
+          path: binaryPath,
+          encoding: 'binary',
+        });
+        expect(binary).toBeInstanceOf(Uint8Array);
+        expect(await readFile(binaryPath)).toEqual(Buffer.from(binary));
+        expect(
+          await (target === 'page' ? page : element).screenshot({
+            encoding: 'base64',
+          }),
+        ).toBe(base64);
+        expect(
+          Buffer.from(await (target === 'page' ? page : element).screenshot()),
+        ).toEqual(Buffer.from(base64, 'base64'));
+      });
+
+      it(`should propagate ${target} screenshot write errors`, async () => {
+        const {page} = await getTestState();
+        await page.setContent(html`<button>Capture</button>`);
+        using element = (await page.$('button'))!;
+        const path = join(tempDir, 'missing', 'screenshot.png');
+        await expect(
+          (target === 'page' ? page : element).screenshot({
+            path,
+            encoding: 'base64',
+          }),
+        ).rejects.toMatchObject({code: 'ENOENT'});
+        await expect(
+          (target === 'page' ? page : element).screenshot({
+            path,
+            encoding: 'binary',
+          }),
+        ).rejects.toMatchObject({code: 'ENOENT'});
+      });
+    }
   });
 
   describe('Page.screenshot', function () {
