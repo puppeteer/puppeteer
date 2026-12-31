@@ -3,7 +3,8 @@
  * Copyright 2024 Google Inc.
  * SPDX-License-Identifier: Apache-2.0
  */
-import {spawn} from 'node:child_process';
+import childProcess from 'node:child_process';
+import {createRequire} from 'node:module';
 import {normalize, join} from 'node:path';
 
 import {
@@ -64,7 +65,7 @@ function getExecutable(command: string[]) {
 }
 
 function updateExecutablePath(command: string, root?: string) {
-  if (command === TestRunner.Node) {
+  if (command === TestRunner.Node || command === process.execPath) {
     return command;
   }
 
@@ -103,10 +104,10 @@ async function executeCommand(
       path = join(path, (project['root'] as string | undefined) ?? '');
     }
 
-    const child = spawn(executable, args, {
+    const child = childProcess.spawn(executable, args, {
       cwd: path,
       stdio: 'inherit',
-      shell: true,
+      shell: executable !== process.execPath,
       env: {
         ...process.env,
         ...env,
@@ -205,7 +206,14 @@ async function executeE2ETest(
   let server: BuilderRun | null = null;
   try {
     message('\n Building tests 🛠️ ... \n', context);
-    await executeCommand(context, [`tsc`, '-p', 'e2e/tsconfig.json']);
+    // Run the workspace compiler directly so the config path is a single argument.
+    const require = createRequire(join(context.workspaceRoot, 'package.json'));
+    await executeCommand(context, [
+      process.execPath,
+      require.resolve('typescript/bin/tsc'),
+      '-p',
+      options.tsConfig ?? 'e2e/tsconfig.json',
+    ]);
 
     const result = await getServerAndUrl(options, context);
     server = result.server;

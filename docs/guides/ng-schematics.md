@@ -35,6 +35,16 @@ When adding schematics to your project you can to provide following options:
 | --------------- | ------------------------------------------------------ | ------------------------------------------ | -------- |
 | `--test-runner` | The testing framework to install along side Puppeteer. | `"jasmine"`, `"jest"`, `"mocha"`, `"node"` | `true`   |
 
+### Using a custom TypeScript configuration
+
+By default, `ng e2e` compiles tests with `e2e/tsconfig.json`. To use a different
+file, set `"tsConfig": "tsconfig.e2e.json"` in the Puppeteer target's `options`
+in `angular.json`. The path is relative to the Angular project root, including
+in a multi-project workspace.
+
+The generated test runners expect compiled tests in `e2e/build`. If you move
+the configuration file, adjust its relative paths to keep that output directory.
+
 ## Creating a single test file
 
 Puppeteer Angular Schematic exposes a method to create a single test file.
