@@ -6,21 +6,7 @@
 
 import type {Protocol} from 'devtools-protocol';
 
-import {
-  distinctUntilChanged,
-  EMPTY,
-  filter,
-  firstValueFrom,
-  map,
-  merge,
-  raceWith,
-  ReplaySubject,
-  startWith,
-  switchMap,
-  takeUntil,
-  timer,
-  type Observable,
-} from '../../third_party/rxjs/rxjs.js';
+import {Observable} from '../../third_party/rxjs/rxjs.js';
 import type {HeadersInput, HTTPRequest} from '../api/HTTPRequest.js';
 import type {HTTPResponse} from '../api/HTTPResponse.js';
 import type {Accessibility} from '../cdp/Accessibility.js';
@@ -57,17 +43,23 @@ import type {
   NodeFor,
 } from '../common/types.js';
 import {
-  fromEmitterEvent,
   isString,
   NETWORK_IDLE_TIME,
-  timeout,
   withSourcePuppeteerURLIfNone,
-  fromAbortSignal,
 } from '../common/util.js';
 import type {Viewport} from '../common/Viewport.js';
 import {environment} from '../environment.js';
 import type {ScreenRecorder} from '../node/ScreenRecorder.js';
-import {race, raceWithTimeoutAndSignal, waitForEvent} from '../util/Async.js';
+import {
+  abortError,
+  combineSignals,
+  listen,
+  onAbort,
+  race,
+  raceWithTimeoutAndSignal,
+  waitForEvent,
+} from '../util/Async.js';
+import {Deferred} from '../util/Deferred.js';
 import {
   AsyncDisposableStack,
   asyncDisposeSymbol,
@@ -916,7 +908,9 @@ export abstract class Page extends EventEmitter<PageEvents> {
 
   #requestHandlers = new WeakMap<Handler<HTTPRequest>, Handler<HTTPRequest>>();
 
-  #inflight$ = new ReplaySubject<number>(1);
+  #inflightCount = 0;
+  #inflightListeners = new Set<(inflight: number) => void>();
+  #networkTrackingClosed = false;
 
   /**
    * @internal
@@ -932,35 +926,41 @@ export abstract class Page extends EventEmitter<PageEvents> {
     // Pending requests by id, so that each event is handled in O(1) instead of
     // being checked against every request that is still in flight.
     const pending = new Map<string, number>();
-    let inflight = 0;
-    merge(
-      fromEmitterEvent(this, PageEvent.Request).pipe(
-        map(request => {
-          pending.set(request.id, (pending.get(request.id) ?? 0) + 1);
-          return ++inflight;
-        }),
-      ),
-      merge(
-        fromEmitterEvent(this, PageEvent.RequestFailed),
-        fromEmitterEvent(this, PageEvent.RequestFinished),
-        fromEmitterEvent(this, PageEvent.Response).pipe(
-          map(response => {
-            return response.request();
-          }),
-        ),
-      ).pipe(
-        filter(request => {
-          return pending.has(request.id);
-        }),
-        map(request => {
-          inflight -= pending.get(request.id) ?? 0;
-          pending.delete(request.id);
-          return inflight;
-        }),
-      ),
-    )
-      .pipe(takeUntil(fromEmitterEvent(this, PageEvent.Close)), startWith(0))
-      .subscribe(this.#inflight$);
+    const notifyInflight = () => {
+      for (const listener of this.#inflightListeners) {
+        listener(this.#inflightCount);
+      }
+    };
+    const onRequest = (request: HTTPRequest) => {
+      pending.set(request.id, (pending.get(request.id) ?? 0) + 1);
+      this.#inflightCount++;
+      notifyInflight();
+    };
+    const onRequestSettled = (request: HTTPRequest) => {
+      const count = pending.get(request.id);
+      if (count === undefined) {
+        return;
+      }
+      this.#inflightCount -= count;
+      pending.delete(request.id);
+      notifyInflight();
+    };
+    const onResponse = (response: HTTPResponse) => {
+      onRequestSettled(response.request());
+    };
+    const networkListeners = new DisposableStack();
+    networkListeners.use(listen(this, PageEvent.Request, onRequest));
+    networkListeners.use(
+      listen(this, PageEvent.RequestFailed, onRequestSettled),
+    );
+    networkListeners.use(
+      listen(this, PageEvent.RequestFinished, onRequestSettled),
+    );
+    networkListeners.use(listen(this, PageEvent.Response, onResponse));
+    this.once(PageEvent.Close, () => {
+      this.#networkTrackingClosed = true;
+      networkListeners.dispose();
+    });
   }
 
   /**
@@ -2201,7 +2201,74 @@ export abstract class Page extends EventEmitter<PageEvents> {
    * @returns A promise which resolves once the network is idle.
    */
   waitForNetworkIdle(options: WaitForNetworkIdleOptions = {}): Promise<void> {
-    return firstValueFrom(this.waitForNetworkIdle$(options));
+    if (this.#networkTrackingClosed) {
+      return Promise.reject(new TargetCloseError('Page closed!'));
+    }
+    const {
+      timeout: ms = this._timeoutSettings.timeout(),
+      idleTime = NETWORK_IDLE_TIME,
+      concurrency = 0,
+      signal,
+    } = options;
+
+    return raceWithTimeoutAndSignal(
+      raceSignal => {
+        return race(
+          [
+            async s => {
+              if (s.aborted) {
+                throw abortError(s);
+              }
+              using stack = new DisposableStack();
+              const deferred = Deferred.create<void>();
+              let idleTimer: ReturnType<typeof setTimeout> | undefined;
+              let wasOverConcurrency: boolean | undefined;
+
+              stack.defer(() => {
+                if (idleTimer !== undefined) {
+                  clearTimeout(idleTimer);
+                }
+              });
+
+              const onInflightChange = (inflight: number) => {
+                const isOverConcurrency = inflight > concurrency;
+                if (isOverConcurrency === wasOverConcurrency) {
+                  return;
+                }
+                wasOverConcurrency = isOverConcurrency;
+                if (idleTimer !== undefined) {
+                  clearTimeout(idleTimer);
+                  idleTimer = undefined;
+                }
+                if (!isOverConcurrency) {
+                  idleTimer = setTimeout(() => {
+                    deferred.resolve();
+                  }, idleTime);
+                }
+              };
+
+              this.#inflightListeners.add(onInflightChange);
+              stack.defer(() => {
+                this.#inflightListeners.delete(onInflightChange);
+              });
+              stack.use(
+                onAbort(s, () => {
+                  deferred.reject(abortError(s));
+                }),
+              );
+              onInflightChange(this.#inflightCount);
+              return await deferred.valueOrThrow();
+            },
+            async s => {
+              await waitForEvent(this, PageEvent.Close, {signal: s});
+              throw new TargetCloseError('Page closed!');
+            },
+          ],
+          raceSignal,
+        );
+      },
+      {timeout: ms, signal},
+    );
   }
 
   /**
@@ -2210,35 +2277,22 @@ export abstract class Page extends EventEmitter<PageEvents> {
   waitForNetworkIdle$(
     options: WaitForNetworkIdleOptions = {},
   ): Observable<void> {
-    const {
-      timeout: ms = this._timeoutSettings.timeout(),
-      idleTime = NETWORK_IDLE_TIME,
-      concurrency = 0,
-      signal,
-    } = options;
-
-    return this.#inflight$.pipe(
-      map(inflight => {
-        return inflight > concurrency;
-      }),
-      distinctUntilChanged(),
-      switchMap(isInflightOverConcurrency => {
-        if (isInflightOverConcurrency) {
-          return EMPTY;
-        }
-        return timer(idleTime);
-      }),
-      map(() => {}),
-      raceWith(
-        timeout(ms),
-        fromAbortSignal(signal),
-        fromEmitterEvent(this, PageEvent.Close).pipe(
-          map(() => {
-            throw new TargetCloseError('Page closed!');
-          }),
-        ),
-      ),
-    );
+    return new Observable<void>(subscriber => {
+      const controller = new AbortController();
+      const signal = combineSignals(options.signal, controller.signal);
+      void this.waitForNetworkIdle({...options, signal}).then(
+        () => {
+          subscriber.next();
+          subscriber.complete();
+        },
+        error => {
+          subscriber.error(error);
+        },
+      );
+      return () => {
+        controller.abort();
+      };
+    });
   }
 
   /**
