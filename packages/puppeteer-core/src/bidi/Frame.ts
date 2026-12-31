@@ -6,20 +6,6 @@
 
 import * as Bidi from 'webdriver-bidi-protocol';
 
-import type {Observable} from '../../third_party/rxjs/rxjs.js';
-import {
-  combineLatest,
-  defer,
-  delayWhen,
-  filter,
-  first,
-  firstValueFrom,
-  map,
-  of,
-  race,
-  raceWith,
-  switchMap,
-} from '../../third_party/rxjs/rxjs.js';
 import {BrowserEvent} from '../api/Browser.js';
 import {BrowserContextEvent} from '../api/BrowserContext.js';
 import type {CDPSession} from '../api/CDPSession.js';
@@ -36,9 +22,19 @@ import type {Realm} from '../api/Realm.js';
 import {Accessibility} from '../cdp/Accessibility.js';
 import {DEBUG_PREFIXES, type Logger} from '../common/Debug.js';
 import {TargetCloseError, UnsupportedOperation} from '../common/Errors.js';
+import {EventEmitter} from '../common/EventEmitter.js';
 import type {TimeoutSettings} from '../common/TimeoutSettings.js';
 import type {Awaitable, HandleFor} from '../common/types.js';
-import {fromAbortSignal, fromEmitterEvent, timeout} from '../common/util.js';
+import {
+  abortError,
+  onAbort,
+  race,
+  raceWithTimeoutAndSignal,
+  scopedAbort,
+  waitForEvent,
+} from '../util/Async.js';
+import {Deferred} from '../util/Deferred.js';
+import {DisposableStack} from '../util/disposable.js';
 import {isErrorLike} from '../util/ErrorLike.js';
 
 import {BidiCdpSession} from './CDPSession.js';
@@ -309,20 +305,20 @@ export class BidiFrame extends Frame {
     });
   }
 
-  #detached$() {
-    return defer(() => {
-      if (this.detached) {
-        return of(this as Frame);
-      }
-      return fromEmitterEvent(
-        this.page().trustedEmitter,
-        PageEvent.FrameDetached,
-      ).pipe(
-        filter(detachedFrame => {
+  async #waitForDetached(signal?: AbortSignal): Promise<Frame> {
+    if (this.detached) {
+      return this;
+    }
+    return await waitForEvent(
+      this.page().trustedEmitter,
+      PageEvent.FrameDetached,
+      {
+        signal,
+        predicate: detachedFrame => {
           return detachedFrame === this;
-        }),
-      );
-    });
+        },
+      },
+    );
   }
 
   @throwIfDetached
@@ -378,11 +374,14 @@ export class BidiFrame extends Frame {
     options.signal?.throwIfAborted();
     await Promise.all([
       this.setFrameContent(html),
-      firstValueFrom(
-        combineLatest([
-          this.#waitForLoad$(options),
-          this.#waitForNetworkIdle$(options),
-        ]).pipe(raceWith(fromAbortSignal(options.signal))),
+      raceWithTimeoutAndSignal(
+        async signal => {
+          await Promise.all([
+            this.#waitForLoad(options, signal),
+            this.#waitForNetworkIdle(options, signal),
+          ]);
+        },
+        {signal: options.signal},
       ),
     ]);
   }
@@ -394,111 +393,142 @@ export class BidiFrame extends Frame {
     const {timeout: ms = this.timeoutSettings.navigationTimeout(), signal} =
       options;
 
-    const frames = this.childFrames().map(frame => {
-      return frame.#detached$();
-    });
-    return await firstValueFrom(
-      combineLatest([
-        race(
-          fromEmitterEvent(this.browsingContext, 'navigation'),
-          ...(options.ignoreSameDocumentNavigation
-            ? []
-            : [
-                fromEmitterEvent(this.browsingContext, 'historyUpdated').pipe(
-                  map(() => {
-                    return null;
-                  }),
-                ),
-              ]),
-        )
-          .pipe(first())
-          .pipe(
-            switchMap(navigation => {
-              if (navigation === null) {
-                return of(null);
-              }
-              // Wait for the commit before the lifecycle events. Lifecycle
-              // events of the previous document (e.g. the error page of a
-              // failed navigation) can come after this navigation starts.
-              return fromEmitterEvent(
-                this.browsingContext,
-                'navigationCommitted',
-              ).pipe(
-                first(),
-                switchMap(() => {
-                  return this.#waitForLoad$(options);
-                }),
-                delayWhen(() => {
-                  if (frames.length === 0) {
-                    return of(undefined);
-                  }
-                  return combineLatest(frames);
-                }),
-                raceWith(
-                  fromEmitterEvent(navigation, 'fragment'),
-                  fromEmitterEvent(navigation, 'failed'),
-                  fromEmitterEvent(navigation, 'aborted'),
-                ),
-                switchMap(() => {
-                  if (navigation.request) {
-                    function requestFinished$(
-                      request: Request,
-                    ): Observable<Navigation | null> {
-                      if (navigation === null) {
-                        return of(null);
-                      }
-                      // Reduces flakiness if the response events arrive after
-                      // the load event.
-                      // Usually, the response or error is already there at this point.
-                      if (request.response || request.error) {
-                        return of(navigation);
-                      }
-                      if (request.redirect) {
-                        return requestFinished$(request.redirect);
-                      }
-                      return fromEmitterEvent(request, 'success')
-                        .pipe(
-                          raceWith(fromEmitterEvent(request, 'error')),
-                          raceWith(fromEmitterEvent(request, 'redirect')),
-                        )
-                        .pipe(
-                          switchMap(() => {
-                            return requestFinished$(request);
-                          }),
-                        );
-                    }
-                    return requestFinished$(navigation.request);
-                  }
-                  return of(navigation);
-                }),
-              );
-            }),
-          ),
-        this.#waitForNetworkIdle$(options),
-      ]).pipe(
-        map(([navigation]) => {
-          if (!navigation) {
-            return null;
-          }
-          const request = navigation.request;
-          if (!request) {
-            return null;
-          }
-          const lastRequest = request.lastRedirect ?? request;
-          const httpRequest = requests.get(lastRequest)!;
-          return httpRequest.response();
+    const childFrames = this.childFrames();
+
+    const waitForRequestFinished = async (
+      request: Request,
+      raceSignal: AbortSignal,
+    ): Promise<void> => {
+      let current: Request = request;
+      while (true) {
+        // Reduces flakiness if the response events arrive after the load event.
+        // Usually, the response or error is already there at this point.
+        if (current.response || current.error !== undefined) {
+          return;
+        }
+        if (current.redirect) {
+          current = current.redirect;
+          continue;
+        }
+        await race<unknown>(
+          [
+            s => {
+              return waitForEvent(current, 'success', {signal: s});
+            },
+            s => {
+              return waitForEvent(current, 'error', {signal: s});
+            },
+            s => {
+              return waitForEvent(current, 'redirect', {signal: s});
+            },
+          ],
+          raceSignal,
+        );
+      }
+    };
+
+    const waitForNavLifecycle = async (
+      navSignal: AbortSignal,
+    ): Promise<Navigation | null> => {
+      if (navSignal.aborted) {
+        throw abortError(navSignal);
+      }
+      using stack = new DisposableStack();
+      using lifecycle = scopedAbort(navSignal);
+      const deferred = Deferred.create<Navigation | null>();
+
+      stack.use(
+        onAbort(navSignal, () => {
+          deferred.reject(abortError(navSignal));
         }),
-        raceWith(
-          timeout(ms),
-          fromAbortSignal(signal),
-          this.#detached$().pipe(
-            map(() => {
+      );
+
+      const contextEmitter = stack.use(new EventEmitter(this.browsingContext));
+      contextEmitter.once('navigation', nav => {
+        contextEmitter.removeAllListeners();
+
+        const navEmitter = stack.use(new EventEmitter(nav));
+        const finishWithNav = () => {
+          deferred.resolve(nav);
+        };
+        // Attach fragment/failed/aborted and navigationCommitted
+        // synchronously inside the navigation callback so same-tick events
+        // are never missed.
+        navEmitter.once('fragment', finishWithNav);
+        navEmitter.once('failed', finishWithNav);
+        navEmitter.once('aborted', finishWithNav);
+
+        // Wait for the commit before the lifecycle events. Lifecycle events
+        // of the previous document (e.g. the error page of a failed
+        // navigation) can come after this navigation starts.
+        contextEmitter.once('navigationCommitted', () => {
+          void this.#waitForLoad(options, lifecycle.signal)
+            .then(async () => {
+              if (childFrames.length > 0) {
+                await Promise.all(
+                  childFrames.map(frame => {
+                    return frame.#waitForDetached(lifecycle.signal);
+                  }),
+                );
+              }
+              finishWithNav();
+            })
+            .catch(error => {
+              deferred.reject(error);
+            });
+        });
+      });
+
+      if (!options.ignoreSameDocumentNavigation) {
+        contextEmitter.once('historyUpdated', () => {
+          deferred.resolve(null);
+        });
+      }
+
+      return await deferred.valueOrThrow();
+    };
+
+    const navigation = await raceWithTimeoutAndSignal(
+      raceSignal => {
+        return race(
+          [
+            async s => {
+              const [nav] = await Promise.all([
+                (async () => {
+                  const navOrNull = await waitForNavLifecycle(s);
+                  if (navOrNull === null) {
+                    return null;
+                  }
+                  if (navOrNull.request) {
+                    await waitForRequestFinished(navOrNull.request, s);
+                  }
+                  return navOrNull;
+                })(),
+                this.#waitForNetworkIdle(options, s),
+              ]);
+              return nav;
+            },
+            async s => {
+              await this.#waitForDetached(s);
               throw new TargetCloseError('Frame detached.');
-            }),
-          ),
-        ),
-      ),
+            },
+          ],
+          raceSignal,
+        );
+      },
+      {timeout: ms, signal},
     );
+
+    if (!navigation) {
+      return null;
+    }
+    const request = navigation.request;
+    if (!request) {
+      return null;
+    }
+    const lastRequest = request.lastRedirect ?? request;
+    const httpRequest = requests.get(lastRequest)!;
+    return httpRequest.response();
   }
 
   override waitForDevicePrompt(
@@ -553,8 +583,10 @@ export class BidiFrame extends Frame {
     return await cdpConnection._createSession({targetId: this._id});
   }
 
-  @throwIfDetached
-  #waitForLoad$(options: WaitForOptions = {}): Observable<void> {
+  async #waitForLoad(
+    options: WaitForOptions = {},
+    signal?: AbortSignal,
+  ): Promise<void> {
     let {waitUntil = 'load'} = options;
     const {timeout: ms = this.timeoutSettings.navigationTimeout()} = options;
 
@@ -576,29 +608,39 @@ export class BidiFrame extends Frame {
       }
     }
     if (events.size === 0) {
-      return of(undefined);
+      return;
     }
 
-    return combineLatest(
-      [...events].map(event => {
-        return fromEmitterEvent(this.browsingContext, event);
-      }),
-    ).pipe(
-      map(() => {}),
-      first(),
-      raceWith(
-        timeout(ms),
-        this.#detached$().pipe(
-          map(() => {
-            throw new Error('Frame detached.');
-          }),
-        ),
-      ),
+    await raceWithTimeoutAndSignal(
+      raceSignal => {
+        return race(
+          [
+            async s => {
+              await Promise.all(
+                [...events].map(event => {
+                  return waitForEvent(this.browsingContext, event, {
+                    signal: s,
+                  });
+                }),
+              );
+            },
+            async s => {
+              await this.#waitForDetached(s);
+              throw new Error('Frame detached.');
+            },
+          ],
+          raceSignal,
+        );
+      },
+      {timeout: ms, signal},
     );
   }
 
   @throwIfDetached
-  #waitForNetworkIdle$(options: WaitForOptions = {}): Observable<void> {
+  async #waitForNetworkIdle(
+    options: WaitForOptions = {},
+    signal?: AbortSignal,
+  ): Promise<void> {
     let {waitUntil = 'load'} = options;
     if (!Array.isArray(waitUntil)) {
       waitUntil = [waitUntil];
@@ -618,13 +660,14 @@ export class BidiFrame extends Frame {
       }
     }
     if (concurrency === Infinity) {
-      return of(undefined);
+      return;
     }
 
-    return this.page().waitForNetworkIdle$({
+    await this.page().waitForNetworkIdle({
       idleTime: 500,
       timeout: options.timeout ?? this.timeoutSettings.navigationTimeout(),
       concurrency,
+      signal,
     });
   }
 
