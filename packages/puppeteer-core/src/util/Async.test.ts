@@ -8,10 +8,14 @@ import {describe, it} from 'node:test';
 
 import expect from 'expect';
 
+import {TimeoutError} from '../common/Errors.js';
+
 import {
   abortError,
   combineSignals,
   onAbort,
+  race,
+  raceWithTimeoutAndSignal,
   scopedAbort,
   sleep,
 } from './Async.js';
@@ -149,6 +153,140 @@ describe('Async', () => {
       const promise = sleep(60_000, controller.signal);
       controller.abort(reason);
       await expect(promise).rejects.toBe(reason);
+    });
+  });
+
+  describe('race', () => {
+    it('returns the first resolved value and aborts losing branches', async () => {
+      let loserAborted = false;
+      const result = await race<string>([
+        async () => {
+          return 'winner';
+        },
+        async signal => {
+          signal.addEventListener('abort', () => {
+            loserAborted = true;
+          });
+          await sleep(60_000, signal);
+          return 'loser';
+        },
+      ]);
+      expect(result).toBe('winner');
+      expect(loserAborted).toBe(true);
+    });
+
+    it('propagates the first rejection and aborts losing branches', async () => {
+      let loserAborted = false;
+      const boom = new Error('boom');
+      await expect(
+        race<string>([
+          async () => {
+            throw boom;
+          },
+          async signal => {
+            signal.addEventListener('abort', () => {
+              loserAborted = true;
+            });
+            await sleep(60_000, signal);
+            return 'loser';
+          },
+        ]),
+      ).rejects.toBe(boom);
+      expect(loserAborted).toBe(true);
+    });
+
+    it('rejects immediately if outerSignal is already aborted', async () => {
+      const reason = new Error('cancelled');
+      let called = false;
+      await expect(
+        race(
+          [
+            async () => {
+              called = true;
+              return 'x';
+            },
+          ],
+          AbortSignal.abort(reason),
+        ),
+      ).rejects.toBe(reason);
+      expect(called).toBe(false);
+    });
+
+    it('rejects when a task synchronously aborts outerSignal', async () => {
+      const controller = new AbortController();
+      const reason = new Error('sync abort');
+      const cause = new Error('operation');
+      let secondCalled = false;
+      await expect(
+        race<string>(
+          [
+            () => {
+              controller.abort(reason);
+              return new Promise<string>(() => {});
+            },
+            async () => {
+              secondCalled = true;
+              return 'never';
+            },
+          ],
+          controller.signal,
+          cause,
+        ),
+      ).rejects.toBe(reason);
+      expect(reason.cause).toBe(cause);
+      expect(secondCalled).toBe(false);
+    });
+  });
+
+  describe('raceWithTimeoutAndSignal', () => {
+    it('rejects with TimeoutError and cause when timeout expires', async () => {
+      const cause = new Error('where it was called');
+      let taskAborted = false;
+      let caught: unknown;
+      try {
+        await raceWithTimeoutAndSignal(
+          async signal => {
+            signal.addEventListener('abort', () => {
+              taskAborted = true;
+            });
+            await sleep(60_000, signal);
+            return 'never';
+          },
+          {timeout: 10, cause},
+        );
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(TimeoutError);
+      expect((caught as TimeoutError).cause).toBe(cause);
+      expect(taskAborted).toBe(true);
+    });
+
+    it('disables timeout when timeout is 0', async () => {
+      const result = await raceWithTimeoutAndSignal(
+        async () => {
+          await sleep(10);
+          return 'ok';
+        },
+        {timeout: 0},
+      );
+      expect(result).toBe('ok');
+    });
+
+    it('rejects with abort reason when signal aborts before timeout', async () => {
+      const controller = new AbortController();
+      const reason = new Error('user aborted');
+      const cause = new Error('operation');
+      const promise = raceWithTimeoutAndSignal(
+        async signal => {
+          await sleep(60_000, signal);
+          return 'never';
+        },
+        {timeout: 60_000, signal: controller.signal, cause},
+      );
+      controller.abort(reason);
+      await expect(promise).rejects.toBe(reason);
+      expect(reason.cause).toBe(cause);
     });
   });
 });
