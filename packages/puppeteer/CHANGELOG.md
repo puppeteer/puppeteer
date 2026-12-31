@@ -1,5 +1,25 @@
 # Changelog
 
+## [26.4.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-v26.3.0...puppeteer-v26.4.0) (2026-12-31)
+
+
+### 🛠️ Fixes
+
+* **browsers:** use the configured downloadBaseUrl in the install command ([#16051](https://github.com/puppeteer/puppeteer/issues/16051)) ([189b479](https://github.com/puppeteer/puppeteer/commit/189b47945dfbb6d09a574ebcb862304e8ce1118d))
+
+
+### 🏗️ Refactor
+
+* **bidi:** bundle and vendor chromium-bidi in third_party ([#16078](https://github.com/puppeteer/puppeteer/issues/16078)) ([0dcd37e](https://github.com/puppeteer/puppeteer/commit/0dcd37e03a4cbe265a8cc49c30caf14070eb30b4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @puppeteer/browsers bumped from 3.3.3 to 3.3.4
+    * puppeteer-core bumped from 26.3.0 to 26.4.0
+
 ## [26.3.0](https://github.com/puppeteer/puppeteer/compare/puppeteer-v26.2.0...puppeteer-v26.3.0) (2026-12-17)
 
 
