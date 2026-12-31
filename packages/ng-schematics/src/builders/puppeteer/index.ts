@@ -42,7 +42,7 @@ export function getCommandForRunner(runner: TestRunner): [string, ...string[]] {
         '--test',
         '--test-reporter',
         'spec',
-        'e2e/build/**/*.e2e.js',
+        'e2e/build/**/*.{test,e2e}.js',
       ];
   }
 
@@ -106,7 +106,7 @@ async function executeCommand(
     const child = spawn(executable, args, {
       cwd: path,
       stdio: 'inherit',
-      shell: true,
+      shell: executable !== TestRunner.Node,
       env: {
         ...process.env,
         ...env,
