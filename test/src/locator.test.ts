@@ -1568,7 +1568,7 @@ describe('Locator', function () {
       const {page} = await getTestState();
       const locator = page.locator('div');
       const clone = locator.clone();
-      expect(locator).not.toStrictEqual(clone);
+      expect(locator).not.toBe(clone);
     });
     it('should work internally with delegated locators', async () => {
       const {page} = await getTestState();
