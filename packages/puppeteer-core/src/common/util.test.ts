@@ -63,6 +63,70 @@ describe('util', () => {
     it('returns no lines without call frames', () => {
       expect(getEvaluationStackLines()).toEqual([]);
     });
+
+    it('does not throw on a malformed percent-encoding in a pptr: URL', () => {
+      // A page can control the frame URL via a sourceURL comment; a
+      // URIError here would mask the original evaluation error.
+      expect(
+        getEvaluationStackLines([
+          createCallFrame('boom', 'pptr:evaluate;%E0%A4%A'),
+        ]),
+      ).toEqual(['    at boom (evaluate at %E0%A4%A, <anonymous>:1:7)']);
+    });
+
+    it('keeps semicolons in the site string of a pptr: URL', () => {
+      // Only the first ';' separates the function name from the site
+      // string; further semicolons belong to the site string and must
+      // not be silently truncated.
+      expect(
+        getEvaluationStackLines([
+          createCallFrame('named', 'pptr:evaluate;test.js;v2%3A1%3A2'),
+          createCallFrame('', 'pptr:evaluate;a;b;c%3A3%3A4'),
+        ]),
+      ).toEqual([
+        '    at named (evaluate at test.js;v2:1:2, <anonymous>:1:7)',
+        '    at evaluate (evaluate at a;b;c:3:4, <anonymous>:1:7)',
+      ]);
+    });
+
+    it('sanitizes newlines in the function name of a pptr: URL', () => {
+      // The function name parsed out of a page-controlled pptr: URL is
+      // interpolated into the stack line (twice), so a newline in it
+      // must not forge an additional stack frame.
+      const lines = getEvaluationStackLines([
+        createCallFrame(
+          '',
+          'pptr:evaluate\n    at fake (t.js:1:1);real.js%3A1%3A1',
+        ),
+        createCallFrame('boom', 'pptr:eval\r\nfake;real.js%3A2%3A3'),
+      ]);
+      expect(lines).toEqual([
+        '    at evaluate     at fake (t.js:1:1) (evaluate     at fake (t.js:1:1) at real.js:1:1, <anonymous>:1:7)',
+        '    at boom (eval  fake at real.js:2:3, <anonymous>:1:7)',
+      ]);
+      for (const line of lines) {
+        expect(line).not.toContain('\n');
+        expect(line).not.toContain('\r');
+      }
+    });
+
+    it('does not let page-controlled fields forge stack frames', () => {
+      const lines = getEvaluationStackLines([
+        createCallFrame(
+          'boom\n    at fakeAdmin (trusted.js:1:1)',
+          'pptr:evaluate;real.js%3A1%3A1%0A%20%20%20%20at%20fakeAdmin%20(trusted.js%3A1%3A1)',
+        ),
+        createCallFrame(
+          'a\r\n    at fake (t.js:1:1)',
+          'http://localhost/app.js\n    at fake (t.js:1:1)',
+        ),
+      ]);
+      expect(lines).toHaveLength(2);
+      for (const line of lines) {
+        expect(line).not.toContain('\n');
+        expect(line).not.toContain('\r');
+      }
+    });
   });
 
   describe('parsePDFOptions', () => {
