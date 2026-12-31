@@ -338,13 +338,13 @@ export class BidiFrameRealm extends BidiRealm {
   }
 
   #initialize() {
-    super.initialize();
-
     // This should run first.
     this.realm.on('updated', () => {
       this.environment.clearDocumentHandle();
       this.#bindingsInstalled = false;
     });
+
+    super.initialize();
   }
 
   #bindingsInstalled = false;

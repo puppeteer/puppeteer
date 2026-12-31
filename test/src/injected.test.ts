@@ -113,6 +113,68 @@ describe('PuppeteerUtil tests', function () {
         );
       expect(calls).toBe(1);
     });
+
+    it(`should reject and stop the ${kind} poller when its predicate throws`, async () => {
+      const {page} = await getTestState();
+      const {message, calls} = await page
+        .mainFrame()
+        .isolatedRealm()
+        .evaluate(
+          async ({MutationPoller, RAFPoller, IntervalPoller}, kind) => {
+            let calls = 0;
+            const predicate = async () => {
+              if (++calls === 2) {
+                throw new Error('oh my');
+              }
+              return false;
+            };
+            const createPoller = () => {
+              switch (kind) {
+                case 'mutation':
+                  return new MutationPoller(predicate, document);
+                case 'raf':
+                  return new RAFPoller(predicate);
+                case 'interval':
+                  return new IntervalPoller(predicate, 1);
+              }
+            };
+            const poller = createPoller();
+            await poller.start();
+            const result = poller.result().then(
+              () => {
+                return 'resolved';
+              },
+              (error: Error) => {
+                return error.message;
+              },
+            );
+            // Mutations for the mutation poller, and time for the others.
+            for (let i = 0; i < 5; i++) {
+              document.body.append(document.createElement('div'));
+              await new Promise(resolve => {
+                setTimeout(resolve, 20);
+              });
+            }
+            const message = await Promise.race([
+              result,
+              new Promise(resolve => {
+                setTimeout(() => {
+                  return resolve('pending');
+                }, 500);
+              }),
+            ]);
+            // Also clean up if the regression keeps it polling.
+            await poller.stop();
+            return {message, calls};
+          },
+          LazyArg.create(context => {
+            return context.puppeteerUtil;
+          }),
+          kind,
+        );
+      expect(message).toBe('oh my');
+      expect(calls).toBe(2);
+    });
   }
 
   describe('createFunction tests', function () {
