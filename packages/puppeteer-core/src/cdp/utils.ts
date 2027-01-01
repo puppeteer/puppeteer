@@ -97,13 +97,26 @@ export function createEvaluationError(
   return error;
 }
 
+/**
+ * Gets the name of an error from its description as rendered by the browser,
+ * i.e. `${error.name}: ${error.message}`.
+ */
+const getErrorName = (text: string): string => {
+  const header = text.split('\n')[0]!;
+  const separator = header.indexOf(': ');
+  return separator === -1 ? header : header.slice(0, separator);
+};
+
 const getErrorDetails = (details: Protocol.Runtime.ExceptionDetails) => {
   let name = '';
   // The description contains the message followed by the stack, if any. The
   // stack can have more lines than `details.stackTrace` has call frames, because
   // the latter does not include built-in functions and async frames.
   let message = (details.exception?.description ?? '').split('\n    at ')[0]!;
-  if (details.exception?.className) {
+  if (details.exception?.subtype === 'error') {
+    // The name can differ from the constructor, e.g. for a `DOMException`.
+    name = getErrorName(message);
+  } else if (details.exception?.className) {
     name = details.exception.className;
   }
   if (name && message.startsWith(`${name}: `)) {
@@ -132,9 +145,7 @@ export function createRemoteException(
     // The description is the error as rendered by the browser
     // (`${error.name}: ${error.message}`) followed by the stack, if any.
     text = (exception.description ?? '').split('\n    at ')[0]!;
-    const header = text.split('\n')[0]!;
-    const separator = header.indexOf(': ');
-    name = separator === -1 ? header : header.slice(0, separator);
+    name = getErrorName(text);
   } else if (exception.objectId) {
     // A non-error object or a symbol was thrown.
     text = exception.description ?? '';
