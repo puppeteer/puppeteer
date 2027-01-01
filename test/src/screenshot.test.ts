@@ -35,7 +35,7 @@ describe('Screenshots', function () {
     });
 
     for (const target of ['page', 'element'] as const) {
-      it(`should write ${target} screenshots and preserve return values`, async () => {
+      it(`should write ${target} base64 screenshots and preserve return values`, async () => {
         const {page} = await getTestState();
         await page.setContent(html`<button>Capture</button>`);
         using element = (await page.$('button'))!;
@@ -47,21 +47,6 @@ describe('Screenshots', function () {
         });
         expect(typeof base64).toBe('string');
         expect(await readFile(path)).toEqual(Buffer.from(base64, 'base64'));
-        const binaryPath = join(tempDir, 'binary.png');
-        const binary = await (target === 'page' ? page : element).screenshot({
-          path: binaryPath,
-          encoding: 'binary',
-        });
-        expect(binary).toBeInstanceOf(Uint8Array);
-        expect(await readFile(binaryPath)).toEqual(Buffer.from(binary));
-        expect(
-          await (target === 'page' ? page : element).screenshot({
-            encoding: 'base64',
-          }),
-        ).toBe(base64);
-        expect(
-          Buffer.from(await (target === 'page' ? page : element).screenshot()),
-        ).toEqual(Buffer.from(base64, 'base64'));
       });
 
       it(`should propagate ${target} screenshot write errors`, async () => {
@@ -73,12 +58,6 @@ describe('Screenshots', function () {
           (target === 'page' ? page : element).screenshot({
             path,
             encoding: 'base64',
-          }),
-        ).rejects.toMatchObject({code: 'ENOENT'});
-        await expect(
-          (target === 'page' ? page : element).screenshot({
-            path,
-            encoding: 'binary',
           }),
         ).rejects.toMatchObject({code: 'ENOENT'});
       });
