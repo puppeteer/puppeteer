@@ -282,28 +282,26 @@ export class BidiPage extends Page {
   }
 
   async focusedFrame(): Promise<BidiFrame> {
-    using handle = (await this.mainFrame()
-      .isolatedRealm()
-      .evaluateHandle(() => {
-        let win = window;
-        while (
-          win.document.activeElement instanceof win.HTMLIFrameElement ||
-          win.document.activeElement instanceof win.HTMLFrameElement
-        ) {
-          if (win.document.activeElement.contentWindow === null) {
-            break;
-          }
-          win = win.document.activeElement.contentWindow as typeof win;
-        }
-        return win;
-      })) as BidiJSHandle<Window & typeof globalThis>;
-    const value = handle.remoteValue();
-    assert(value.type === 'window');
-    const frame = this.frames().find(frame => {
-      return frame._id === value.value.context;
-    });
-    assert(frame);
-    return frame;
+    let frame = this.mainFrame();
+    // Goes frame by frame, as a script cannot look into a cross-origin frame.
+    while (true) {
+      using handle = (await frame.isolatedRealm().evaluateHandle(() => {
+        const element = document.activeElement;
+        return element instanceof HTMLIFrameElement ||
+          element instanceof HTMLFrameElement
+          ? element.contentWindow
+          : null;
+      })) as BidiJSHandle;
+      const value = handle.remoteValue();
+      if (value.type !== 'window') {
+        return frame;
+      }
+      const child = this.frames().find(frame => {
+        return frame._id === value.value.context;
+      });
+      assert(child);
+      frame = child;
+    }
   }
 
   override frames(): BidiFrame[] {
