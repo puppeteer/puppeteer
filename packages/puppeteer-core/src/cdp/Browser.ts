@@ -90,6 +90,7 @@ export class CdpBrowser extends BrowserBase {
     blocklist: string[] | undefined = undefined,
     allowlist: string[] | undefined = undefined,
     logger: Logger,
+    forcePopupPages = false,
   ): Promise<CdpBrowser> {
     const browser = new CdpBrowser(
       connection,
@@ -106,6 +107,7 @@ export class CdpBrowser extends BrowserBase {
       blocklist,
       allowlist,
       logger,
+      forcePopupPages,
     );
 
     if (acceptInsecureCerts) {
@@ -159,6 +161,7 @@ export class CdpBrowser extends BrowserBase {
     blocklist: string[] | undefined = undefined,
     allowlist: string[] | undefined = undefined,
     logger: Logger,
+    forcePopupPages = false,
   ) {
     super(logger);
     this.#networkEnabled = networkEnabled;
@@ -188,6 +191,7 @@ export class CdpBrowser extends BrowserBase {
       blocklist,
       allowlist,
       logger,
+      forcePopupPages,
     );
     this.#defaultContext = new CdpBrowserContext(
       this.#connection,
@@ -349,6 +353,10 @@ export class CdpBrowser extends BrowserBase {
   }
 
   async _closeTarget(targetId: string): Promise<void> {
+    const resumed = this.#targetManager.releasePopupGate(targetId);
+    if (resumed) {
+      await resumed;
+    }
     const {success} = await this.#connection.send('Target.closeTarget', {
       targetId,
     });

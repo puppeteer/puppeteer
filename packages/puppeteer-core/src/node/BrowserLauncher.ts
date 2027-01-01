@@ -147,6 +147,7 @@ export abstract class BrowserLauncher {
       waitForInitialPage = true,
       protocolTimeout,
       handleDevToolsAsPage,
+      forcePopupPages,
       idGenerator = createIncrementalIdGenerator(),
       blocklist,
       allowlist,
@@ -341,6 +342,7 @@ export abstract class BrowserLauncher {
             blocklist,
             allowlist,
             options.logger,
+            forcePopupPages,
           );
         }
       }
