@@ -196,10 +196,9 @@ export class PuppeteerNode extends Puppeteer {
   /**
    * @internal
    */
-  async browserVersion(): Promise<string> {
+  async browserVersion(browser: SupportedBrowser): Promise<string> {
     const config = await this.configuration();
-    const lastLaunched = await this.lastLaunchedBrowser();
-    return config?.[lastLaunched]?.version ?? PUPPETEER_REVISIONS[lastLaunched];
+    return config?.[browser]?.version ?? PUPPETEER_REVISIONS[browser];
   }
 
   /**

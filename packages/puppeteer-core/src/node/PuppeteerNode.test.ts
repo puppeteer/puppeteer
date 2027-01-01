@@ -82,6 +82,25 @@ describe('PuppeteerNode', () => {
         ).toLowerCase(),
       ).toContain('chrome-headless-shell');
     });
+
+    it('uses the version of the requested browser', async () => {
+      const puppeteer = new PuppeteerNode({
+        isPuppeteerCore: false,
+        configuration: () => {
+          return Promise.resolve({
+            cacheDirectory: tmpDir,
+            chrome: {version: '100.0.0.0'},
+            firefox: {version: 'stable_100.0'},
+          });
+        },
+      });
+      expect(await puppeteer.executablePath({browser: 'firefox'})).toContain(
+        'stable_100.0',
+      );
+      expect(await puppeteer.executablePath({browser: 'chrome'})).toContain(
+        '100.0.0.0',
+      );
+    });
   });
 
   describe('defaultArgs()', () => {

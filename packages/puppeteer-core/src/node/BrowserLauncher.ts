@@ -688,7 +688,7 @@ export abstract class BrowserLauncher {
     );
 
     const defaultDownloadPath = await this.puppeteer.defaultDownloadPath();
-    const browserVersion = await this.puppeteer.browserVersion();
+    const browserVersion = await this.puppeteer.browserVersion(this.browser);
 
     executablePath = computeExecutablePath({
       cacheDir: defaultDownloadPath!,
