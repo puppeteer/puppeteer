@@ -183,6 +183,39 @@ describe('Firefox', () => {
       ); // default preference.
       assert.ok(text.includes(`user_pref("test", 1);`)); // custom preference.
     });
+
+    describe('after a run that did not clean up', () => {
+      const original = 'user_pref("browser.warnOnQuit", true);';
+      let userPath: string;
+      let backupPath: string;
+
+      beforeEach(() => {
+        userPath = path.join(tmpDir, 'user.js');
+        backupPath = path.join(tmpDir, 'user.js.puppeteer');
+      });
+
+      it('should keep the backup of user.js', async () => {
+        fs.writeFileSync(userPath, original);
+        await createProfile({preferences: {}, path: tmpDir});
+        await createProfile({preferences: {}, path: tmpDir});
+        assert.strictEqual(fs.readFileSync(backupPath, 'utf-8'), original);
+      });
+
+      it('should back up a user.js written since then', async () => {
+        fs.writeFileSync(userPath, original);
+        await createProfile({preferences: {}, path: tmpDir});
+        const edited = 'user_pref("browser.warnOnQuit", false);';
+        fs.writeFileSync(userPath, edited);
+        await createProfile({preferences: {}, path: tmpDir});
+        assert.strictEqual(fs.readFileSync(backupPath, 'utf-8'), edited);
+      });
+
+      it('should not back up the user.js that Puppeteer wrote', async () => {
+        await createProfile({preferences: {}, path: tmpDir});
+        await createProfile({preferences: {}, path: tmpDir});
+        assert.ok(!fs.existsSync(backupPath));
+      });
+    });
   });
 
   it('should compare versions', async () => {

@@ -4,7 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import {mkdtempSync, readdirSync, rmSync} from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {describe, it} from 'node:test';
@@ -68,6 +74,35 @@ describe('FirefoxLauncher', function () {
       expect(readdirSync(temporaryDirectory)).toEqual([]);
       rmSync(temporaryDirectory, {recursive: true, force: true});
     });
+  });
+
+  describe('launch without a browser', function () {
+    for (const [name, executablePath, message] of [
+      ['not found', join(tmpdir(), 'missing'), 'Browser was not found'],
+      ['not specified', undefined, 'must be specified'],
+    ] as const) {
+      it(`should keep the user.js of a custom profile when the browser is ${name}`, async () => {
+        const original = 'user_pref("browser.warnOnQuit", true);';
+        const userDataDir = mkdtempSync(join(tmpdir(), 'puppeteer-firefox-'));
+        writeFileSync(join(userDataDir, 'user.js'), original);
+        const launcher = new FirefoxLauncher(
+          {_isPuppeteerCore: true} as PuppeteerNode,
+          () => {
+            return undefined;
+          },
+        );
+
+        await expect(
+          launcher.launch({executablePath, userDataDir}),
+        ).rejects.toThrow(message);
+
+        expect(readdirSync(userDataDir)).toEqual(['user.js']);
+        expect(readFileSync(join(userDataDir, 'user.js'), 'utf8')).toBe(
+          original,
+        );
+        rmSync(userDataDir, {recursive: true, force: true});
+      });
+    }
   });
 
   describe('cleanUserDataDir', function () {

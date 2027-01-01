@@ -106,11 +106,6 @@ export class FirefoxLauncher extends BrowserLauncher {
       firefoxArguments.push(userDataDir);
     }
 
-    await createProfile(SupportedBrowsers.FIREFOX, {
-      path: userDataDir,
-      preferences: FirefoxLauncher.getPreferences(extraPrefsFirefox),
-    });
-
     let firefoxExecutable: string;
     if (this.puppeteer._isPuppeteerCore || executablePath) {
       assert(
@@ -121,6 +116,13 @@ export class FirefoxLauncher extends BrowserLauncher {
     } else {
       firefoxExecutable = await this.executablePath(undefined);
     }
+
+    // Only once the executable is known, as this replaces the user.js of a
+    // custom profile.
+    await createProfile(SupportedBrowsers.FIREFOX, {
+      path: userDataDir,
+      preferences: FirefoxLauncher.getPreferences(extraPrefsFirefox),
+    });
 
     return {
       isTempUserDataDir,

@@ -183,11 +183,9 @@ export abstract class BrowserLauncher {
     });
 
     if (!existsSync(launchArgs.executablePath)) {
-      if (launchArgs.isTempUserDataDir) {
-        await this.cleanUserDataDir(launchArgs.userDataDir, {
-          isTemp: true,
-        });
-      }
+      await this.cleanUserDataDir(launchArgs.userDataDir, {
+        isTemp: launchArgs.isTempUserDataDir,
+      });
       throw new Error(
         `Browser was not found at the configured executablePath (${launchArgs.executablePath})`,
       );
