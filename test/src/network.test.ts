@@ -670,10 +670,41 @@ describe('network', function () {
         expect(responses.size).toBe(2);
         expect(responses.get(resource).status()).toBe(200);
         expect(responses.get(resource).fromCache()).toBe(true);
-        expect(responses.get(html).status()).toBe(304);
-        expect(responses.get(html).fromCache()).toBe(false);
+        expect(responses.get(html).status()).toBe(200);
+        expect(responses.get(html).fromCache()).toBe(true);
       });
     }
+
+    it('should report the cached headers for a revalidated response', async () => {
+      const {page, server} = await getTestState();
+
+      server.setRoute('/revalidated.html', (req, res) => {
+        if (req.headers['if-none-match'] === '"revalidated"') {
+          res.statusCode = 304;
+          res.end();
+          return;
+        }
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('ETag', '"revalidated"');
+        res.end('<div>revalidated</div>');
+      });
+
+      const firstResponse = (await page.goto(
+        server.PREFIX + '/revalidated.html',
+      ))!;
+      expect(firstResponse.status()).toBe(200);
+      expect(firstResponse.fromCache()).toBe(false);
+
+      const response = (await page.goto(server.PREFIX + '/revalidated.html'))!;
+      expect(response.status()).toBe(200);
+      expect(response.statusText()).toBe('OK');
+      expect(response.headers()['content-type']).toBe(
+        'text/html; charset=utf-8',
+      );
+      expect(response.fromCache()).toBe(true);
+      expect(await response.text()).toBe('<div>revalidated</div>');
+    });
   });
 
   describe('Response.fromServiceWorker', function () {
@@ -1749,8 +1780,8 @@ describe('network', function () {
 
         expect(responses.get(resource).status()).toBe(200);
         expect(responses.get(resource).fromCache()).toBe(true);
-        expect(responses.get(html).status()).toBe(304);
-        expect(responses.get(html).fromCache()).toBe(false);
+        expect(responses.get(html).status()).toBe(200);
+        expect(responses.get(html).fromCache()).toBe(true);
       });
     }
   });
