@@ -121,7 +121,8 @@ export class CdpHTTPResponse extends HTTPResponse {
   }
 
   override headers(): Record<string, string> {
-    return this.#headers;
+    // Return a copy so callers can't change the stored headers.
+    return structuredClone(this.#headers);
   }
 
   override securityDetails(): SecurityDetails | null {
