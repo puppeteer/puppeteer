@@ -307,6 +307,43 @@ describe('Evaluation specs', function () {
         });
       expect(error.message).toContain('some DOMException message');
     });
+    it('should keep the name and the message of a thrown error', async () => {
+      const {page} = await getTestState();
+
+      const error = await page
+        .evaluate(() => {
+          // In minified code, the class has another name than its errors.
+          class A extends Error {
+            override name = 'ValidationError';
+          }
+          throw new A('Invalid email: a@b');
+        })
+        .catch(error => {
+          return error;
+        });
+      expect(error.name).toBe('ValidationError');
+      expect(error.message).toBe('Invalid email: a@b');
+    });
+    it('should keep the name and the message of a thrown DOMException', async () => {
+      const {page, browser} = await getTestState();
+      const isCdp = browser.protocol === 'cdp';
+
+      const error = await page
+        .evaluate(() => {
+          throw new DOMException('The user aborted a request.', 'AbortError');
+        })
+        .catch(error => {
+          return error;
+        });
+      if (!isCdp) {
+        // In Chrome, WebDriver BiDi does not report that the platform object is
+        // an error.
+        expect(error.message).toContain('The user aborted a request.');
+        return;
+      }
+      expect(error.name).toBe('AbortError');
+      expect(error.message).toBe('The user aborted a request.');
+    });
     it('should return complex objects', async () => {
       const {page} = await getTestState();
 
