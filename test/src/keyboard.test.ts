@@ -217,6 +217,23 @@ describe('Keyboard', function () {
       }),
     ).toMatchObject({value: '嗨a', inputs: 2, keyDowns: 0});
   });
+  it('should send a character with sendCharacter in a cross-origin iframe', async () => {
+    const {page, server} = await getTestState();
+
+    await page.goto(server.EMPTY_PAGE);
+    const frame = await attachFrame(
+      page,
+      'frame1',
+      server.CROSS_PROCESS_PREFIX + '/input/textarea.html',
+    );
+    await frame.click('textarea');
+    await page.keyboard.sendCharacter('嗨');
+    expect(
+      await frame.$eval('textarea', textarea => {
+        return textarea.value;
+      }),
+    ).toBe('嗨');
+  });
   it('should send a character with sendCharacter in iframe', async () => {
     const {page} = await getTestState();
 
