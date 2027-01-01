@@ -158,7 +158,10 @@ export class CdpCDPSession extends CDPSession {
         `Session already detached. Most likely the ${this.#targetType} has been closed.`,
       );
     }
-    await this.#connection.send('Target.detachFromTarget', {
+    const parentSession = this.#parentSessionId
+      ? this.#connection.session(this.#parentSessionId)
+      : undefined;
+    await (parentSession ?? this.#connection).send('Target.detachFromTarget', {
       sessionId: this.#sessionId,
     });
     this.#detached = true;

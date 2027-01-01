@@ -16,7 +16,8 @@ import {Connection} from './Connection.js';
 interface SentCommand {
   id: number;
   method: string;
-  params?: {targetId?: string};
+  sessionId?: string;
+  params?: {targetId?: string; sessionId?: string};
 }
 
 /**
@@ -124,6 +125,41 @@ describe('Connection', () => {
       transport.acceptAttach(manualCommand!, 'manual-session');
       await manual;
       expect(connection.isAutoAttached(targetId)).toBe(true);
+    });
+  });
+
+  describe('detach', () => {
+    it('should detach a child session through its parent session', async () => {
+      const {connection, transport} = createConnection();
+
+      const parentAttach = connection._createSession({targetId}, false);
+      transport.acceptAttach(transport.sent[0]!, 'parent-session');
+      await parentAttach;
+
+      transport.onmessage?.(
+        JSON.stringify({
+          method: 'Target.attachedToTarget',
+          sessionId: 'parent-session',
+          params: {
+            sessionId: 'child-session',
+            targetInfo: {targetId: 'worker-id', type: 'worker'},
+            waitingForDebugger: false,
+          },
+        }),
+      );
+
+      const child = connection.session('child-session');
+      expect(child).toBeDefined();
+
+      const detachPromise = child!.detach();
+      const detachCmd = transport.sent.at(-1)!;
+      expect(detachCmd.method).toBe('Target.detachFromTarget');
+      expect(detachCmd.sessionId).toBe('parent-session');
+      expect(detachCmd.params).toEqual({sessionId: 'child-session'});
+
+      transport.onmessage?.(JSON.stringify({id: detachCmd.id, result: {}}));
+      await detachPromise;
+      expect(child!.detached).toBe(true);
     });
   });
 });
