@@ -259,6 +259,21 @@ describe('network', function () {
       const response = (await page.goto(server.EMPTY_PAGE))!;
       expect(response.headers()['foo']).toBe('bar');
     });
+
+    it('should not allow mutating response headers', async () => {
+      const {page, server} = await getTestState();
+
+      server.setRoute('/empty.html', (_req, res) => {
+        res.setHeader('foo', 'bar');
+        res.end();
+      });
+      const response = (await page.goto(server.EMPTY_PAGE))!;
+      const headers = response.headers();
+      headers['foo'] = 'changed';
+      headers['test'] = 'test';
+      expect(response.headers()['foo']).toBe('bar');
+      expect(Object.keys(response.headers())).not.toContain('test');
+    });
   });
 
   describe('Request.initiator', () => {

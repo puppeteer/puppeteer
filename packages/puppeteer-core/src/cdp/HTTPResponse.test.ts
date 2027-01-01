@@ -46,4 +46,24 @@ describe('CdpHTTPResponse', () => {
     expect(response.headers()['content-type']).toBe('text/html, charset=utf-8');
     expect(response.headers()['accept-language']).toBe('en-US, en');
   });
+
+  it('should not allow mutating headers', () => {
+    const request = {} as CdpHTTPRequest;
+    const responsePayload = {
+      remoteIPAddress: '127.0.0.1',
+      remotePort: 80,
+      status: 200,
+      statusText: 'OK',
+      headers: {
+        foo: 'bar',
+      },
+    } as any;
+    const extraInfo = null;
+
+    const response = new CdpHTTPResponse(request, responsePayload, extraInfo);
+    const headers = response.headers();
+    headers['foo'] = 'changed';
+    headers['test'] = 'test';
+    expect(response.headers()).toEqual({foo: 'bar'});
+  });
 });
