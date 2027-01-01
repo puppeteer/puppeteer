@@ -1545,6 +1545,14 @@ describe('Locator', function () {
       // This shouldn't throw.
       await page.locator('div').wait();
     });
+
+    it('should keep the handle of ElementHandle.asLocator', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html`<button>test</button>`);
+      using button = (await page.$('button'))!;
+      await button.asLocator().wait();
+      expect(button.disposed).toBe(false);
+    });
   });
 
   describe('Locator.prototype.waitHandle', () => {
