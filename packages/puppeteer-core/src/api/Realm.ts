@@ -30,6 +30,17 @@ export abstract class Realm {
   abstract get environment(): Environment;
 
   /**
+   * Captures the state for one wait task run and checks whether a later
+   * error should be ignored until the task reruns in a new context.
+   * @internal
+   */
+  createWaitTaskErrorFilter(): (error: unknown) => boolean {
+    return () => {
+      return false;
+    };
+  }
+
+  /**
    * Returns the origin that created the Realm.
    * For example, if the realm was created by an extension content script,
    * this will return the origin of the extension
