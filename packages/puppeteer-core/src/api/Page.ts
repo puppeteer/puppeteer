@@ -3124,6 +3124,12 @@ export abstract class Page extends EventEmitter<PageEvents> {
 
     const data = await this._screenshot(options);
     if (options.encoding === 'base64') {
+      if (options.path) {
+        await this._maybeWriteTypedArrayToFile(
+          options.path,
+          stringToTypedArray(data, true),
+        );
+      }
       return data;
     }
 
