@@ -709,6 +709,31 @@ describe('network', function () {
     });
   });
 
+  describe('Service workers', function () {
+    it('should load a page controlled by a service worker', async () => {
+      const {page, server} = await getTestState();
+
+      const unhandledRejections: unknown[] = [];
+      const onUnhandledRejection = (reason: unknown) => {
+        unhandledRejections.push(reason);
+      };
+      process.on('unhandledRejection', onUnhandledRejection);
+      try {
+        await page.goto(server.PREFIX + '/serviceworkers/fetch/sw.html');
+        await page.evaluate(async () => {
+          return await (globalThis as any).activationPromise;
+        });
+
+        const response = (await page.reload())!;
+        expect(response.status()).toBe(200);
+        expect(await response.text()).toContain('serviceWorker.register');
+        expect(unhandledRejections).toEqual([]);
+      } finally {
+        process.off('unhandledRejection', onUnhandledRejection);
+      }
+    });
+  });
+
   describe('Request.fetchPostData', function () {
     it('should work for intercepted form submissions', async () => {
       const {page, server} = await getTestState();
