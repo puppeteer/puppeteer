@@ -26,6 +26,7 @@ import {
   timeout,
 } from '../common/util.js';
 import {asyncDisposeSymbol, disposeSymbol} from '../util/disposable.js';
+import {testUrlMatchCookie} from '../util/httpUtils.js';
 
 import type {
   Browser,
@@ -480,14 +481,11 @@ export abstract class BrowserContext extends EventEmitter<BrowserContextEvents> 
               return false;
             }
           }
-          if (filter.url !== undefined) {
-            const url = new URL(filter.url);
-            if (
-              url.hostname !== cookie.domain ||
-              url.pathname !== cookie.path
-            ) {
-              return false;
-            }
+          if (
+            filter.url !== undefined &&
+            !testUrlMatchCookie(cookie, new URL(filter.url))
+          ) {
+            return false;
           }
           return true;
         }
