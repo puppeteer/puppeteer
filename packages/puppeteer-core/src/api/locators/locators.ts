@@ -809,8 +809,12 @@ export abstract class Locator<T> extends EventEmitter<LocatorEvents> {
    * @public
    */
   async wait(options?: Readonly<ActionOptions>): Promise<T> {
-    using handle = await this.waitHandle(options);
-    return await handle.jsonValue();
+    const handle = await this.waitHandle(options);
+    try {
+      return await handle.jsonValue();
+    } finally {
+      this.#disposeIfOwned(handle);
+    }
   }
 
   /**
