@@ -751,6 +751,21 @@ describe('Locator', function () {
       ).toBe(true);
     });
 
+    it('should treat CRLF as one line break', async () => {
+      const {page} = await getTestState();
+      await page.setContent(html` <textarea></textarea> `);
+      using textarea = (await page.$('textarea'))!;
+      for (const typingThreshold of [100, 0]) {
+        await page.locator('textarea').fill('');
+        await page.locator('textarea').fill('a\r\nb', {typingThreshold});
+        expect(
+          await textarea.evaluate(el => {
+            return el.value;
+          }),
+        ).toBe('a\nb');
+      }
+    });
+
     it('should work for large text', async () => {
       const {page} = await getTestState();
       await page.setContent(html` <textarea></textarea> `);

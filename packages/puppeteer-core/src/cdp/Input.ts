@@ -185,7 +185,8 @@ export class CdpKeyboard extends Keyboard {
     options: Readonly<KeyboardTypeOptions> = {},
   ): Promise<void> {
     const delay = options.delay || undefined;
-    for (const char of text) {
+    // A CRLF is one line break, so press Enter only once for it.
+    for (const char of text.replaceAll('\r\n', '\n')) {
       if (this.charIsKey(char)) {
         await this.press(char, {delay});
       } else {

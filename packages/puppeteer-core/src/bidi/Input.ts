@@ -421,8 +421,10 @@ export class BidiKeyboard extends Keyboard {
   ): Promise<void> {
     const {delay = 0} = options;
     // This spread separates the characters into code points rather than UTF-16
-    // code units.
-    const values = ([...text] as KeyInput[]).map(getBidiKeyValue);
+    // code units. A CRLF is one line break, so press Enter only once for it.
+    const values = ([...text.replaceAll('\r\n', '\n')] as KeyInput[]).map(
+      getBidiKeyValue,
+    );
     const actions: Bidi.Input.KeySourceAction[] = [];
     if (delay <= 0) {
       for (const value of values) {

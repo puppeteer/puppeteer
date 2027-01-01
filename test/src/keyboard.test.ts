@@ -500,6 +500,39 @@ describe('Keyboard', function () {
     expect(codes.slice(0, 2)).toEqual(['Enter 0', 'Enter 0']);
     expect(codes[2]).toMatch(/^NumpadEnter /);
   });
+  it('should press Enter once for a CRLF line break', async () => {
+    const {page, server} = await getTestState();
+
+    await page.goto(server.PREFIX + '/input/textarea.html');
+    await page.evaluate(() => {
+      (globalThis as any).keys = [];
+      window.addEventListener('keydown', event => {
+        (globalThis as any).keys.push(event.key);
+      });
+    });
+
+    await page.type('textarea', 'a\r\nb\r\n\r\nc\n\rd');
+    expect(
+      await page.evaluate(() => {
+        return (globalThis as any).keys;
+      }),
+    ).toEqual([
+      'a',
+      'Enter',
+      'b',
+      'Enter',
+      'Enter',
+      'c',
+      'Enter',
+      'Enter',
+      'd',
+    ]);
+    expect(
+      await page.$eval('textarea', textarea => {
+        return textarea.value;
+      }),
+    ).toBe('a\nb\n\nc\n\nd');
+  });
   it('should not type canceled events', async () => {
     const {page, server} = await getTestState();
 
