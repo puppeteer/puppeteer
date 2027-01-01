@@ -193,6 +193,103 @@ describe('Query handler tests', function () {
           }),
         ).toBe('a b');
       });
+      it('should clear caches when form values are changed by a script', async () => {
+        const {page} = await getTestState();
+
+        await page.setContent(
+          html`<form>
+            <input value="input-old" />
+            <textarea>textarea-old</textarea>
+            <select>
+              <option value="select-old"></option>
+              <option value="select-new"></option>
+            </select>
+          </form>`,
+        );
+        const names = ['input', 'textarea', 'select'];
+        for (const name of names) {
+          expect(await page.$(`text/${name}-old`)).toBeTruthy();
+          expect(await page.$(`text/${name}-new`)).toBeNull();
+        }
+
+        await page.evaluate(names => {
+          for (const name of names) {
+            const control = document.querySelector(name) as HTMLInputElement;
+            control.value = `${name}-new`;
+          }
+        }, names);
+        for (const name of names) {
+          expect(await page.$(`text/${name}-old`)).toBeNull();
+          expect(await page.$(`text/${name}-new`)).toBeTruthy();
+        }
+
+        await page.$eval('form', form => {
+          form.reset();
+        });
+        for (const name of names) {
+          expect(await page.$(`text/${name}-old`)).toBeTruthy();
+          expect(await page.$(`text/${name}-new`)).toBeNull();
+        }
+      });
+      it('should clear caches when a text input becomes a checkbox', async () => {
+        const {page} = await getTestState();
+
+        await page.setContent(
+          html`<div
+            >prefix<input
+              type="text"
+              value="alpha"
+          /></div>`,
+        );
+        expect(await page.$('::-p-text(prefixalpha)')).toBeTruthy();
+
+        await page.$eval('input', input => {
+          input.type = 'checkbox';
+        });
+        await page.click('input');
+
+        expect(
+          await page.$eval('input', input => {
+            return input.value;
+          }),
+        ).toBe('alpha');
+        expect(await page.$('::-p-text(prefixalpha)')).toBeNull();
+        expect(await page.$('::-p-text(alpha)')).toBeNull();
+      });
+      it('should match the unchanged value when a checkbox becomes a text input', async () => {
+        const {page} = await getTestState();
+
+        await page.setContent(
+          html`<input
+            type="checkbox"
+            value="alpha"
+          />`,
+        );
+        expect(await page.$('::-p-text(alpha)')).toBeNull();
+
+        await page.$eval('input', input => {
+          input.type = 'text';
+        });
+        expect(await page.$('::-p-text(alpha)')).toBeTruthy();
+      });
+      it('should match typed text after caching a text input as a checkbox', async () => {
+        const {page} = await getTestState();
+
+        await page.setContent(html`<div>before<input value="alpha" /></div>`);
+        expect(await page.$('::-p-text(beforealpha)')).toBeTruthy();
+
+        await page.$eval('input', input => {
+          input.type = 'checkbox';
+          input.previousSibling!.textContent = 'after';
+        });
+        expect(await page.$('::-p-text(after)')).toBeTruthy();
+
+        await page.$eval('input', input => {
+          input.type = 'text';
+        });
+        await page.type('input', 'beta');
+        expect(await page.$('::-p-text(beta)')).toBeTruthy();
+      });
       it('should clear caches', async () => {
         const {page} = await getTestState();
 
