@@ -101,6 +101,7 @@ export class WaitTask<T = unknown> {
     this.#reruns.length = 0;
     const controller = new AbortController();
     this.#reruns.push(controller);
+    const shouldIgnoreError = this.#world.createWaitTaskErrorFilter();
     try {
       switch (this.#polling) {
         case 'raf':
@@ -175,7 +176,7 @@ export class WaitTask<T = unknown> {
 
       await this.terminate();
     } catch (error) {
-      if (controller.signal.aborted) {
+      if (controller.signal.aborted || shouldIgnoreError(error)) {
         return;
       }
       const badError = this.getBadError(error);

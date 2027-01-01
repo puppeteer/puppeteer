@@ -13,6 +13,7 @@ import type {Extension} from '../api/Extension.js';
 import type {JSHandle} from '../api/JSHandle.js';
 import {Realm} from '../api/Realm.js';
 import type {Logger} from '../common/Debug.js';
+import {TargetCloseError} from '../common/Errors.js';
 import {EventEmitter} from '../common/EventEmitter.js';
 import type {TimeoutSettings} from '../common/TimeoutSettings.js';
 import type {EvaluateFunc, HandleFor} from '../common/types.js';
@@ -94,6 +95,22 @@ export class IsolatedWorld extends Realm {
 
   get client(): CDPSession {
     return this.#frameOrWorker.client;
+  }
+
+  override createWaitTaskErrorFilter(): (error: unknown) => boolean {
+    const frame = this.#frameOrWorker;
+    if (frame instanceof CdpWebWorker || !frame._parentId) {
+      return super.createWaitTaskErrorFilter();
+    }
+    // An OOP iframe can lose its session before the new context reruns the task.
+    const client = frame.client;
+    return error => {
+      return (
+        error instanceof TargetCloseError &&
+        client !== frame.client &&
+        !frame.client.detached
+      );
+    };
   }
 
   get emitter(): IsolatedWorldEmitter {

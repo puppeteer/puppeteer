@@ -2016,6 +2016,20 @@
     "comment": "With WebDriver BiDi in Chrome, the Frame is detached when an OOPIF moves back to the parent process, so its URL does not update."
   },
   {
+    "testIdPattern": "[oopif.test] OOPIF should keep waiting when an OOP iframe becomes a normal iframe",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDi"],
+    "expectations": ["FAIL"],
+    "comment": "Chrome BiDi closes the browsing context when the iframe returns to the parent process."
+  },
+  {
+    "testIdPattern": "[oopif.test] OOPIF should keep waiting when an OOP iframe becomes a normal iframe",
+    "platforms": ["darwin", "linux", "win32"],
+    "parameters": ["chrome", "webDriverBiDiOnly"],
+    "expectations": ["FAIL"],
+    "comment": "Chrome BiDi closes the browsing context when the iframe returns to the parent process."
+  },
+  {
     "testIdPattern": "[oopif.test] OOPIF should load oopif iframes with subresources and request interception",
     "platforms": ["darwin", "linux", "win32"],
     "parameters": ["chrome", "webDriverBiDi"],
