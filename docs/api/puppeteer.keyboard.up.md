@@ -47,3 +47,7 @@ Name of key to release, such as `ArrowLeft`. See [KeyInput](./puppeteer.keyinput
 **Returns:**
 
 Promise&lt;void&gt;
+
+## Remarks
+
+Left and right modifier key variants (such as `ShiftLeft`/`ShiftRight`, `ControlLeft`/`ControlRight`, `AltLeft`/`AltRight`, and `MetaLeft`/`MetaRight`) are normalized to their base modifier (`Shift`, `Control`, `Alt`, `Meta`), so releasing either side clears that modifier even if the other side was also pressed.
