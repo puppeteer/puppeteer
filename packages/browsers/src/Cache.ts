@@ -14,6 +14,7 @@ import {
   executablePathByBrowser,
   getVersionComparator,
 } from './browser-data/browser-data.js';
+import {parseBuildId as parseFirefoxBuildId} from './browser-data/firefox.js';
 import {DEBUG_PREFIXES, type Logger} from './debug.js';
 import {detectBrowserPlatform} from './detectPlatform.js';
 
@@ -229,6 +230,58 @@ export class Cache {
     });
   }
 
+  /**
+   * Removes all but the `keep` newest installations of each browser and
+   * platform, and of each channel for Firefox. Chrome buildIds do not record
+   * a channel. A failed removal does not stop the others.
+   *
+   * @internal
+   */
+  clearOld(keep: number): {
+    removed: InstalledBrowser[];
+    failed: Array<{installed: InstalledBrowser; error: unknown}>;
+  } {
+    if (!Number.isInteger(keep) || keep < 0) {
+      throw new Error(`keep must be a non-negative integer, got ${keep}`);
+    }
+    const groups = new Map<string, InstalledBrowser[]>();
+    for (const installed of this.getInstalledBrowsers()) {
+      // Never remove a buildId the comparator cannot order.
+      try {
+        const compare = getVersionComparator(installed.browser);
+        if (compare(installed.buildId, installed.buildId) !== 0) {
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      const channel =
+        installed.browser === Browser.FIREFOX
+          ? parseFirefoxBuildId(installed.buildId)[0]
+          : '';
+      const key = `${installed.browser}-${installed.platform}-${channel}`;
+      groups.set(key, [...(groups.get(key) ?? []), installed]);
+    }
+    const removed: InstalledBrowser[] = [];
+    const failed: Array<{installed: InstalledBrowser; error: unknown}> = [];
+    for (const group of groups.values()) {
+      group.sort((a, b) => {
+        return getVersionComparator(a.browser)(a.buildId, b.buildId);
+      });
+      const toRemove = group.slice(0, Math.max(0, group.length - keep));
+      for (const installed of toRemove) {
+        try {
+          const {browser, platform, buildId} = installed;
+          this.uninstall(browser, platform, buildId);
+          removed.push(installed);
+        } catch (error) {
+          failed.push({installed, error});
+        }
+      }
+    }
+    return {removed, failed};
+  }
+
   uninstall(
     browser: Browser,
     platform: BrowserPlatform,
@@ -249,17 +302,18 @@ export class Cache {
       delete metadata.executablePaths[key];
       changed = true;
     }
-    // Only touch the file if something was actually removed so that we do not
-    // create a .metadata for a browser that never had one.
-    if (changed) {
-      this.writeMetadata(browser, metadata);
-    }
+    // Remove the directory first so that a failed removal keeps its aliases.
     fs.rmSync(installationDir, {
       force: true,
       recursive: true,
       maxRetries: 10,
       retryDelay: 500,
     });
+    // Only touch the file if something was actually removed so that we do not
+    // create a .metadata for a browser that never had one.
+    if (changed) {
+      this.writeMetadata(browser, metadata);
+    }
   }
 
   getInstalledBrowsers(): InstalledBrowser[] {

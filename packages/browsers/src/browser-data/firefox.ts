@@ -60,7 +60,7 @@ function platformName(platform: BrowserPlatform): string {
   }
 }
 
-function parseBuildId(buildId: string): [FirefoxChannel, string] {
+export function parseBuildId(buildId: string): [FirefoxChannel, string] {
   for (const value of Object.values(FirefoxChannel)) {
     if (buildId.startsWith(value + '_')) {
       buildId = buildId.substring(value.length + 1);
