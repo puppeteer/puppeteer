@@ -12,6 +12,7 @@ import type {BluetoothEmulation} from '../api/BluetoothEmulation.js';
 import {BrowserEvent, type WindowId} from '../api/Browser.js';
 import {BrowserContextEvent} from '../api/BrowserContext.js';
 import type {CDPSession} from '../api/CDPSession.js';
+import type {CompoundInput} from '../api/CompoundAction.js';
 import type {DeviceRequestPrompt} from '../api/DeviceRequestPrompt.js';
 import type {BoundingBox} from '../api/ElementHandle.js';
 import type {Extension} from '../api/Extension.js';
@@ -69,6 +70,7 @@ import {stringToTypedArray} from '../util/encoding.js';
 import type {BidiBrowser} from './Browser.js';
 import type {BidiBrowserContext} from './BrowserContext.js';
 import type {BidiCdpSession} from './CDPSession.js';
+import {BidiCompoundActionRecorder} from './CompoundAction.js';
 import type {BrowsingContext} from './core/BrowsingContext.js';
 import {BidiElementHandle} from './ElementHandle.js';
 import {BidiFrame} from './Frame.js';
@@ -138,6 +140,14 @@ export class BidiPage extends Page {
     this.keyboard = new BidiKeyboard(this);
     this.mouse = new BidiMouse(this);
     this.touchscreen = new BidiTouchscreen(this);
+  }
+
+  override async compoundAction(
+    callback: (input: CompoundInput) => void,
+  ): Promise<void> {
+    const recorder = new BidiCompoundActionRecorder(this);
+    recorder.record(callback);
+    await recorder.perform();
   }
 
   #initialize() {

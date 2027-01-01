@@ -6,6 +6,7 @@
 
 import * as Bidi from 'webdriver-bidi-protocol';
 
+import type {Point} from '../api/ElementHandle.js';
 import {
   Keyboard,
   Mouse,
@@ -15,6 +16,7 @@ import {
   type KeyboardTypeOptions,
   type KeyDownOptions,
   type KeyPressOptions,
+  type MouseAction,
   type MouseClickOptions,
   type MouseMoveOptions,
   type MouseOptions,
@@ -27,21 +29,21 @@ import type {KeyInput} from '../common/USKeyboardLayout.js';
 
 import type {BidiPage} from './Page.js';
 
-const enum InputId {
+export const enum InputId {
   Mouse = '__puppeteer_mouse',
   Keyboard = '__puppeteer_keyboard',
   Wheel = '__puppeteer_wheel',
   Finger = '__puppeteer_finger',
 }
 
-enum SourceActionsType {
+export enum SourceActionsType {
   None = 'none',
   Key = 'key',
   Pointer = 'pointer',
   Wheel = 'wheel',
 }
 
-enum ActionType {
+export enum ActionType {
   Pause = 'pause',
   KeyDown = 'keyDown',
   KeyUp = 'keyUp',
@@ -62,7 +64,7 @@ const isSingleCharKey = (key: KeyInput): key is SingleCharKey<KeyInput> => {
   return [...key].length === 1;
 };
 
-const getBidiKeyValue = (key: KeyInput): string => {
+export const getBidiKeyValue = (key: KeyInput): string => {
   switch (key) {
     case '\r':
     case '\n':
@@ -501,7 +503,7 @@ const isViewportOrigin = (origin?: Bidi.Input.Origin) => {
   return origin === undefined || origin === 'viewport';
 };
 
-const getBidiButton = (button: MouseButton) => {
+export const getBidiButton = (button: MouseButton): number => {
   switch (button) {
     case MouseButton.Left:
       return 0;
@@ -526,6 +528,45 @@ export class BidiMouse extends Mouse {
   constructor(page: BidiPage) {
     super();
     this.#page = page;
+  }
+
+  /** @internal */
+  get position(): Point {
+    return this.#state.position;
+  }
+
+  /** @internal */
+  async performCompoundActions(
+    actions: Bidi.Input.SourceActions[],
+    position?: Point,
+  ): Promise<void> {
+    const perform = () => {
+      return this.#page.mainFrame().browsingContext.performActions(actions);
+    };
+    if (position) {
+      await this.#state.withTransaction(updateState => {
+        updateState({position});
+        return perform();
+      });
+    } else {
+      await perform();
+    }
+  }
+
+  async #performPointerActions(
+    actions: Bidi.Input.PointerSourceAction[],
+    position?: Point,
+  ): Promise<void> {
+    await this.performCompoundActions(
+      [
+        {
+          type: SourceActionsType.Pointer,
+          id: InputId.Mouse,
+          actions,
+        },
+      ],
+      position,
+    );
   }
 
   override async reset(): Promise<void> {
@@ -577,33 +618,29 @@ export class BidiMouse extends Mouse {
   }
 
   override async down(options: Readonly<MouseOptions> = {}): Promise<void> {
-    await this.#page.mainFrame().browsingContext.performActions([
+    await this.#performPointerActions([
       {
-        type: SourceActionsType.Pointer,
-        id: InputId.Mouse,
-        actions: [
-          {
-            type: ActionType.PointerDown,
-            button: getBidiButton(options.button ?? MouseButton.Left),
-          },
-        ],
+        type: ActionType.PointerDown,
+        button: getBidiButton(options.button ?? MouseButton.Left),
       },
     ]);
   }
 
   override async up(options: Readonly<MouseOptions> = {}): Promise<void> {
-    await this.#page.mainFrame().browsingContext.performActions([
+    await this.#performPointerActions([
       {
-        type: SourceActionsType.Pointer,
-        id: InputId.Mouse,
-        actions: [
-          {
-            type: ActionType.PointerUp,
-            button: getBidiButton(options.button ?? MouseButton.Left),
-          },
-        ],
+        type: ActionType.PointerUp,
+        button: getBidiButton(options.button ?? MouseButton.Left),
       },
     ]);
+  }
+
+  override async compoundAction(
+    callback: (mouse: MouseAction) => void,
+  ): Promise<void> {
+    await this.#page.compoundAction(input => {
+      return callback(input.mouse);
+    });
   }
 
   override async click(
@@ -641,18 +678,10 @@ export class BidiMouse extends Mouse {
       });
     }
     actions.push(pointerUpAction);
-    await this.#state.withTransaction(updateState => {
-      if (isViewportOrigin(options.origin)) {
-        updateState({position: to});
-      }
-      return this.#page.mainFrame().browsingContext.performActions([
-        {
-          type: SourceActionsType.Pointer,
-          id: InputId.Mouse,
-          actions,
-        },
-      ]);
-    });
+    await this.#performPointerActions(
+      actions,
+      isViewportOrigin(options.origin) ? to : undefined,
+    );
   }
 
   override async wheel(

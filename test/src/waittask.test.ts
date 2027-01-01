@@ -60,6 +60,32 @@ describe('waittask specs', function () {
       });
     }
 
+    for (const polling of ['raf', 'mutation', 10] as const) {
+      it(`should reject when a later ${polling} predicate throws`, async () => {
+        const {page} = await getTestState();
+        await page.evaluate(() => {
+          (globalThis as any).__pollCalls = 0;
+        });
+        const task = page.waitForFunction(
+          polling => {
+            const calls = ++(globalThis as any).__pollCalls;
+            if (calls === 1) {
+              if (polling === 'mutation') {
+                setTimeout(() => {
+                  document.body.append(document.createElement('div'));
+                }, 0);
+              }
+              return false;
+            }
+            throw new Error('later predicate failed');
+          },
+          {polling, timeout: 1000},
+          polling,
+        );
+        await expect(task).rejects.toThrow('later predicate failed');
+      });
+    }
+
     it('should accept a string', async () => {
       const {page} = await getTestState();
 

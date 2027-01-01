@@ -33,7 +33,7 @@ await page.mouse.up();
 
 **Note**: The mouse events trigger synthetic `MouseEvent`s. This means that it does not fully replicate the functionality of what a normal user would be able to do with their mouse.
 
-For example, dragging and selecting text is not possible using `page.mouse`. Instead, you can use the [\`DocumentOrShadowRoot.getSelection()\`](https://developer.mozilla.org/en-US/docs/Web/API/DocumentOrShadowRoot/getSelection) functionality implemented in the platform.
+To select a specific range programmatically, use [\`DocumentOrShadowRoot.getSelection()\`](https://developer.mozilla.org/en-US/docs/Web/API/DocumentOrShadowRoot/getSelection).
 
 ## Example 2
 
@@ -99,6 +99,21 @@ Description
 </td><td>
 
 Shortcut for `mouse.move`, `mouse.down` and `mouse.up`.
+
+</td></tr>
+<tr><td>
+
+<span id="compoundaction">[compoundAction(callback)](./puppeteer.mouse.compoundaction.md)</span>
+
+</td><td>
+
+</td><td>
+
+Sends a sequence of pointer actions as a single WebDriver BiDi command.
+
+**Remarks:**
+
+Use [Page.compoundAction()](./puppeteer.page.compoundaction.md) to combine pointer, keyboard, wheel, and touch sources. This method is a compatibility wrapper for mouse-only actions. The callback must be synchronous; actions are sent after it returns. Buttons pressed at the end of the sequence stay pressed for later mouse calls.
 
 </td></tr>
 <tr><td>
