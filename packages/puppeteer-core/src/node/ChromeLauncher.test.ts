@@ -83,6 +83,79 @@ describe('ChromeLauncher', () => {
     expect(disabledFeatures).not.toContain('Translate');
   });
 
+  describe('merging feature flags', () => {
+    const getMergedFeatures = (args: string[]) => {
+      const launcher = new ChromeLauncher({} as any, () => {
+        return undefined;
+      });
+      const result = launcher.defaultArgs({args});
+      return {
+        enabled: getFeatures('--enable-features', result),
+        disabled: getFeatures('--disable-features', result),
+      };
+    };
+
+    it('lets user enabled features override default disabled features', () => {
+      const {enabled, disabled} = getMergedFeatures([
+        '--enable-features=Translate:param/val,AcceptCHFrame<Trial,MediaRouter.Group:mode/test',
+      ]);
+      expect(disabled).not.toContain('Translate');
+      expect(disabled).not.toContain('AcceptCHFrame');
+      expect(disabled).not.toContain('MediaRouter');
+      expect(disabled).toContain('OptimizationHints');
+      expect(enabled).toEqual([
+        'PdfOopif',
+        'Translate:param/val',
+        'AcceptCHFrame<Trial',
+        'MediaRouter.Group:mode/test',
+      ]);
+    });
+
+    for (const feature of ['PdfOopif', 'PdfOopif<PdfTrial']) {
+      it(`lets user disabled ${feature} override the default enabled feature`, () => {
+        const {enabled, disabled} = getMergedFeatures([
+          `--disable-features=${feature}`,
+        ]);
+        expect(enabled).not.toContain('PdfOopif');
+        expect(disabled).toContain(feature);
+      });
+    }
+
+    it('lets user enabled features override user disabled features', () => {
+      const {enabled, disabled} = getMergedFeatures([
+        '--disable-features=Foo,Bar<Trial,Baz',
+        '--enable-features=Foo:param/val,Bar',
+      ]);
+      expect(enabled).toEqual(['PdfOopif', 'Foo:param/val', 'Bar']);
+      expect(disabled).not.toContain('Foo');
+      expect(disabled).not.toContain('Bar<Trial');
+      expect(disabled).toContain('Baz');
+    });
+
+    it('disables AutofillAiWalletPrivatePasses on Windows only', () => {
+      const originalPlatform = Object.getOwnPropertyDescriptor(
+        process,
+        'platform',
+      )!;
+      const getDisabledFeatures = (platform: NodeJS.Platform) => {
+        Object.defineProperty(process, 'platform', {
+          ...originalPlatform,
+          value: platform,
+        });
+        return getMergedFeatures([]).disabled;
+      };
+
+      try {
+        const feature = 'AutofillAiWalletPrivatePasses';
+        expect(getDisabledFeatures('win32')).toContain(feature);
+        expect(getDisabledFeatures('linux')).not.toContain(feature);
+        expect(getDisabledFeatures('darwin')).not.toContain(feature);
+      } finally {
+        Object.defineProperty(process, 'platform', originalPlatform);
+      }
+    });
+  });
+
   it('does not mutate options.args and returns the same result on repeated calls', () => {
     const launcher = new ChromeLauncher({} as any, () => {
       return undefined;
