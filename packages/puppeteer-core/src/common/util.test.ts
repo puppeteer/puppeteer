@@ -213,6 +213,29 @@ describe('util', () => {
       ).toBeCloseTo(1, 12);
     });
 
+    it('ignores whitespace around values with units', () => {
+      const options = {
+        width: '210mm',
+        height: '11in',
+        margin: {top: '12mm', left: '1cm', bottom: '72pt', right: '96px'},
+      };
+      expect(
+        parsePDFOptions({
+          width: '210mm ',
+          height: ' 11in\t',
+          margin: {
+            top: '12mm\r\n',
+            left: '1cm\n',
+            bottom: '72pt  ',
+            right: '96px ',
+          },
+        }),
+      ).toEqual(parsePDFOptions(options));
+      expect(() => {
+        return parsePDFOptions({width: ' 10invalid '});
+      }).toThrow('Failed to parse parameter value:  10invalid ');
+    });
+
     it('supports paper formats and enables tagged when outline is true', () => {
       const parsed = parsePDFOptions({
         format: 'a4',

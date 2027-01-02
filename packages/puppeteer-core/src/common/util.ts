@@ -479,7 +479,7 @@ function convertPrintParameterToInches(
     // Treat numbers as pixel values to be aligned with phantom's paperSize.
     pixels = parameter;
   } else if (isString(parameter)) {
-    const text = parameter;
+    const text = parameter.trim();
     let unit = text.substring(text.length - 2).toLowerCase();
     let valueText = '';
     if (unit in unitToPixels) {
@@ -491,7 +491,7 @@ function convertPrintParameterToInches(
       valueText = text;
     }
     const value = Number(valueText);
-    assert(!isNaN(value), 'Failed to parse parameter value: ' + text);
+    assert(!isNaN(value), 'Failed to parse parameter value: ' + parameter);
     pixels = value * unitToPixels[unit as keyof typeof unitToPixels];
   } else {
     throw new Error(
