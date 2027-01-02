@@ -3090,7 +3090,19 @@ export abstract class Page extends EventEmitter<PageEvents> {
         throw new Error("'clip' and 'fullPage' are mutually exclusive");
       }
 
-      options.clip = roundRectangle(normalizeRectangle(options.clip));
+      const clip = normalizeRectangle(options.clip);
+      options.clip = roundRectangle(clip);
+      // Both edges of a thin clip can round to the same value, which leaves
+      // nothing to capture. Depending on the device scale, browsers paint thin
+      // boxes before or after that edge, so include the pixels on both sides.
+      if (options.clip.width === 0) {
+        options.clip.width = options.clip.x + 1 - Math.floor(clip.x);
+        options.clip.x = Math.floor(clip.x);
+      }
+      if (options.clip.height === 0) {
+        options.clip.height = options.clip.y + 1 - Math.floor(clip.y);
+        options.clip.y = Math.floor(clip.y);
+      }
     } else {
       if (options.fullPage) {
         // If `captureBeyondViewport` is `false`, then we set the viewport to
