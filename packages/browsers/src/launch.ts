@@ -24,6 +24,12 @@ import {debug, DEBUG_PREFIXES, type Logger} from './debug.js';
 import {detectBrowserPlatform} from './detectPlatform.js';
 
 /**
+ * The longest delay supported by `setTimeout` (about 24.8 days). A longer one,
+ * such as `Infinity`, fires almost immediately.
+ */
+const MAX_TIMER_DELAY = 2 ** 31 - 1;
+
+/**
  * @public
  */
 export interface ComputeExecutablePathOptions {
@@ -585,7 +591,9 @@ export class Process {
       this.#browserProcess.on('exit', onClose);
       this.#browserProcess.on('error', onClose);
       const timeoutId =
-        timeout > 0 ? setTimeout(onTimeout, timeout) : undefined;
+        timeout > 0
+          ? setTimeout(onTimeout, Math.min(timeout, MAX_TIMER_DELAY))
+          : undefined;
 
       this.#lineEmitter.on('line', onLine);
       const cleanup = (): void => {

@@ -11,6 +11,7 @@ import type {Poller} from '../injected/Poller.js';
 import {Deferred} from '../util/Deferred.js';
 import {isErrorLike} from '../util/ErrorLike.js';
 import {stringifyFunction} from '../util/Function.js';
+import {MAX_TIMER_DELAY} from '../util/timers.js';
 
 import {TimeoutError} from './Errors.js';
 import {LazyArg} from './LazyArg.js';
@@ -82,9 +83,12 @@ export class WaitTask<T = unknown> {
       this.#timeoutError = new TimeoutError(
         `Waiting failed: ${options.timeout}ms exceeded`,
       );
-      this.#timeout = setTimeout(() => {
-        void this.terminate(this.#timeoutError);
-      }, options.timeout);
+      this.#timeout = setTimeout(
+        () => {
+          void this.terminate(this.#timeoutError);
+        },
+        Math.min(options.timeout, MAX_TIMER_DELAY),
+      );
     }
 
     void this.rerun();
