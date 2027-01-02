@@ -748,20 +748,38 @@ export abstract class ElementHandle<
   async #clickablePoint(
     offset: Offset | undefined,
     checkCovered: boolean,
-  ): Promise<Point & {coveredBy: string | null}> {
-    const box = await this.#clickableBox(offset, checkCovered);
-    const {coveredBy} = box;
-    if (offset !== undefined) {
-      return {
-        x: box.x + offset.x,
-        y: box.y + offset.y,
-        coveredBy,
-      };
+  ): Promise<
+    Point & {
+      coveredBy: string | null;
+      isOutsideViewport: boolean;
+      pointInFrame: Point;
+      visibleBox: BoundingBox;
     }
+  > {
+    const {coveredBy, elementBox, rect, ...visibleBox} =
+      await this.#clickableBox(offset, checkCovered);
+    const center = {x: visibleBox.width / 2, y: visibleBox.height / 2};
+    const {x, y} = offset ?? center;
+    const {x: left, y: top} = offset ? elementBox : visibleBox;
+    const point = {x: left + x, y: top + y};
+    const isInside = (box: BoundingBox) => {
+      return (
+        point.x >= box.x &&
+        point.x < box.x + box.width &&
+        point.y >= box.y &&
+        point.y < box.y + box.height
+      );
+    };
     return {
-      x: box.x + box.width / 2,
-      y: box.y + box.height / 2,
+      ...point,
       coveredBy,
+      isOutsideViewport: isInside(elementBox) && !isInside(visibleBox),
+      // The frame can be scaled.
+      pointInFrame: {
+        x: rect.x + (x * rect.width) / elementBox.width,
+        y: rect.y + (y * rect.height) / elementBox.height,
+      },
+      visibleBox,
     };
   }
 
@@ -781,6 +799,8 @@ export abstract class ElementHandle<
   /**
    * This method scrolls element into view if needed, and then
    * uses {@link Page.mouse} to click in the center of the element.
+   * With {@link ClickOptions.offset | `options.offset`}, that point of the
+   * element is scrolled into view and clicked instead.
    * If the element is detached from DOM, the method throws an error.
    * If another element covers the click point, the element is scrolled to the
    * center of the viewport, and the method throws an
@@ -797,11 +817,9 @@ export abstract class ElementHandle<
   ): Promise<void> {
     const checkCovered = options.checkCoverage !== false;
     await this.scrollIntoViewIfNeeded();
-    let {x, y, coveredBy} = await this.#clickablePoint(
-      options.offset,
-      checkCovered,
-    );
-    if (coveredBy) {
+    const {offset} = options;
+    let point = await this.#clickablePoint(offset, checkCovered);
+    if (point.coveredBy) {
       // Scroll the element to the center of the viewport. scrollIntoView()
       // cannot be used here: on CDP it calls DOM.scrollIntoViewIfNeeded,
       // which does not scroll when the element is already in the viewport
@@ -813,15 +831,26 @@ export abstract class ElementHandle<
           behavior: 'instant',
         });
       });
-      ({x, y, coveredBy} = await this.#clickablePoint(
-        options.offset,
-        checkCovered,
-      ));
-      if (coveredBy) {
-        throw new ElementCoveredError(
-          `Node is covered by ${coveredBy} at the click point`,
-        );
-      }
+      point = await this.#clickablePoint(offset, checkCovered);
+    }
+    if (offset && (point.coveredBy || point.isOutsideViewport)) {
+      // The element can be larger than the viewport or its scroll container.
+      await this.#scrollPointIntoView(point.pointInFrame);
+      point = await this.#clickablePoint(offset, checkCovered);
+    }
+    const {coveredBy, isOutsideViewport, visibleBox} = point;
+    let {x, y} = point;
+    if (coveredBy) {
+      throw new ElementCoveredError(
+        `Node is covered by ${coveredBy} at the click point`,
+      );
+    }
+    if (isOutsideViewport) {
+      // The point cannot be scrolled into view, for example, if the left or top
+      // edge of a fixed element is outside of the viewport. Click the visible
+      // part of the element then.
+      x = Math.max(x, visibleBox.x);
+      y = Math.max(y, visibleBox.y);
     }
     try {
       await this.frame.page().mouse.click(x, y, options);
@@ -1228,7 +1257,14 @@ export abstract class ElementHandle<
   async #clickableBox(
     offset: Offset | undefined,
     checkCovered: boolean,
-  ): Promise<BoundingBox & {coveredBy: string | null}> {
+  ): Promise<
+    BoundingBox & {
+      coveredBy: string | null;
+      // The whole element, relative to the main frame and to its own frame.
+      elementBox: BoundingBox;
+      rect: BoundingBox;
+    }
+  > {
     const notClickable = (reason: string) => {
       return new Error(
         `Node is either not clickable or not an Element: ${reason}`,
@@ -1297,6 +1333,8 @@ export abstract class ElementHandle<
           width: number;
           height: number;
           coveredBy: string | null;
+          elementBox: {x: number; y: number; width: number; height: number};
+          rect: {x: number; y: number; width: number; height: number};
         }> = [];
         for (const rect of rects) {
           // Clip the rect to the viewport of the frame of the element. The
@@ -1317,19 +1355,31 @@ export abstract class ElementHandle<
             width,
             height,
             coveredBy: null,
+            elementBox: rect.toJSON(),
+            rect: rect.toJSON(),
           };
           boxes.push(box);
           if (!checkCovered || width < 1 || height < 1) {
             continue;
           }
+          const point = offset
+            ? {x: rect.x + offset.x, y: rect.y + offset.y}
+            : {x: x + width / 2, y: y + height / 2};
+          if (
+            point.x >= rect.left &&
+            point.x < rect.right &&
+            point.y >= rect.top &&
+            point.y < rect.bottom
+          ) {
+            // click() stays on the visible part of the element, too.
+            point.x = Math.max(point.x, x);
+            point.y = Math.max(point.y, y);
+          }
           // elementFromPoint is only defined on Document and ShadowRoot. For
           // other roots the covered check cannot run.
           const topElement =
             root instanceof Document || root instanceof ShadowRoot
-              ? root.elementFromPoint(
-                  offset ? x + offset.x : x + width / 2,
-                  offset ? y + offset.y : y + height / 2,
-                )
+              ? root.elementFromPoint(point.x, point.y)
               : null;
           if (!topElement || isFlatTreeAncestor(element, topElement)) {
             continue;
@@ -1385,7 +1435,9 @@ export abstract class ElementHandle<
       if (!parentBox) {
         throw notClickable('a frame element has no layout box');
       }
-      for (const box of boxes) {
+      for (const box of boxes.flatMap(box => {
+        return [box, box.elementBox];
+      })) {
         box.x = parentBox.left + box.x * parentBox.scaleX;
         box.y = parentBox.top + box.y * parentBox.scaleY;
         box.width *= parentBox.scaleX;
@@ -1408,6 +1460,8 @@ export abstract class ElementHandle<
       height: box.height,
       width: box.width,
       coveredBy: box.coveredBy,
+      elementBox: box.elementBox,
+      rect: box.rect,
     };
   }
 
@@ -1774,6 +1828,74 @@ export abstract class ElementHandle<
         behavior: 'instant',
       });
     });
+  }
+
+  /**
+   * Scrolls a point of the element to the center of the viewport. Unlike
+   * {@link ElementHandle.scrollIntoView}, it works for elements that are larger
+   * than the viewport. The point is relative to the viewport of the frame.
+   */
+  async #scrollPointIntoView(
+    this: ElementHandle<Element>,
+    point: Point,
+  ): Promise<void> {
+    const {x, y} = await this.evaluate((element, point) => {
+      const start = element.getBoundingClientRect();
+      const getPosition = () => {
+        const rect = element.getBoundingClientRect();
+        return {
+          x: point.x + rect.x - start.x,
+          y: point.y + rect.y - start.y,
+        };
+      };
+      let current: Element | null = element;
+      while (current) {
+        const isRoot = current === document.documentElement;
+        // Does nothing if the ancestor is not scrollable.
+        if (isRoot || current !== element) {
+          // In quirks mode, the body scrolls the viewport.
+          const scroller = isRoot
+            ? (document.scrollingElement ?? current)
+            : current;
+          const {x, y} = getPosition();
+          const box = isRoot ? new DOMRect() : scroller.getBoundingClientRect();
+          const {offsetWidth, offsetHeight} = scroller as HTMLElement;
+          const scaleX = box.width / offsetWidth || 1;
+          const scaleY = box.height / offsetHeight || 1;
+          scroller.scrollBy({
+            left:
+              (x - box.x) / scaleX -
+              scroller.clientLeft -
+              scroller.clientWidth / 2,
+            top:
+              (y - box.y) / scaleY -
+              scroller.clientTop -
+              scroller.clientHeight / 2,
+            behavior: 'instant',
+          });
+        }
+        // Scrolling the ancestors of a fixed element does not move it.
+        if (getComputedStyle(current).position === 'fixed') {
+          break;
+        }
+        current =
+          current.assignedSlot ??
+          current.parentElement ??
+          (current.getRootNode() as ShadowRoot).host ??
+          null;
+      }
+      return getPosition();
+    }, point);
+    using frameElement = await this.frame.frameElement();
+    const box = frameElement && (await frameElement.#getFrameOwnerBox());
+    if (box) {
+      await frameElement.#scrollPointIntoView({
+        x: box.left + x * box.scaleX,
+        y: box.top + y * box.scaleY,
+      });
+    }
+    // Wait until the new scroll position is rendered.
+    await this.isIntersectingViewport();
   }
 
   /**

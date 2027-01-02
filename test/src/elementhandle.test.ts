@@ -920,6 +920,27 @@ describe('ElementHandle specs', function () {
       });
     });
 
+    it('should measure the offset from the element if it is partly scrolled out', async () => {
+      const {page} = await getTestState();
+
+      await page.setContent(html`
+        <style>
+          body {
+            margin: 0;
+          }
+        </style>
+        <div style="width: 3000px; height: 3000px"></div>
+      `);
+      await page.evaluate(() => {
+        window.scrollTo(200, 300);
+      });
+      using divHandle = (await page.$('div'))!;
+      expect(await divHandle.clickablePoint({x: 210, y: 320})).toEqual({
+        x: 10,
+        y: 20,
+      });
+    });
+
     it('should work for scaled iframes', async () => {
       const {page} = await getTestState();
       const srcdoc =
@@ -959,6 +980,10 @@ describe('ElementHandle specs', function () {
       expect(await scaled.clickablePoint()).toEqual({
         x: (5 + 10 + 40 + 10) * 1.5, // (border + padding + left + half width) * scale
         y: (5 + 10 + 50 + 10) * 1.5,
+      });
+      expect(await scaled.clickablePoint({x: 4, y: 6})).toEqual({
+        x: (5 + 10 + 40) * 1.5 + 4, // (border + padding + left) * scale + offset
+        y: (5 + 10 + 50) * 1.5 + 6,
       });
     });
   });
