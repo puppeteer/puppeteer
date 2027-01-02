@@ -1422,4 +1422,135 @@ describe('CdpTarget', function () {
       expect(targetIds(h.browser.targets())).not.toContain('sw-1');
     });
   });
+
+  describe('page initialization failure', () => {
+    it('should retry page() after page initialization fails', async () => {
+      const h = createHarness();
+      await h.attach();
+      h.attachTab('main');
+      await h.flush();
+
+      let shouldFail = true;
+      h.transport.errorFor = msg => {
+        if (
+          msg.method === 'Network.enable' &&
+          msg.sessionId === 'session-page-main' &&
+          shouldFail
+        ) {
+          shouldFail = false;
+          return 'Network.enable timed out';
+        }
+        return undefined;
+      };
+
+      const pageTarget = findTarget(h, 'page-main');
+      await expect(pageTarget.page()).rejects.toThrow(
+        'Network.enable timed out',
+      );
+
+      const page = await pageTarget.page();
+      expect(page).toBeTruthy();
+      expect(page!.isClosed()).toBe(false);
+      expect(await pageTarget.asPage()).toBe(page);
+    });
+
+    it('should retry asPage() after page initialization fails', async () => {
+      const h = createHarness();
+      await h.attach();
+      h.attachTab('main');
+      await h.flush();
+
+      let shouldFail = true;
+      h.transport.errorFor = msg => {
+        if (
+          msg.method === 'Network.enable' &&
+          msg.sessionId === 'session-page-main' &&
+          shouldFail
+        ) {
+          shouldFail = false;
+          return 'Network.enable timed out';
+        }
+        return undefined;
+      };
+
+      const pageTarget = findTarget(h, 'page-main');
+      await expect(pageTarget.asPage()).rejects.toThrow(
+        'Network.enable timed out',
+      );
+
+      const page = await pageTarget.asPage();
+      expect(page).toBeTruthy();
+      expect(page.isClosed()).toBe(false);
+      expect(await pageTarget.page()).toBe(page);
+    });
+
+    it('should not emit duplicate browser or context network events after retry', async () => {
+      const h = createHarness();
+      await h.attach();
+      h.attachTab('main');
+      await h.flush();
+
+      let shouldFail = true;
+      h.transport.errorFor = msg => {
+        if (
+          msg.method === 'Network.enable' &&
+          msg.sessionId === 'session-page-main' &&
+          shouldFail
+        ) {
+          shouldFail = false;
+          return 'Network.enable timed out';
+        }
+        return undefined;
+      };
+
+      const pageTarget = findTarget(h, 'page-main');
+      const session = (pageTarget as CdpTarget)._session()!;
+      const initialListenerCount = session.listenerCount('Page.frameAttached');
+      await expect(pageTarget.page()).rejects.toThrow(
+        'Network.enable timed out',
+      );
+      expect(session.listenerCount('Page.frameAttached')).toBe(
+        initialListenerCount,
+      );
+      expect(session.listenerCount('Network.requestWillBeSent')).toBe(0);
+      expect(session.listenerCount('WebMCP.toolsAdded')).toBe(0);
+      await pageTarget.page();
+
+      const browserRequests: string[] = [];
+      const contextRequests: string[] = [];
+      h.browser.on('request', req => {
+        browserRequests.push(req.url());
+      });
+      h.browser.defaultBrowserContext().on('request', req => {
+        contextRequests.push(req.url());
+      });
+
+      h.transport.onmessage?.(
+        JSON.stringify({
+          sessionId: 'session-page-main',
+          method: 'Network.requestWillBeSent',
+          params: {
+            requestId: 'req-1',
+            loaderId: 'loader-1',
+            documentURL: 'https://example.com/',
+            request: {
+              url: 'https://example.com/data',
+              method: 'GET',
+              headers: {},
+              initialPriority: 'High',
+              referrerPolicy: 'no-referrer',
+            },
+            timestamp: 1,
+            wallTime: 1,
+            initiator: {type: 'other'},
+            frameId: 'main-frame',
+          },
+        }),
+      );
+      await h.flush();
+
+      expect(browserRequests).toEqual(['https://example.com/data']);
+      expect(contextRequests).toEqual(['https://example.com/data']);
+    });
+  });
 });

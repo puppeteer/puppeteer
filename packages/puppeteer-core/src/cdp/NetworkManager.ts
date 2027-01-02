@@ -180,6 +180,13 @@ export class NetworkManager extends EventEmitter<NetworkManagerEvents> {
     }
   }
 
+  dispose(): void {
+    for (const subscriptions of this.#clients.values()) {
+      subscriptions.dispose();
+    }
+    this.#clients.clear();
+  }
+
   async #removeClient(client: CDPSession) {
     this.#clients.get(client)?.dispose();
     this.#clients.delete(client);

@@ -74,7 +74,7 @@ import {environment} from '../environment.js';
 import type {Realm} from '../index-browser.js';
 import {assert} from '../util/assert.js';
 import {Deferred} from '../util/Deferred.js';
-import {AsyncDisposableStack} from '../util/disposable.js';
+import {AsyncDisposableStack, DisposableStack} from '../util/disposable.js';
 import {isErrorLike} from '../util/ErrorLike.js';
 
 import {Binding} from './Binding.js';
@@ -135,20 +135,24 @@ export class CdpPage extends Page {
     logger: Logger,
   ): Promise<CdpPage> {
     const page = new CdpPage(client, target, logger);
-    await page.#initialize();
-    if (defaultViewport) {
-      try {
-        await page.setViewport(defaultViewport);
-      } catch (err) {
-        if (isErrorLike(err) && isTargetClosedError(err)) {
-          page.logger?.(DEBUG_PREFIXES.error)?.(err);
-        } else {
-          // The page cannot be used. Remove it so that the tab target does
-          // not give it to other targets.
-          page.#tabTarget._removeTabPage(page);
-          throw err;
+    try {
+      await page.#initialize();
+      if (defaultViewport) {
+        try {
+          await page.setViewport(defaultViewport);
+        } catch (err) {
+          if (isErrorLike(err) && isTargetClosedError(err)) {
+            page.logger?.(DEBUG_PREFIXES.error)?.(err);
+          } else {
+            throw err;
+          }
         }
       }
+    } catch (err) {
+      // The page cannot be used. Remove it so that the tab target does
+      // not give it to other targets, and clean up its listeners.
+      page.#markClosed();
+      throw err;
     }
     return page;
   }
@@ -177,6 +181,8 @@ export class CdpPage extends Page {
   #sessionCloseDeferred = Deferred.create<never, TargetCloseError>();
   #serviceWorkerBypassed = false;
   #userDragInterceptionEnabled = false;
+  #subscriptions = new DisposableStack();
+  #primaryTargetSubscriptions?: DisposableStack;
 
   constructor(client: CdpCDPSession, target: CdpTarget, logger: Logger) {
     super(logger);
@@ -212,7 +218,9 @@ export class CdpPage extends Page {
       this.#primaryTargetClient.connection(),
     );
 
-    const frameManagerEmitter = new EventEmitter(this.#frameManager);
+    const frameManagerEmitter = this.#subscriptions.use(
+      new EventEmitter(this.#frameManager),
+    );
     frameManagerEmitter.on(FrameManagerEvent.FrameAttached, frame => {
       this.emit(PageEvent.FrameAttached, frame);
     });
@@ -247,8 +255,8 @@ export class CdpPage extends Page {
       },
     );
 
-    const networkManagerEmitter = new EventEmitter(
-      this.#frameManager.networkManager,
+    const networkManagerEmitter = this.#subscriptions.use(
+      new EventEmitter(this.#frameManager.networkManager),
     );
     networkManagerEmitter.on(NetworkManagerEvent.Request, request => {
       this.emit(PageEvent.Request, request);
@@ -282,22 +290,28 @@ export class CdpPage extends Page {
       this.browser().emit(BrowserEvent.RequestFinished, request);
     });
 
-    this.#tabTargetClient.on(
+    const tabTargetClientEmitter = this.#subscriptions.use(
+      new EventEmitter(this.#tabTargetClient),
+    );
+    tabTargetClientEmitter.on(
       CDPSessionEvent.Swapped,
       this.#onActivation.bind(this),
     );
 
-    this.#tabTargetClient.on(
+    tabTargetClientEmitter.on(
       CDPSessionEvent.Ready,
       this.#onSecondaryTarget.bind(this),
     );
 
-    this.#targetManager.on(
+    const targetManagerEmitter = this.#subscriptions.use(
+      new EventEmitter(this.#targetManager),
+    );
+    targetManagerEmitter.on(
       TargetManagerEvent.TargetGone,
       this.#onDetachedFromTarget,
     );
 
-    this.#targetManager.on(
+    targetManagerEmitter.on(
       TargetManagerEvent.TargetChanged,
       this.#onTargetChanged,
     );
@@ -320,14 +334,11 @@ export class CdpPage extends Page {
     if (this.#closed) {
       return;
     }
-    this.#targetManager.off(
-      TargetManagerEvent.TargetGone,
-      this.#onDetachedFromTarget,
-    );
-    this.#targetManager.off(
-      TargetManagerEvent.TargetChanged,
-      this.#onTargetChanged,
-    );
+    this.#subscriptions.dispose();
+    this.#primaryTargetSubscriptions?.dispose();
+    this.#frameManager.dispose();
+    this.#frameManager.networkManager.dispose();
+    this.#webmcp.dispose();
     this.#tabTarget._removeTabPage(this);
 
     this.#closed = true;
@@ -419,7 +430,11 @@ export class CdpPage extends Page {
    * during a navigation to a prerended page.
    */
   #setupPrimaryTargetListeners() {
-    const clientEmitter = new EventEmitter(this.#primaryTargetClient);
+    this.#primaryTargetSubscriptions?.dispose();
+    this.#primaryTargetSubscriptions = new DisposableStack();
+    const clientEmitter = this.#primaryTargetSubscriptions.use(
+      new EventEmitter(this.#primaryTargetClient),
+    );
     clientEmitter.on(CDPSessionEvent.Ready, this.#onAttachedToTarget);
     clientEmitter.on(CDPSessionEvent.Disconnected, () => {
       this.#sessionCloseDeferred.reject(new TargetCloseError('Target closed'));
@@ -518,9 +533,6 @@ export class CdpPage extends Page {
       if (isErrorLike(err) && isTargetClosedError(err)) {
         this.logger?.(DEBUG_PREFIXES.error)?.(err);
       } else {
-        // The page cannot be used. Remove it so that the tab target does not
-        // give it to other targets.
-        this.#tabTarget._removeTabPage(this);
         throw err;
       }
     }
