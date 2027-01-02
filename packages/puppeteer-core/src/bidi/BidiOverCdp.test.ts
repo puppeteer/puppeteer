@@ -266,6 +266,39 @@ describe('connectBidiOverCdp', () => {
       cdp.dispose();
     });
 
+    it('logs errors of `once` handlers and removes them', async () => {
+      const {cdp, errors, browserClient, receive} = await setup();
+      const unhandled: unknown[] = [];
+      const onUnhandledRejection = (error: unknown) => {
+        unhandled.push(error);
+      };
+      process.on('unhandledRejection', onUnhandledRejection);
+      try {
+        const syncError = new Error('sync');
+        const asyncError = new Error('async');
+        browserClient.once('Target.targetCreated', () => {
+          throw syncError;
+        });
+        browserClient.once('Target.targetCreated', async () => {
+          throw asyncError;
+        });
+
+        const message = {method: 'Target.targetCreated', params: {}};
+        await receive(message);
+        await receive(message);
+        await new Promise(resolve => {
+          setImmediate(resolve);
+        });
+
+        expect(errors).toHaveLength(2);
+        expect(new Set(errors)).toEqual(new Set([syncError, asyncError]));
+        expect(unhandled).toEqual([]);
+      } finally {
+        process.off('unhandledRejection', onUnhandledRejection);
+        cdp.dispose();
+      }
+    });
+
     it('run synchronously and receive all arguments', async () => {
       const {cdp, browserClient, receive} = await setup();
       const calls: unknown[][] = [];

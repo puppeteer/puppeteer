@@ -234,6 +234,10 @@ class CDPClientAdapter<T extends CDPSession | CdpConnection>
     return super.on(type, this.#guard(handler));
   }
 
+  override once(type: any, handler: (...args: any[]) => unknown): this {
+    return super.once(type, this.#guard(handler)) as this;
+  }
+
   override off(type: any, handler: (...args: any[]) => unknown): this {
     return super.off(type, this.#guard(handler)) as this;
   }
