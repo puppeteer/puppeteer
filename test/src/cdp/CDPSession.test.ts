@@ -182,6 +182,33 @@ describe('Target.createCDPSession', function () {
     );
   });
 
+  it('should reject commands when the page crashes', async () => {
+    const {page, server} = await getTestState();
+    await page.goto(server.EMPTY_PAGE);
+    const client = await page.createCDPSession();
+
+    const evaluation = expect(
+      page.evaluate(() => {
+        return new Promise(() => {});
+      }),
+    ).rejects.toThrow('Target crashed');
+    await expect(client.send('Page.crash')).rejects.toThrow('Target crashed');
+    await evaluation;
+    await expect(page.title()).rejects.toThrow('Target crashed');
+    await expect(page.setViewport({width: 300, height: 300})).rejects.toThrow(
+      'Target crashed',
+    );
+
+    // A navigation brings the page back.
+    await page.goto(server.EMPTY_PAGE);
+    await page.setViewport({width: 300, height: 300});
+    expect(
+      await page.evaluate(() => {
+        return innerWidth;
+      }),
+    ).toBe(300);
+  });
+
   it('should expose the underlying connection', async () => {
     const {page} = await getTestState();
 

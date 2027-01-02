@@ -14,12 +14,48 @@ import {
 } from '../api/CDPSession.js';
 import {CallbackRegistry} from '../common/CallbackRegistry.js';
 import type {Logger} from '../common/Debug.js';
-import {TargetCloseError} from '../common/Errors.js';
+import {ProtocolError, TargetCloseError} from '../common/Errors.js';
 import {assert} from '../util/assert.js';
 import {createProtocolErrorMessage} from '../util/ErrorLike.js';
 
 import type {Connection} from './Connection.js';
 import type {CdpTarget} from './Target.js';
+
+/**
+ * Domains and commands that Puppeteer still sends when the target has crashed,
+ * e.g. to load a new document, to close the page or to save its cookies, trace
+ * or recording. Chrome does not answer most other commands until the target is
+ * navigated.
+ */
+const CRASHED_TARGET_COMMANDS = new Set([
+  'Browser',
+  'Fetch',
+  'IO',
+  'Target',
+  'Tracing',
+  'Network.deleteCookies',
+  'Network.getCookies',
+  'Network.setCookies',
+  'Page.bringToFront',
+  'Page.close',
+  'Page.getNavigationHistory',
+  'Page.navigate',
+  'Page.navigateToHistoryEntry',
+  'Page.reload',
+  // Chrome does not answer this one, but it removes the script.
+  'Page.removeScriptToEvaluateOnNewDocument',
+  // Frames can still arrive after the crash.
+  'Page.screencastFrameAck',
+  'Page.stopScreencast',
+  'Page.stopScreenRecording',
+]);
+
+function failsOnCrashedTarget(method: string): boolean {
+  return (
+    !CRASHED_TARGET_COMMANDS.has(method) &&
+    !CRASHED_TARGET_COMMANDS.has(method.split('.')[0]!)
+  );
+}
 
 /**
  * @internal
@@ -34,6 +70,7 @@ export class CdpCDPSession extends CDPSession {
   #target?: CdpTarget;
   #rawErrors = false;
   #detached = false;
+  #crashed = false;
   /**
    * @internal
    */
@@ -103,6 +140,11 @@ export class CdpCDPSession extends CDPSession {
         ),
       );
     }
+    if (this.#crashed && failsOnCrashedTarget(method)) {
+      return Promise.reject(
+        new ProtocolError(`Protocol error (${method}): Target crashed`),
+      );
+    }
     return this.#connection
       ._rawSend(this.#callbacks, method, params, this.#sessionId, options)
       .catch(error => {
@@ -144,6 +186,19 @@ export class CdpCDPSession extends CDPSession {
       }
     } else {
       assert(!object.id);
+      if (object.method === 'Inspector.targetCrashed') {
+        // Service and shared workers also report a crash when they stop. Chrome
+        // runs their waiting commands when they start again.
+        if (!this.#targetType.endsWith('worker')) {
+          this.#crashed = true;
+          this.#callbacks.rejectMatching(
+            failsOnCrashedTarget,
+            'Target crashed',
+          );
+        }
+      } else if (object.method === 'Inspector.targetReloadedAfterCrash') {
+        this.#crashed = false;
+      }
       this.emit(object.method, object.params);
     }
   }
