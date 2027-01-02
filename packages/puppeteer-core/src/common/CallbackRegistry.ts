@@ -99,6 +99,14 @@ export class CallbackRegistry {
     );
   }
 
+  rejectMatching(filter: (label: string) => boolean, message: string): void {
+    for (const callback of this.#callbacks.values()) {
+      if (filter(callback.label)) {
+        this._reject(callback, message);
+      }
+    }
+  }
+
   resolve(id: number, value: unknown): void {
     const callback = this.#callbacks.get(id);
     if (!callback) {
