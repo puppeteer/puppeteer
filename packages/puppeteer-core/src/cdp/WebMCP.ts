@@ -444,4 +444,12 @@ export class WebMCP extends EventEmitter<{
     this.#client = client;
     this.#bindListeners();
   }
+
+  /**
+   * @internal
+   */
+  dispose(): void {
+    this.#subscriptions.dispose();
+    this.#subscriptions = new DisposableStack();
+  }
 }

@@ -336,6 +336,9 @@ export class CdpPage extends Page {
     }
     this.#subscriptions.dispose();
     this.#primaryTargetSubscriptions?.dispose();
+    this.#frameManager.dispose();
+    this.#frameManager.networkManager.dispose();
+    this.#webmcp.dispose();
     this.#tabTarget._removeTabPage(this);
 
     this.#closed = true;

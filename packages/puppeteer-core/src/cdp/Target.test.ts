@@ -1501,9 +1501,16 @@ describe('CdpTarget', function () {
       };
 
       const pageTarget = findTarget(h, 'page-main');
+      const session = (pageTarget as CdpTarget)._session()!;
+      const initialListenerCount = session.listenerCount('Page.frameAttached');
       await expect(pageTarget.page()).rejects.toThrow(
         'Network.enable timed out',
       );
+      expect(session.listenerCount('Page.frameAttached')).toBe(
+        initialListenerCount,
+      );
+      expect(session.listenerCount('Network.requestWillBeSent')).toBe(0);
+      expect(session.listenerCount('WebMCP.toolsAdded')).toBe(0);
       await pageTarget.page();
 
       const browserRequests: string[] = [];

@@ -71,6 +71,7 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
 
   #frameTreeHandled?: Deferred<void>;
   #logger: Logger;
+  #subscriptions = new DisposableStack();
 
   get timeoutSettings(): TimeoutSettings {
     return this.#timeoutSettings;
@@ -102,11 +103,17 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
     this.#timeoutSettings = timeoutSettings;
     this.#logger = logger;
     this.setupEventListeners(this.#client);
-    client.once(CDPSessionEvent.Disconnected, () => {
+    const clientEmitter = this.#subscriptions.use(new EventEmitter(client));
+    clientEmitter.once(CDPSessionEvent.Disconnected, () => {
       void this.#onClientDisconnect(client).catch(error => {
         this.#logger?.(DEBUG_PREFIXES.error)?.(error);
       });
     });
+  }
+
+  dispose(): void {
+    this.#subscriptions.dispose();
+    this.#subscriptions = new DisposableStack();
   }
 
   /**
@@ -170,7 +177,8 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
       frame.updateClient(client);
     }
     this.setupEventListeners(client);
-    client.once(CDPSessionEvent.Disconnected, () => {
+    const clientEmitter = this.#subscriptions.use(new EventEmitter(client));
+    clientEmitter.once(CDPSessionEvent.Disconnected, () => {
       void this.#onClientDisconnect(client).catch(error => {
         this.#logger?.(DEBUG_PREFIXES.error)?.(error);
       });
@@ -187,20 +195,21 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
   }
 
   private setupEventListeners(session: CDPSession) {
-    session.on('Page.frameAttached', async event => {
+    const sessionEmitter = this.#subscriptions.use(new EventEmitter(session));
+    sessionEmitter.on('Page.frameAttached', async event => {
       await this.#frameTreeHandled?.valueOrThrow();
       this.#onFrameAttached(session, event.frameId, event.parentFrameId);
     });
-    session.on('Page.frameNavigated', async event => {
+    sessionEmitter.on('Page.frameNavigated', async event => {
       this.#navigatedFrames(session).add(event.frame.id);
       await this.#frameTreeHandled?.valueOrThrow();
       void this.#onFrameNavigated(session, event.frame, event.type);
     });
-    session.on('Page.navigatedWithinDocument', async event => {
+    sessionEmitter.on('Page.navigatedWithinDocument', async event => {
       await this.#frameTreeHandled?.valueOrThrow();
       this.#onFrameNavigatedWithinDocument(session, event.frameId, event.url);
     });
-    session.on(
+    sessionEmitter.on(
       'Page.frameDetached',
       async (event: Protocol.Page.FrameDetachedEvent) => {
         await this.#frameTreeHandled?.valueOrThrow();
@@ -211,23 +220,23 @@ export class FrameManager extends EventEmitter<FrameManagerEvents> {
         );
       },
     );
-    session.on('Page.frameStartedLoading', async event => {
+    sessionEmitter.on('Page.frameStartedLoading', async event => {
       await this.#frameTreeHandled?.valueOrThrow();
       this.#onFrameStartedLoading(session, event.frameId);
     });
-    session.on('Page.frameStoppedLoading', async event => {
+    sessionEmitter.on('Page.frameStoppedLoading', async event => {
       await this.#frameTreeHandled?.valueOrThrow();
       this.#onFrameStoppedLoading(session, event.frameId);
     });
-    session.on('Runtime.executionContextCreated', async event => {
+    sessionEmitter.on('Runtime.executionContextCreated', async event => {
       await this.#frameTreeHandled?.valueOrThrow();
       this.#onExecutionContextCreated(event.context, session);
     });
-    session.on('Page.lifecycleEvent', async event => {
+    sessionEmitter.on('Page.lifecycleEvent', async event => {
       await this.#frameTreeHandled?.valueOrThrow();
       this.#onLifecycleEvent(session, event);
     });
-    session.on('Audits.issueAdded', event => {
+    sessionEmitter.on('Audits.issueAdded', event => {
       this.#page.emit(PageEvent.Issue, new CdpIssue(event.issue));
     });
   }
