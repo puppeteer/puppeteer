@@ -11,7 +11,7 @@ import {join} from 'node:path';
 import expect from 'expect';
 
 import {getTestState, launch, setupTestBrowserHooks} from './mocha-utils.js';
-import {waitForFileExistence} from './utils.js';
+import {html, waitForFileExistence} from './utils.js';
 
 describe('Download', () => {
   setupTestBrowserHooks();
@@ -59,6 +59,33 @@ describe('Download', () => {
       await expect(
         waitForFileExistence(join(tempDir, 'download.txt')),
       ).rejects.toThrow();
+    });
+    it('should navigate after a download', async () => {
+      const {browser, server} = await getTestState({
+        skipContextCreation: true,
+      });
+
+      using context = await browser.createBrowserContext({
+        downloadBehavior: {
+          policy: 'allow',
+          downloadPath: tempDir,
+        },
+      });
+      server.setRoute('/attachment', (_req, res) => {
+        res.setHeader('Content-Type', 'text/plain');
+        res.setHeader('Content-Disposition', 'attachment; filename=file.txt');
+        res.end('AABBCCDD');
+      });
+      const page = await context.newPage();
+      await page.goto(server.EMPTY_PAGE);
+      await page.setContent(
+        html`<a href="${server.PREFIX}/attachment">file</a>`,
+      );
+      await page.click('a');
+      await waitForFileExistence(join(tempDir, 'file.txt'));
+      const response = await page.goto(server.EMPTY_PAGE);
+      expect(response!.ok()).toBe(true);
+      expect(page.url()).toBe(server.EMPTY_PAGE);
     });
   });
 
