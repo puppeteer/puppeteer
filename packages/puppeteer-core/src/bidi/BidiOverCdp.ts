@@ -14,7 +14,11 @@ import {
 } from '../api/CDPSession.js';
 import type {Connection as CdpConnection} from '../cdp/Connection.js';
 import type {ConnectionTransport} from '../common/ConnectionTransport.js';
-import type {DebugPrefix, Logger} from '../common/Debug.js';
+import {
+  DEBUG_PREFIXES,
+  type DebugPrefix,
+  type Logger,
+} from '../common/Debug.js';
 import {TargetCloseError} from '../common/Errors.js';
 import type {Handler} from '../common/EventEmitter.js';
 
@@ -41,7 +45,7 @@ export async function connectBidiOverCdp(
     : undefined;
 
   const transportBiDi = new NoOpTransport();
-  const cdpConnectionAdapter = new CdpConnectionAdapter(cdp);
+  const cdpConnectionAdapter = new CdpConnectionAdapter(cdp, logger);
   let bidiServer: BidiMapper.BidiServer | undefined;
   let closed = false;
   let forceClosed = false;
@@ -143,10 +147,12 @@ class CdpConnectionAdapter {
   #cdp: CdpConnection;
   #adapters = new Map<CDPSession, CDPClientAdapter<CDPSession>>();
   #browserCdpConnection: CDPClientAdapter<CdpConnection>;
+  #logger: Logger;
 
-  constructor(cdp: CdpConnection) {
+  constructor(cdp: CdpConnection, logger: Logger) {
     this.#cdp = cdp;
-    this.#browserCdpConnection = new CDPClientAdapter(cdp);
+    this.#logger = logger;
+    this.#browserCdpConnection = new CDPClientAdapter(cdp, logger);
   }
 
   browserClient(): CDPClientAdapter<CdpConnection> {
@@ -161,6 +167,7 @@ class CdpConnectionAdapter {
     if (!this.#adapters.has(session)) {
       const adapter = new CDPClientAdapter(
         session,
+        this.#logger,
         id,
         this.#browserCdpConnection,
       );
@@ -190,16 +197,23 @@ class CDPClientAdapter<T extends CDPSession | CdpConnection>
 {
   #closed = false;
   #client: T;
+  #logger: Logger;
   sessionId: string | undefined = undefined;
   #browserClient?: BidiMapper.CdpClient;
+  #guardedHandlers = new WeakMap<
+    (...args: any[]) => unknown,
+    (...args: any[]) => Promise<void>
+  >();
 
   constructor(
     client: T,
+    logger: Logger,
     sessionId?: string,
     browserClient?: BidiMapper.CdpClient,
   ) {
     super();
     this.#client = client;
+    this.#logger = logger;
     this.sessionId = sessionId;
     this.#browserClient = browserClient;
     this.#client.on('*', this.#forwardMessage as Handler<any>);
@@ -215,6 +229,38 @@ class CDPClientAdapter<T extends CDPSession | CdpConnection>
   ) => {
     this.emit(method, event);
   };
+
+  override on(type: any, handler: (...args: any[]) => unknown): this {
+    return super.on(type, this.#guard(handler));
+  }
+
+  override once(type: any, handler: (...args: any[]) => unknown): this {
+    return super.once(type, this.#guard(handler)) as this;
+  }
+
+  override off(type: any, handler: (...args: any[]) => unknown): this {
+    return super.off(type, this.#guard(handler)) as this;
+  }
+
+  /**
+   * Logs errors of a BiDi mapper event handler. The mapper runs in the user's
+   * process, where a handler that throws or rejects would otherwise cause an
+   * unhandled rejection and terminate Node.js.
+   */
+  #guard(handler: (...args: any[]) => unknown) {
+    let guarded = this.#guardedHandlers.get(handler);
+    if (!guarded) {
+      guarded = async (...args) => {
+        try {
+          await handler(...args);
+        } catch (error) {
+          this.#logger?.(DEBUG_PREFIXES.error)?.(error);
+        }
+      };
+      this.#guardedHandlers.set(handler, guarded);
+    }
+    return guarded;
+  }
 
   async sendCommand<T extends keyof ProtocolMapping.Commands>(
     method: T,
