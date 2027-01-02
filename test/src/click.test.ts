@@ -6,6 +6,7 @@
 
 import expect from 'expect';
 import {ElementCoveredError, KnownDevices} from 'puppeteer';
+import type {Frame} from 'puppeteer-core/internal/api/Frame.js';
 
 import {getTestState, setupTestBrowserHooks} from './mocha-utils.js';
 import {attachFrame, html, htmlRaw, waitEvent} from './utils.js';
@@ -686,6 +687,296 @@ describe('Page.click', function () {
     expect(error.message).toBe(
       'Node is covered by <div#overlay> at the click point',
     );
+  });
+  describe('with an offset in an element that is larger than the viewport', () => {
+    const offsets = [
+      {x: 1500, y: 1400},
+      {x: 50, y: 60},
+      {x: 2950, y: 2940},
+    ];
+    const canvas = `
+      <style>
+        html {
+          scroll-behavior: smooth;
+        }
+        body {
+          margin: 0;
+        }
+      </style>
+      <canvas
+        width="3000"
+        height="3000"
+        style="display: block"
+      ></canvas>
+      <script>
+        window.clicks = [];
+        document.querySelector('canvas').addEventListener('click', event => {
+          window.clicks.push({x: event.offsetX, y: event.offsetY});
+        });
+      </script>
+    `;
+    const getClicks = async (frame: Frame) => {
+      return await frame.evaluate(() => {
+        return (globalThis as any).clicks;
+      });
+    };
+
+    it('should click the offset', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 800, height: 600});
+      for (const checkCoverage of [true, false]) {
+        await page.setContent(html`${canvas}`);
+        for (const offset of offsets) {
+          await page.click('canvas', {offset, checkCoverage});
+        }
+        expect(await getClicks(page.mainFrame())).toEqual(offsets);
+      }
+    });
+
+    it('should click the offset in the root element', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 800, height: 600});
+      const offset = {x: 50, y: 2000};
+      await page.setContent(html`${canvas}`);
+      await page.click('html', {offset});
+      expect(await getClicks(page.mainFrame())).toEqual([offset]);
+
+      await page.setContent(htmlRaw`${canvas}`);
+      await page.click('html', {offset});
+      expect(await getClicks(page.mainFrame())).toEqual([offset]);
+    });
+
+    it('should click a link that has more lines than the viewport', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 800, height: 600});
+      await page.setContent(html`
+        <style>
+          body {
+            margin: 0;
+            font: 16px/20px monospace;
+          }
+        </style>
+        <a>${'line<br />'.repeat(300)}</a>
+      `);
+      await page.$eval('a', link => {
+        (globalThis as any).clicks = [];
+        link.addEventListener('click', () => {
+          (globalThis as any).clicks.push('link');
+        });
+        window.scrollTo(0, 2015);
+      });
+      await page.click('a', {offset: {x: 10, y: 2}});
+      expect(await getClicks(page.mainFrame())).toEqual(['link']);
+    });
+
+    it('should not scroll if the offset is visible', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 800, height: 600});
+      await page.setContent(html`${canvas}`);
+      const getScroll = async () => {
+        return await page.evaluate(() => {
+          return [window.scrollX, window.scrollY];
+        });
+      };
+      await page.click('canvas', {offset: {x: 1500, y: 1400}});
+      const scroll = await getScroll();
+      await page.click('canvas', {offset: {x: 1600, y: 1500}});
+      expect(await getScroll()).toEqual(scroll);
+    });
+
+    it('should click the offset in a scaled iframe', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 800, height: 600});
+      await page.setContent(html`
+        <iframe
+          style="width: 3000px; height: 3000px; border: 50px solid; transform: scale(1, 0.5); transform-origin: 0 0"
+        ></iframe>
+      `);
+      const frame = page.frames()[1]!;
+      await frame.setContent(html`${canvas}`);
+      for (const {x, y} of offsets) {
+        await frame.click('canvas', {offset: {x, y: y * 0.5}});
+      }
+      expect(await getClicks(frame)).toEqual(offsets);
+    });
+
+    it('should click the offset in a scroll container', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 800, height: 600});
+      await page.setContent(html`
+        <div style="height: 300px"></div>
+        <div style="width: 300px; height: 400px; overflow: auto">${canvas}</div>
+      `);
+      for (const offset of offsets) {
+        await page.click('canvas', {offset});
+      }
+      expect(await getClicks(page.mainFrame())).toEqual(offsets);
+    });
+
+    it('should click the offset in a scaled scroll container', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 800, height: 600});
+      await page.setContent(html`
+        <div
+          style="width: 200px; height: 200px; overflow: auto; transform: scale(2); transform-origin: 0 0"
+        >
+          ${canvas}
+        </div>
+      `);
+      for (const {x, y} of offsets) {
+        await page.click('canvas', {offset: {x: x * 2, y: y * 2}});
+      }
+      expect(await getClicks(page.mainFrame())).toEqual(offsets);
+    });
+
+    it('should click the offset in a slotted element', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 800, height: 600});
+      await page.setContent(html`<div id="host">${canvas}</div>`);
+      await page.$eval('#host', host => {
+        host.attachShadow({mode: 'open'}).innerHTML =
+          '<div style="width: 300px; height: 400px; overflow: auto"><slot></slot></div>';
+      });
+      for (const offset of offsets) {
+        await page.click('canvas', {offset});
+      }
+      expect(await getClicks(page.mainFrame())).toEqual(offsets);
+    });
+
+    it('should click the offset if it is covered by a sticky header', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 800, height: 600});
+      await page.setContent(html`
+        <div
+          style="position: fixed; top: 0; width: 100%; height: 100px; background: red"
+        ></div>
+        ${canvas}
+      `);
+      await page.evaluate(() => {
+        window.scrollTo({top: 1000, behavior: 'instant'});
+      });
+      const offset = {x: 50, y: 1050};
+      await page.click('canvas', {offset});
+      expect(await getClicks(page.mainFrame())).toEqual([offset]);
+    });
+
+    it('should click the offset if the page is wider than the screen', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 375, height: 667, isMobile: true});
+      await page.setContent(html`
+        <meta
+          name="viewport"
+          content="width=device-width, initial-scale=1"
+        />
+        <canvas
+          width="1000"
+          height="400"
+          style="display: block"
+        ></canvas>
+      `);
+      await page.$eval('canvas', canvas => {
+        canvas.addEventListener('click', event => {
+          (globalThis as any).clicks = [{x: event.offsetX, y: event.offsetY}];
+        });
+      });
+      const offset = {x: 900, y: 60};
+      await page.click('canvas', {offset});
+      expect(await getClicks(page.mainFrame())).toEqual([offset]);
+    });
+
+    it('should click the offset if the center of the viewport is covered', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 800, height: 600});
+      await page.setContent(html`
+        <div
+          style="position: fixed; top: 0; width: 100%; height: 100px; background: red"
+        ></div>
+        <div
+          style="position: fixed; top: 270px; left: 370px; width: 60px; height: 60px; background: blue"
+        ></div>
+        <button
+          style="width: 300px; height: 300px; margin: 1000px 380px; border: 0"
+        >
+          Click
+        </button>
+      `);
+      await page.$eval('button', button => {
+        window.scrollTo(0, button.offsetTop - 50);
+        button.addEventListener('click', event => {
+          (globalThis as any).clicks = [{x: event.offsetX, y: event.offsetY}];
+        });
+      });
+      const offset = {x: 20, y: 20};
+      await page.click('button', {offset});
+      expect(await getClicks(page.mainFrame())).toEqual([offset]);
+    });
+
+    it('should not scroll for an offset outside of the element', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 800, height: 600});
+      await page.setContent(html`
+        <div
+          id="menu"
+          style="position: relative; width: 100px; height: 50px; margin: 500px 0 3000px"
+        >
+          <button
+            style="position: absolute; top: 0; left: 120px; width: 50px; height: 50px"
+          ></button>
+        </div>
+      `);
+      await page.$eval('button', button => {
+        button.addEventListener('click', () => {
+          (globalThis as any).clicks = [window.scrollY];
+        });
+      });
+      await page.click('#menu', {offset: {x: 140, y: 20}});
+      expect(await getClicks(page.mainFrame())).toEqual([0]);
+    });
+
+    it('should click the visible part of a fixed element if the offset is not visible', async () => {
+      const {page} = await getTestState();
+
+      await page.setViewport({width: 800, height: 600});
+      await page.setContent(html`
+        <button
+          style="position: fixed; top: -20px; left: -20px; width: 100px; height: 100px; border: 0"
+        ></button>
+        <div style="height: 5000px"></div>
+      `);
+      await page.$eval('button', button => {
+        window.scrollTo(0, 1000);
+        button.addEventListener('click', event => {
+          (globalThis as any).clicks = [
+            {x: event.clientX, y: event.clientY, scroll: window.scrollY},
+          ];
+        });
+      });
+      await page.click('button', {offset: {x: 10, y: 50}});
+      expect(await getClicks(page.mainFrame())).toEqual([
+        {x: 0, y: 30, scroll: 1000},
+      ]);
+
+      await page.evaluate(() => {
+        const overlay = document.createElement('div');
+        overlay.style = 'position: fixed; inset: 0';
+        document.body.append(overlay);
+      });
+      await expect(
+        page.click('button', {offset: {x: 10, y: 50}}),
+      ).rejects.toThrow('Node is covered by <div> at the click point');
+    });
   });
   it('should click an element that has slotted content in a shadow root', async () => {
     const {page} = await getTestState();
