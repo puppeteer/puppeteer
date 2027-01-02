@@ -7,13 +7,22 @@
 import assert from 'node:assert';
 
 import expect from 'expect';
+import {PNG} from 'pngjs';
 
 import {
   getTestState,
+  launch,
   setupSeparateTestBrowserHooks,
   setupTestBrowserHooks,
 } from './mocha-utils.js';
 import {attachFrame, html} from './utils.js';
+
+function countDarkPixels(screenshot: Uint8Array): number {
+  const {data} = PNG.sync.read(Buffer.from(screenshot));
+  return data.filter((value, i) => {
+    return i % 4 === 0 && value < 128;
+  }).length;
+}
 
 describe('Screenshots', function () {
   setupTestBrowserHooks();
@@ -374,6 +383,58 @@ describe('Screenshots', function () {
       using elementHandle = (await page.$('div'))!;
       const screenshot = await elementHandle.screenshot();
       expect(screenshot).toBeGolden('screenshot-element-fractional.png');
+    });
+    for (const [name, style] of [
+      ['horizontal', 'left:10px;top:8.75px;width:100px;height:0.5px'],
+      ['vertical', 'left:8.75px;top:10px;width:0.5px;height:100px'],
+    ] as const) {
+      it(`should capture a thin ${name} element`, async () => {
+        const {page} = await getTestState();
+
+        await page.setViewport({
+          width: 200,
+          height: 200,
+          deviceScaleFactor: 2,
+        });
+        await page.setContent(
+          html`<!DOCTYPE html>
+            <body style="background:white">
+              <div style="position:absolute;background:black;${style}"></div>
+            </body>`,
+        );
+        using elementHandle = (await page.$('div'))!;
+        const clip = (await elementHandle.boundingBox())!;
+        // The line is 100 CSS pixels long and at least one device pixel thick.
+        expect(
+          countDarkPixels(await elementHandle.screenshot()),
+        ).toBeGreaterThanOrEqual(200);
+        expect(
+          countDarkPixels(await page.screenshot({clip})),
+        ).toBeGreaterThanOrEqual(200);
+      });
+    }
+    it('should capture a thin element on a high-DPI screen', async () => {
+      const {page, close} = await launch(
+        {args: ['--force-device-scale-factor=2']},
+        {createContext: true},
+      );
+      try {
+        await page.setViewport({width: 200, height: 200, deviceScaleFactor: 2});
+        await page.setContent(
+          html`<!DOCTYPE html>
+            <body style="background:white">
+              <div
+                style="position:absolute;left:10px;top:8.5px;width:100px;height:0.5px;background:black"
+              ></div>
+            </body>`,
+        );
+        using elementHandle = (await page.$('div'))!;
+        expect(
+          countDarkPixels(await elementHandle.screenshot()),
+        ).toBeGreaterThanOrEqual(200);
+      } finally {
+        await close();
+      }
     });
     it('should work for an element with an offset', async () => {
       const {page} = await getTestState();
